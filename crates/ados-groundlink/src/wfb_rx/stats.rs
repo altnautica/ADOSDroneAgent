@@ -7,9 +7,9 @@
 
 mod mpv;
 
+use ados_link_model::config::WfbConfig;
+use ados_link_model::link_quality::LinkStats;
 use ados_protocol::wfb_status::{LinkState, RegPosture};
-use ados_radio::config::WfbConfig;
-use ados_radio::link_quality::LinkStats;
 use ados_radio::reg_gate::Posture;
 
 use mpv::json_to_mpv;

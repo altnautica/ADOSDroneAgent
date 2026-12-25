@@ -74,8 +74,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use ados_link_model::config::WfbConfig;
 use ados_radio::adapter::AdapterPlan;
-use ados_radio::config::WfbConfig;
 use ados_radio::reg_gate::Posture;
 
 use crate::acquire::{ChannelAcquirer, ChannelSetter};
@@ -157,7 +157,7 @@ pub fn hop_fleet_size(registry: &crate::fleet::FleetRegistry, slot: u8) -> usize
 
 /// The slot `FleetRegistry::allocate` issues first, the slot an empty registry
 /// falls back to, and the provisional slot an unissued drone transmits on.
-pub use ados_radio::config::FIRST_DRONE_SLOT;
+pub use ados_link_model::config::FIRST_DRONE_SLOT;
 
 /// The default-fleet addresses a ground station off the default fleet serves
 /// beside its own: where a drone it paired but has not yet addressed
@@ -180,7 +180,7 @@ pub struct ProvisionalLinks {
 /// here, enrols it from its beacon, and delivers it the fleet id and slot to
 /// move onto over the provisional uplink.
 pub fn provisional_links(fleet_id: u16) -> Option<ProvisionalLinks> {
-    use ados_radio::config::{link_id, provisional_fleet, SLOT_GROUND};
+    use ados_link_model::config::{link_id, provisional_fleet, SLOT_GROUND};
     provisional_fleet(fleet_id).map(|fleet| ProvisionalLinks {
         drone: link_id(fleet, FIRST_DRONE_SLOT),
         ground: link_id(fleet, SLOT_GROUND),

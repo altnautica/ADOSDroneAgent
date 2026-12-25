@@ -27,7 +27,6 @@ from .storage import HardwareConfig, StorageConfig
 from .system import (
     DiscoveryConfig,
     LoggingConfig,
-    PairingConfig,
     SimulationConfig,
     SwarmConfig,
     UiConfig,
@@ -66,7 +65,6 @@ class ADOSConfig(BaseModel):
     security: SecurityConfig = SecurityConfig()
     api: ApiConfig = ApiConfig()
     logging: LoggingConfig = LoggingConfig()
-    pairing: PairingConfig = PairingConfig()
     discovery: DiscoveryConfig = DiscoveryConfig()
     vision: VisionConfig = VisionConfig()
     swarm: SwarmConfig = SwarmConfig()

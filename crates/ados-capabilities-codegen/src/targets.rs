@@ -33,12 +33,6 @@ pub(crate) struct Target {
     pub(crate) optional: bool,
 }
 
-/// The committed API schemas no native route declares, relative to the agent
-/// repo, with the exported name of each root type: the residual app's setup
-/// status.
-const OTHER_API_SCHEMAS: [(&str, &str); 1] =
-    [("schemas/api/setup-status.schema.json", "SetupStatus")];
-
 fn read_schema(agent_repo: &Path, rel: &str) -> Value {
     let path = agent_repo.join(rel);
     let raw =
@@ -57,28 +51,21 @@ pub(crate) struct ApiModules {
 const API_SOURCE: &str = "schemas/api/routes.json and schemas/api/*.schema.json";
 
 /// The agent API modules from `schemas/api/`: every type a native route
-/// declares (named by `routes.json`) plus the setup status.
+/// declares (named by `routes.json`).
 pub(crate) fn api_modules(agent_repo: &Path) -> ApiModules {
     let table = routes_emit::read(agent_repo);
-    let route_files: Vec<(String, String)> = table
+    let schemas: Vec<(String, &str, Value)> = table
         .schemas
         .iter()
-        .map(|(name, file)| (format!("schemas/api/{file}"), name.clone()))
-        .collect();
-    let schemas: Vec<(&str, &str, Value)> = route_files
-        .iter()
-        .map(|(rel, root)| (rel.as_str(), root.as_str()))
-        .chain(OTHER_API_SCHEMAS.iter().copied())
-        .map(|(rel, root)| (rel, root, read_schema(agent_repo, rel)))
+        .map(|(name, file)| {
+            let rel = format!("schemas/api/{file}");
+            let schema = read_schema(agent_repo, &rel);
+            (rel, name.as_str(), schema)
+        })
         .collect();
     let all: Vec<ApiSchema<'_>> = schemas
         .iter()
         .map(|(file, root, schema)| ApiSchema { file, root, schema })
-        .collect();
-    let routes_only: Vec<ApiSchema<'_>> = all
-        .iter()
-        .filter(|s| table.schemas.contains_key(s.root))
-        .copied()
         .collect();
 
     let types = emit_ts_api_types(&all, API_SOURCE);
@@ -96,7 +83,7 @@ pub(crate) fn api_modules(agent_repo: &Path) -> ApiModules {
          import kotlinx.serialization.json.JsonElement\n\
          import kotlinx.serialization.json.JsonObject\n{}{}",
         generated_header_for(API_SOURCE),
-        emit_kotlin_models(&routes_only),
+        emit_kotlin_models(&all),
         routes_emit::emit_kotlin(&table)
     );
     ApiModules { ts, kotlin }

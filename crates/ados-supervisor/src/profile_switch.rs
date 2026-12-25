@@ -96,17 +96,14 @@ pub fn profile_conf_with(body: &str, profile: &str) -> Option<String> {
     (joined != body).then_some(joined)
 }
 
-/// Point the node's `profile.conf` at `profile` (write-then-rename).
+/// Point the node's `profile.conf` at `profile`, atomically.
 fn persist_profile_conf(profile: &str) {
     let path = ados_config::profile_conf_path();
     let body = std::fs::read_to_string(&path).unwrap_or_default();
     let Some(updated) = profile_conf_with(&body, profile) else {
         return;
     };
-    let tmp = path.with_extension("conf.switch");
-    let res = std::fs::write(&tmp, updated).and_then(|()| std::fs::rename(&tmp, &path));
-    if let Err(e) = res {
-        let _ = std::fs::remove_file(&tmp);
+    if let Err(e) = ados_protocol::sidecar::write_durable(&path, updated.as_bytes()) {
         eprintln!(
             "ados-supervisor switch-profile: writing {} failed: {e}",
             path.display()

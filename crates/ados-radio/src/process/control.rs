@@ -10,8 +10,8 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use super::{ApplyCounters, RadioProcesses, TxPlaneCounters, TxPlaneTotals};
-use crate::config::WfbConfig;
-use crate::link_quality::LinkStats;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::link_quality::LinkStats;
 
 /// Shared handle to the live planes.
 pub type PlaneHandle = Arc<Mutex<Box<dyn PlaneControl>>>;
@@ -55,12 +55,12 @@ pub trait PlaneControl: Send + Sync {
     async fn kill_all(&mut self);
     /// Run the data plane at `phy` (width, LDPC, STBC) over its MCS. Process
     /// planes take their PHY from the kernel interface and return `false`.
-    async fn set_data_phy(&mut self, _phy: crate::hop::caps::LinkPhy) -> bool {
+    async fn set_data_phy(&mut self, _phy: ados_link_model::hop::caps::LinkPhy) -> bool {
         false
     }
     /// The data plane's PHY over its MCS; `None` where the plane does not set
     /// its own (process planes).
-    fn data_phy(&self) -> Option<crate::hop::caps::LinkPhy> {
+    fn data_phy(&self) -> Option<ados_link_model::hop::caps::LinkPhy> {
         None
     }
 }

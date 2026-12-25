@@ -13,7 +13,6 @@ use serde_json::Value;
 use tracing::{info, warn};
 
 use crate::cmd::CmdRunner;
-use crate::sidecar;
 
 /// Default priority chain. The LAN-side AP SSID served to phones and laptops
 /// is not an uplink, so it is absent here.
@@ -45,40 +44,27 @@ pub fn default_priority() -> Vec<String> {
 
 /// Load the priority list from disk, falling back to the default on any error,
 /// a missing file, a malformed body, a non-string element, or an empty list.
-/// Mirrors `failover.load_priority`.
 pub fn load_priority(path: &Path) -> Vec<String> {
-    match std::fs::read(path) {
-        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-            Ok(raw) => match raw.get("priority") {
-                Some(Value::Array(items)) => {
-                    let mut order: Vec<String> = Vec::with_capacity(items.len());
-                    for item in items {
-                        match item.as_str() {
-                            Some(s) => order.push(s.to_string()),
-                            // A non-string element invalidates the whole list.
-                            None => return default_priority(),
-                        }
-                    }
-                    if order.is_empty() {
-                        default_priority()
-                    } else {
-                        order
-                    }
-                }
-                _ => default_priority(),
-            },
-            Err(exc) => {
-                warn!(error = %exc, "uplink.priority_load_failed");
-                default_priority()
-            }
-        },
-        // Missing file is the common path; only a real I/O error is logged.
-        Err(exc) if exc.kind() == std::io::ErrorKind::NotFound => default_priority(),
-        Err(exc) => {
-            warn!(error = %exc, "uplink.priority_load_failed");
-            default_priority()
-        }
-    }
+    let config: Option<Value> = ados_protocol::sidecar::read_fresh_from(
+        path,
+        "ground-station-uplink",
+        std::time::SystemTime::now(),
+    )
+    .fresh();
+    let order: Option<Vec<String>> = config
+        .as_ref()
+        .and_then(|c| c.get("priority"))
+        .and_then(Value::as_array)
+        // A non-string element invalidates the whole list.
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|i| i.as_str().map(str::to_string))
+                .collect()
+        });
+    order
+        .filter(|o| !o.is_empty())
+        .unwrap_or_else(default_priority)
 }
 
 /// [`load_priority`] with the blocking read moved off the reactor.
@@ -116,7 +102,7 @@ pub fn render_priority_json(priority: &[String]) -> String {
 /// writer. Best-effort: an I/O error is logged and swallowed.
 pub fn save_priority(path: &Path, priority: &[String]) {
     let body = render_priority_json(priority);
-    if let Err(exc) = sidecar::write_atomic(path, body.as_bytes()) {
+    if let Err(exc) = ados_protocol::sidecar::write_durable(path, body.as_bytes()) {
         warn!(error = %exc, "uplink.priority_save_failed");
     }
 }
@@ -124,15 +110,17 @@ pub fn save_priority(path: &Path, priority: &[String]) {
 /// [`save_priority`] with the blocking write moved off the reactor.
 ///
 /// The JSON body is rendered here — pure and sub-microsecond — and only the
-/// create-dir + write + rename goes to the blocking pool, the same split
+/// file write goes to the blocking pool, the same split
 /// `ActiveFlagWriter::sync_async` uses for the active-uplink flag. Best-effort in
 /// the same way as the sync version: a write error, and a join failure that means
 /// the write never ran at all, both log under one event and are swallowed.
 pub async fn save_priority_async(path: &Path, priority: &[String]) {
     let body = render_priority_json(priority);
     let path = path.to_path_buf();
-    let res =
-        tokio::task::spawn_blocking(move || sidecar::write_atomic(&path, body.as_bytes())).await;
+    let res = tokio::task::spawn_blocking(move || {
+        ados_protocol::sidecar::write_durable(&path, body.as_bytes())
+    })
+    .await;
     match res {
         Ok(Ok(())) => {}
         Ok(Err(exc)) => warn!(error = %exc, "uplink.priority_save_failed"),

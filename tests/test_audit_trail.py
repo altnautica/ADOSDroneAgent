@@ -93,33 +93,6 @@ def test_a_non_serializable_detail_still_records(audit, tmp_path) -> None:
     )
 
 
-def test_applying_a_regulatory_posture_records_exactly_one_decision(
-    audit, tmp_path, monkeypatch
-) -> None:
-    """The end-to-end check: the surface that owns region writes the trail."""
-    from ados.core.config import ADOSConfig
-    from ados.setup._regulatory import apply_regulatory
-    from ados.setup.models import RegulatoryApplyRequest
-    from tests.api_runtime_utils import build_api_runtime
-
-    runtime = build_api_runtime(config=ADOSConfig())
-
-    result = apply_regulatory(runtime, RegulatoryApplyRequest(mode="region", region="IN"))
-    assert result.ok
-
-    recs = _records(tmp_path / "audit.jsonl")
-    assert len(recs) == 1, recs
-    assert recs[0]["kind"] == "regulatory.posture_applied"
-    assert recs[0]["actor"] == "operator"
-    assert recs[0]["detail"]["region"] == "IN"
-    assert recs[0]["detail"]["mode"] == "region"
-    assert recs[0]["detail"]["restart_required"] is True
-
-    # Idempotent: re-applying the same posture is not a decision.
-    apply_regulatory(runtime, RegulatoryApplyRequest(mode="region", region="IN"))
-    assert len(_records(tmp_path / "audit.jsonl")) == 1
-
-
 def test_the_writer_and_the_janitor_name_the_same_file() -> None:
     """The cross-language contract nothing else checks.
 

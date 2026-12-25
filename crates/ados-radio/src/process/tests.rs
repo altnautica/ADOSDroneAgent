@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::{link_id, FLEET_MAX_SLOTS, SLOT_GROUND};
+use ados_link_model::config::{link_id, FLEET_MAX_SLOTS, SLOT_GROUND};
 
 mod link_ids;
 mod rates;

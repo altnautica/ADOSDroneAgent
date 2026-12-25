@@ -21,7 +21,7 @@ use ados_radio_wire::{
 use ados_wfb_engine::RateSel;
 use tokio::sync::mpsc;
 
-use crate::config::{link_id, WfbConfig, CONTROL_MCS, SLOT_GROUND};
+use ados_link_model::config::{link_id, WfbConfig, CONTROL_MCS, SLOT_GROUND};
 use client::{AdapterEvent, ClientError, RadiodClient};
 use planes::{RxPlane, TxPlane};
 
@@ -114,7 +114,7 @@ pub fn base_width(cfg: &WfbConfig) -> u8 {
     if phy::is_narrowband(w) {
         w
     } else {
-        crate::hop::caps::BASELINE_WIDTH_MHZ
+        ados_link_model::hop::caps::BASELINE_WIDTH_MHZ
     }
 }
 
@@ -127,7 +127,7 @@ pub fn plane_bin() -> std::path::PathBuf {
 /// The USB paths the agent config reserves outside the link (see
 /// [`pick_adapter`]).
 pub fn reserved_paths() -> Vec<String> {
-    crate::config::RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path())
+    ados_link_model::config::RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path())
         .reserved_paths()
 }
 

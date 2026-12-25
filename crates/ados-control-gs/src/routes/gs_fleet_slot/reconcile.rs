@@ -42,7 +42,7 @@ impl SlotReconciler {
         // lane alone.
         let lanes = |device_id: &str| {
             uplinks.lanes(
-                fleet_id.unwrap_or(ados_radio::config::DEFAULT_FLEET_ID),
+                fleet_id.unwrap_or(ados_link_model::config::DEFAULT_FLEET_ID),
                 waiting.contains(device_id),
             )
         };

@@ -50,7 +50,7 @@ struct PhonesFile {
 
 /// The store's path, honouring `ADOS_WFB_KEY_DIR` like the pair routes.
 pub fn phones_path() -> PathBuf {
-    ados_radio::paths::wfb_key_dir().join("uplink-phones.json")
+    ados_link_model::keys::wfb_key_dir().join("uplink-phones.json")
 }
 
 /// Every approved phone; an absent or unreadable file is none.

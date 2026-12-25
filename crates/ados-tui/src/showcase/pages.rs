@@ -10,7 +10,7 @@ use crate::stream::LogEntry;
 const LOG: &str = "\
 INFO|ados.supervisor|starting the agent, profile drone
 INFO|ados.discovery|mDNS advertising my-drone.local
-INFO|ados.api|listening on :8080
+INFO|ados_control|listening on :8080
 INFO|ados.mavlink|serial /dev/ttyACM0 opened at 115200 baud
 INFO|ados.mavlink|router up: tcp :5760, websocket :8765
 INFO|ados.health|hardware check: 4 ok
@@ -21,7 +21,7 @@ INFO|ados.mavlink|heartbeat from sysid 1 (ArduPilot copter)
 INFO|ados.mavlink|parameter sweep complete: 1043 parameters
 INFO|ados.video|encoder started: h264 1280x720 30 fps 6000 kbit/s
 INFO|ados.wfb|wlan1 up on channel 149, MCS 1
-INFO|ados.api|paired session opened from Mission Control
+INFO|ados_control|paired session opened from Mission Control
 WARNING|ados.health|cpu_thermal 61.2 °C above the 60 °C notice level
 INFO|ados.health|cpu_thermal back to 55.8 °C
 INFO|ados.mavlink|mode STABILIZE
@@ -32,7 +32,7 @@ INFO|ados.video|viewer joined over WHEP
 ERROR|ados.plugins|com.example.gimbal: install refused, signature unknown
 INFO|ados.plugins|com.example.follow 0.2.10 running
 INFO|ados.mavlink|GPS 3D fix, 14 satellites
-INFO|ados.api|config write discovery.mdns_enabled = true
+INFO|ados_control|config write discovery.mdns_enabled = true
 INFO|ados.mavlink|EKF origin set
 INFO|ados.mavlink|home position set
 INFO|ados.control|status read over the tailnet
@@ -149,7 +149,7 @@ pub(super) fn system() -> Vec<(ResourceId, Value)> {
         (
             ResourceId::Services,
             json!({"systemd_available": true, "services": [
-                svc("ados-supervisor", 18.2), svc("ados-api", 46.9), svc("ados-mavlink", 21.4),
+                svc("ados-supervisor", 18.2), svc("ados-control", 46.9), svc("ados-mavlink", 21.4),
                 svc("ados-video", 38.5), svc("ados-wfb", 9.8),
                 svc("ados-health", 12.6), svc("ados-plugins", 15.3), svc("ados-discovery", 6.2),
                 svc("ados-vision", 61.7), svc("ados-logd", 8.4)

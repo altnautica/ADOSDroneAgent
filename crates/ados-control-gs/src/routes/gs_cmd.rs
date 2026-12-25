@@ -24,7 +24,7 @@ const GROUNDLINK_CMD_TIMEOUT: Duration = Duration::from_secs(30);
 /// One exchange with the data-plane command socket. Returns the parsed object
 /// reply (its `ok` flag intact), or `None` when no object reply arrived within
 /// `GROUNDLINK_CMD_TIMEOUT`.
-pub async fn groundlink_cmd_roundtrip(request: &Value) -> Option<Value> {
+pub async fn groundlink_cmd_roundtrip(request: &(impl serde::Serialize + ?Sized)) -> Option<Value> {
     ados_control_core::ipc::cmd::roundtrip_object(
         &ados_protocol::paths::groundlink_cmd_sock(),
         request,

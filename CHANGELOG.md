@@ -6,6 +6,15 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upgrading
+- **Update every node of a swarm together.** A node on this version and one on an older version do not hear each other's beacons, so neither keeps clear of the other.
+- **Update the Android app and Mission Control with the agent.** They have to match this version: an older one misreads the state of the radio link and does not show the new refusals.
+- **Give programs that read a node's video over the network the password.** RTSP on `:8554` now asks for one derived from the pairing key, and an unpaired node serves no other machine. See Security.
+- **Do not reach a node through a forwarded address.** A router's port forward, or a proxy or DNS name of your own, is answered with `421`. Use the node's own address or name, its tailnet name, or its Cloudflare tunnel.
+- **Update the extensions that need this version**: Follow-Me 0.9.0, Reconstruct 1.2.0, SIYI pod 0.8.0 and Gimbal 1.7.0. They do not install on an older agent.
+- **Set `fov_deg` and `mount_pitch_deg`** on every camera that Follow-Me or the AR overlay uses. Without them the camera counts as not calibrated.
+- **Going back to an older version means pairing the radio again.** The other end refuses a session older than the newest it accepted.
+
 ### Added
 - The MAVLink router publishes where every camera points and how wide it sees (`camera.pose.v1`), from the camera list, the gimbal's reported attitude and the camera's reported zoom. The vision engine and the AR overlay both read it at the time of the frame, so a target on a turned gimbal or a zoomed lens is placed where it is. A gimbal or a zoom that stops reporting is treated as unknown, never as the mount or the wide lens.
 - `/api/status` counts the client frames that never reached the flight controller, per connection (`client_frames_undelivered`), and the agent's own commands the flight controller never acknowledged (`fc_command_acks_missing`). A rising count points at a lossy link.
@@ -21,8 +30,8 @@ the project follows [Semantic Versioning](https://semver.org/).
 - `vision.detection` batches carry `camera_pose` in place of `hfov_deg` and `mount_pitch_deg`: where the camera pointed when the frame was exposed. The vision engine fills it in, also for batches a plugin publishes.
 - `vision.depth.v2` frames are published only for a camera fixed to the airframe.
 - A drone and a ground station name the state of the radio link with the same words, and `/api/status/full` carries more of what the radio measures: error correction, link tier, link diagnosis, adapters and region.
-- **Swarm formation and flocking are locked.** Both hold unless `swarm.experimental_motion` is on (off by default), and setting either mode without it is refused with `swarm_motion_locked`.
-- The swarm layer commands at most 2.5 m/s, a speed the aircraft can brake from within the distance it keeps to its neighbours.
+- The dashboard and the cockpit ask before a swarm mode that moves the aircraft.
+- The swarm layer commands at most 2.5 m/s. Every aircraft works out its braking distance from this one speed, so it is the same for the whole fleet and has no setting.
 - The link stops hopping for the wrong reason. A drone changes channel only when it loses packets while the signal is strong, three reports in a row; loss at the edge of range no longer starts a scan and a hop. `video.wfb.hop_rssi_threshold_dbm` is now the weakest signal at which loss counts as interference.
 - The control and auxiliary radio lanes always run at one low, robust rate (MCS 1). They used to follow the video's rate up, so commands and link reports were lost first on a fading link. `video.wfb.aux_mcs_index` still sets another rate for the auxiliary lane.
 - The video bitrate is held to 60 % of what the radio channel can carry after error correction, so a 5 or 10 MHz channel is no longer offered more than it fits.
@@ -30,6 +39,12 @@ the project follows [Semantic Versioning](https://semver.org/).
 - **The pilot flies ArduPilot only.** On PX4 and any other firmware it refuses every flight action except disarm and kill with `firmware_unsupported`, and the flight controller flies. It used to send ArduPilot mode numbers, which PX4 reads as other modes.
 - **A VTOL is flown by its flight controller.** Land commands QLAND and Pause QLOITER; the sticks, Fly Here and follow are refused with `vehicle_class`, because ArduPlane ignores the setpoints they fly on.
 - **Autonomy does not take the vehicle back.** After Pause, Land, Return, a stick takeover or a mode change on the transmitter, a skill flies again only once it is switched on again (`operator_hold`), and the swarm only after `swarm_resume`. A ground station's reposition does not undo a Pause, Land or Return either.
+- A rover, boat or submarine is driven in its flight controller's own modes: the pilot and the aircraft setup refuse it with `vehicle_class`.
+- A skill that moves the drone is refused with `no_obstacle_data` when there is no obstacle sensor, unless avoidance is set to Off.
+- Land on a plane flies the mission's landing sequence. Without one the plane returns home and circles, and the button says so (`land_action`).
+- Arm, disarm and kill are answered once the flight controller has answered them, with its reason when it refuses.
+- A mission flown by the flight controller holds when the lidar goes quiet for a second. A return goes on, slowly, and says so.
+- Fly Here to another height climbs first, flies level, and goes down near the point.
 - A landing holds its descent while a person is close. Land pressed again, or a battery failsafe, lands anyway.
 - `mavlink.source: auto` ignores a `mavlink.serial_port` left over from an earlier choice and searches for the flight controller.
 - `PUT /api/config` says whether a stored value took effect: `applied` is false, and `side_effect_failures` names what failed, when a service could not be started, stopped or restarted. The dashboard, the cockpit, the terminal and Mission Control show it.
@@ -37,13 +52,21 @@ the project follows [Semantic Versioning](https://semver.org/).
 - `POST /api/vision/designate` takes the `track_id` of the person picked and locks onto them where they are now. A track that left the picture is refused with `track_gone`.
 - `vision.backend: auto` follows the board the agent detected. An `.onnx` detector on an NPU board runs on the CPU, and a board whose NPU has no models, such as an RK3566, uses the CPU too.
 - A follow behaviour that holds the flight lease and finds the operator's subject again within 30 seconds continues the operator's choice, with the height learned for that person.
-- **Every node of a swarm must be updated together.** The swarm beacon carries more (whether the aircraft flies, what it takes part in, the orders it holds) and nodes on the older version are not heard. In `GET /api/swarm/neighbors`, `alt_m` is now `alt_msl_m`, the altitude above mean sea level.
+- The swarm beacon carries more: whether the aircraft flies, what it takes part in and the orders it holds. In `GET /api/swarm/neighbors`, `alt_m` is now `alt_msl_m`, the altitude above mean sea level.
 - Swarm members keep the distance their braking needs. The closing speed follows from the autopilot's own acceleration limit, its delay and the age of the neighbour's beacon.
 - An aircraft that goes silent in flight stays in the neighbour table as a ghost, and the others keep clear of where it was last heard. It used to vanish after 3 seconds.
 - **The pilot keeps clear of the swarm's other aircraft in every kind of flight it flies itself**: sticks, hold, Fly Here, a skill and the swarm. Each is kept `swarm.separation.hard_m` off, and further the longer it has been silent, unless it is higher or lower by that much. They show on the map as aircraft. Sticks with avoidance off, and modes the flight controller flies itself, do not avoid them.
 - A launch next to an armed aircraft of the swarm is refused with `aircraft_near`, and a descent onto one waits (`aircraft-near`) until it has moved or Land is pressed again.
 - A swarm member told to return climbs to the height of its slot first and then flies the autopilot's RTL. The same height is written to the autopilot (`RTL_ALT`) on the ground, and the autopilot's own value comes back when the vehicle leaves the swarm. A climb that something blocks falls back to SmartRTL.
 - The swarm beacon says the swarm flies a drone only while its pilot accepts the swarm's goals.
+- **Setup, peripherals and the panel are served by the control service itself.** The second API service (`ados-api`) is gone, which frees its memory on every node; an upgrade removes it. The routes, their answers and who may call them stay the same. An unknown path under `/api/v1/setup` is now a `404`.
+- Times in the setup status and the hardware check are UTC (`Z`).
+- A skipped region or display step stays skipped after a restart, and a display set to `none` shows as not configured instead of missing.
+- A bad Cloudflare tunnel token is answered with `ok: false` and the reason. It used to be a server error.
+- An add-on's peripheral manifest matches devices with regular expressions that have no look-ahead or look-behind.
+- The flight controller link, the radio and the pilot are no longer held to a CPU quota. They come first when the board is busy or short of memory, and vision gives way. The link, radio, video and pilot services are restarted when they hang.
+- Two ground stations no longer steer one vehicle at the same time: the first to send sticks holds them until it has sent none for a second.
+- A web page that shows video closes it a few seconds after its tab is hidden, and opens it again when the tab is shown.
 
 ### Fixed
 - A ground station that receives a drone reports its link as `connected`. It used to say `active`, which Mission Control read as "no radio", so the drone's video never appeared.
@@ -60,6 +83,23 @@ the project follows [Semantic Versioning](https://semver.org/).
 - One receiver process that dies on a ground station is started again on its own, without interrupting the other drones.
 - Relay and receiver ground stations work: a relay forwards what it hears, a receiver uses its own radio beside the relays, and both tune to the drone's channel through the same regulatory check as a single ground station. A relay reads as connected only once its forwarder stays up.
 - A ground station keeps the readings of its drones apart, and refuses risky changes while any one of them is armed.
+- The radio transmitter starts even when its log file cannot be opened. It used to stay off the air for that.
+- A crash of the supervisor no longer stops the flight controller link, the radio, the video and the pilot with it.
+- Joining Wi-Fi from a ground station, giving a USB-tethered device its address, and sharing the uplink work. Each was blocked by the service's own file restrictions.
+- An uplink failover moves only to a link that reaches the internet itself, and stays where it is when none does.
+- The cellular data count no longer starts over when the board boots with a wrong date.
+- The management link repair leaves the node's own access point alone, and wired ports that never had a cable.
+- Software-encoded video no longer sends every keyframe as a burst that the radio drops.
+- A media server that stalls or restarts no longer interrupts the video over the radio.
+- A network camera whose address holds a login or a query string works, and its login no longer shows in logs or status. A network camera that does not answer is reported as `camera_source_unreachable` instead of as streaming.
+- A missing front camera is reported missing, and the other cameras are still served. Another camera used to go on air in its place, or no camera was served at all.
+- A CSI camera applies `rotation` 180 and both flips. It ignored them; 90 and 270 are refused with the reason.
+- A recording that waits for video or for free space says so (`capturing` is false, `ados record`), and leaves no empty files.
+- The cockpit keeps its link to the pilot on every screen. Opening another screen in flight for ten seconds used to count as a lost link.
+- A controller plugged into a ground station keeps control while it is connected. Its claim ran out after 30 seconds.
+- A controller button pressed on a ground station is sent again until the drone answers, and acts once. Sticks, mode changes and commands go up without waiting for a batch.
+- A ground station without a screen no longer runs the kiosk, which counted as an operator and hid the loss of the real one.
+- A new MAVLink signing key replaces the old one only when the flight controller is seen using it. The control service's and the pilot's own frames are signed too, so they work on a flight controller that enforces signing.
 - **MAVLink never reaches a Betaflight or iNav board.** Its bytes could open the board's command line or restart it into the bootloader. MSP and console traffic pass unchanged.
 - Land ends a running launch: the drone no longer climbs on into the mission. Fly Here after Land flies to the point and holds instead of landing there.
 - Land without a position or a measured height above the ground is handed to the flight controller's own landing, and so is a landing that loses its position on the way down.
@@ -67,6 +107,16 @@ the project follows [Semantic Versioning](https://semver.org/).
 - With several people near, the drone keeps its distance from all of them at once, whichever was seen last. People, obstacles and the geofence limit every kind of flight together: sticks, holds, landings, Fly Here, follow and swarm.
 - The height above the ground is held through a rangefinder dropout. The drone used to fall back to its height above home, which over higher ground read as room to descend. Once it has flown too far without a reading, an autonomous flight no longer descends.
 - Temporary flight controller values that setup writes, such as `THR_MAX` 0 on a plane, are put back after the agent restarts, even in flight. The drone does not read as ready until they are.
+- A drone that loses its position on a pilot-flown take-off is landed by the flight controller.
+- Fly Here finds its way round a wall wider than its sensors reach. It used to turn back and forth in front of it.
+- With no fresh attitude the drone holds still instead of steering as if it faced north.
+- A battery level the flight controller stopped reporting is shown as unknown, with a warning that no low-battery return protects the flight.
+- When the pilot process stops in flight, the return it leaves behind is commanded until the flight controller flies it.
+- A command given while the flight controller link was down is refused, not carried out when the link is back.
+- Setup reports a value the flight controller did not send as not measured, never as passed. Autotune passes only when every axis was saved and its gains read back.
+- Every take-off of the setup checks battery, readiness and the open area again, and Stop during one brings the motors to idle and disarms.
+- The motor test turns the right motor on PX4, and fails when the flight controller refuses it.
+- Restoring the parameters saved before setup is followed until the flight controller has restarted, and says how it ended.
 - Setup checks a reversed DShot motor. It asks for the ESC type when none is set, spins the motor again after the restart, and is done only when the direction is confirmed; otherwise it says to swap two wires.
 - Settings changes made at the same moment no longer overwrite each other: every part of the agent writes `config.yaml` under one lock, and none replaces a file it could not read.
 - **Settings that restart a link are refused while armed.** Changing the RC transmitter lane, the access point, LAN sharing on a ground station, the radio's MCS index or the regulatory region through `PUT /api/config` cut or retuned a link in flight. The agent now works out what a write would restart and refuses it with `E_ARMED`; `force` still overrides.
@@ -89,6 +139,8 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ### Removed
 - `GET /api/fleet/peers`. It always answered an empty list.
+- `pairing.state_path`. Nothing read it any more; the `ADOS_PAIRING_JSON` variable moves the pairing document.
+- The `ground-station` extra of the Python package and the `ados.peripherals` entry-point group. Peripheral manifests are read from `/etc/ados/peripherals`.
 
 ### Security
 - A website open in a browser on the node's own computer no longer counts as the local operator. On the control API, the MAVLink WebSocket and the log query port such a page needs the pairing key or a ticket, like any other remote caller. Pages served from this computer (the cockpit, the dashboard, the HDMI kiosk, the desktop app) are unaffected, and the hosted Mission Control can still pair a ground station on the same computer.
@@ -99,7 +151,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 - A plugin that declares a listen port the agent itself uses is refused.
 - The media server is updated to mediamtx 1.22.1, and its control API needs a password that changes on every start. Before, any web page open on the node's own computer could call that API and run commands. Local tools that query `127.0.0.1:9997` now sign in as `ados` with the password in `/run/ados/mediamtx-api.key`.
 - Reading a node's video over RTSP (`:8554`) from another machine needs a password derived from the pairing key, and a node that is not paired serves none. Sign in as `viewer`; the video pipeline documentation shows how to print the password. Programs on the node itself read it as before. `node.info` gives the password to a plugin that holds `vision.frame.read`.
-- A recorded radio session can no longer be replayed to a drone or a ground station: each start of a transmitter counts up, and a receiver refuses a session older than the newest it accepted. An end put back on an older version is refused until the two are paired again.
+- A recorded radio session can no longer be replayed to a drone or a ground station: each start of a transmitter counts up, and a receiver refuses a session older than the newest it accepted.
 - `config.yaml` stays readable by its owner only. A setting saved by the pilot used to make it readable by every user on the node.
 - A parked or returning drone no longer pulls a formation or a flock towards it, and drones that start from pads at different heights agree on their altitude. While the members do not hold the same directive, the whole group holds position.
 - A drone that lands or goes silent no longer moves the others' places in a formation.

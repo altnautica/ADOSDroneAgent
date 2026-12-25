@@ -163,8 +163,8 @@ mod tests {
 
     #[test]
     fn bring_up_covers_every_wfb_adapter_and_skips_the_mesh_one() {
+        use ados_link_model::config::{RadioAdaptersConfig, WfbConfig};
         use ados_radio::adapter::{resolve_roles, AdapterPlan, DetectedAdapter};
-        use ados_radio::config::{RadioAdaptersConfig, WfbConfig};
         let adapters: Vec<DetectedAdapter> = (1..=3)
             .map(|i| DetectedAdapter {
                 ifname: format!("wlan{i}"),
@@ -192,7 +192,7 @@ mod tests {
 
         // A tx-only adapter is brought up as well as every receiver.
         let mut tx_only = resolve_roles(&adapters, &RadioAdaptersConfig::default(), false);
-        tx_only[2].role = ados_radio::config::AdapterRole::Tx;
+        tx_only[2].role = ados_link_model::config::AdapterRole::Tx;
         m.set_plan(&AdapterPlan::new(tx_only).unwrap());
         assert_eq!(m.interface(), "wlan3");
         assert_eq!(m.rx_ifaces(), ["wlan1", "wlan2"]);

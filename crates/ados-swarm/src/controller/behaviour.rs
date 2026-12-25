@@ -181,7 +181,7 @@ impl SwarmController {
     /// is also what a directive that leaves this slot out means.
     fn plan(&self, own: &OwnState) -> Option<(Plan, Option<GeoPoint>)> {
         if let Some((epoch, d)) = self.orders.directive {
-            let takes_part = self.motion_allowed && d.slots.contains(own.slot);
+            let takes_part = d.slots.contains(own.slot);
             let plan = Plan {
                 mode: d.mode,
                 formation: d.formation,

@@ -10,14 +10,14 @@
 //! The ground-station decision is the radio plane's own resolver
 //! ([`ground_station_from_config_text`]), `profile.conf` fallback included, so a
 //! ground station whose `agent.profile` is `auto` is a ground station on both
-//! planes. The defaults come from [`ados_radio::config::WfbConfig::default`]
+//! planes. The defaults come from [`ados_link_model::config::WfbConfig::default`]
 //! rather than being restated. `WfbConfig::load_from` is deliberately NOT called:
 //! it publishes the *radio* service's config-status sidecar, and a second writer
 //! would clobber it.
 
 use std::path::Path;
 
-use ados_radio::config::{
+use ados_link_model::config::{
     fleet_identity_error, ground_station_from_config_text, FleetIdentityError, WfbConfig,
 };
 use serde::Deserialize;
@@ -192,7 +192,7 @@ impl SwarmBusConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ados_radio::config::{FLEET_MAX_SLOTS, SLOT_GROUND};
+    use ados_link_model::config::{FLEET_MAX_SLOTS, SLOT_GROUND};
 
     /// Parse with no profile sentinel on disk, so only the config text decides.
     fn parse(text: &str) -> SwarmBusConfig {

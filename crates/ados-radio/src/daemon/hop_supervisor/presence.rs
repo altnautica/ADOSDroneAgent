@@ -162,7 +162,7 @@ pub(super) async fn listen_return<R: HopRadio>(
 pub(crate) async fn proof_only_listener(
     pair_key: &[u8; 32],
     device_id: &str,
-    rx_proof: crate::link_proof::RxProof,
+    rx_proof: ados_link_model::link_proof::RxProof,
     reference: Instant,
     caps: Arc<CapsExchange>,
     cancel: Shutdown,

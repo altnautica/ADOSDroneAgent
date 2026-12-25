@@ -61,7 +61,7 @@ _FULL_METRICS = [
     {
         "metric": "service.memory_pss_bytes",
         "value": 83046400.0,
-        "tags": {"unit": "ados-api.service"},
+        "tags": {"unit": "ados-control.service"},
     },
 ]
 

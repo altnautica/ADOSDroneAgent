@@ -2,8 +2,7 @@
 
 The install-display-overlay.sh installer rewrites /etc/ados/display.conf
 on every run. Earlier revisions wrote DEFAULT_ROTATION unconditionally
-which silently clobbered an operator who had set rotation via
-``ados.services.ui.display_conf.write_rotation()`` or via the LCD
+which silently clobbered an operator who had set rotation via the LCD
 Settings page. The installer now sources scripts/lib/display-conf-
 helpers.sh and calls display_conf_preserve_rotation() to keep the
 operator's choice across --upgrade.

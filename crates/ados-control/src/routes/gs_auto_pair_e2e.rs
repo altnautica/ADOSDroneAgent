@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ados_groundlink::{wfb_rx, FleetRegistry, FleetSlot};
+use ados_link_model::config::{link_id, DEFAULT_FLEET_ID, FIRST_DRONE_SLOT, SLOT_GROUND};
 use ados_protocol::aux_rpc::RpcMethod;
-use ados_radio::config::{link_id, DEFAULT_FLEET_ID, FIRST_DRONE_SLOT, SLOT_GROUND};
 use ados_supervisor::bind::keys::apply_pair_fields;
 use ados_supervisor::bind::BindRole;
 use axum::http::StatusCode;
@@ -51,8 +51,8 @@ fn radio_address(cfg: &Path) -> Result<(u16, u8), String> {
         .and_then(|v| v.get("wfb"))
         .cloned()
         .unwrap_or(Value::Mapping(Mapping::new()));
-    let radio: ados_radio::config::WfbConfig = serde_norway::from_value(wfb).unwrap();
-    match ados_radio::config::fleet_identity_error(radio.fleet_id, radio.fleet_slot, false) {
+    let radio: ados_link_model::config::WfbConfig = serde_norway::from_value(wfb).unwrap();
+    match ados_link_model::config::fleet_identity_error(radio.fleet_id, radio.fleet_slot, false) {
         None => Ok((radio.fleet_id, radio.fleet_slot)),
         Some(e) => Err(e.to_string()),
     }
@@ -106,7 +106,7 @@ fn heard_by_ground(
         );
     }
     let pair_key = [7u8; 32];
-    let beacon = ados_radio::hop::build_presence_beacon(drone, true, 149, -50, 1, &pair_key);
+    let beacon = ados_link_model::hop::build_presence_beacon(drone, true, 149, -50, 1, &pair_key);
     let cache = ados_groundlink::GsPresenceCache::new();
     ados_groundlink::presence::handle_provisional_frame(&beacon, &pair_key, &cache, "");
     assert_eq!(

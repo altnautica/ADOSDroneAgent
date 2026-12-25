@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::hop::{derive_pair_key, parse_hop_announce};
+use ados_link_model::hop::{derive_pair_key, parse_hop_announce};
 
 const HOME: u8 = 149;
 

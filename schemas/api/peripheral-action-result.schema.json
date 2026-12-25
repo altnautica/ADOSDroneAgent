@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "action_id": {
+      "type": "string"
+    },
+    "dispatched_at": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "peripheral_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "peripheral_id",
+    "action_id",
+    "ok",
+    "dispatched_at",
+    "message"
+  ],
+  "title": "PeripheralActionResult",
+  "type": "object"
+}

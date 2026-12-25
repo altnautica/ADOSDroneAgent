@@ -21,9 +21,8 @@ ados-clock = { workspace = true }
 ados-config = { path = "../ados-config" }
 # The plugin sim-clock relay (`ADOS_CLOCK_FEED`) on a simulated node.
 ados-time = { workspace = true }
-# The producer-side log-shipping layer (feature-gated in ados-protocol) feeds
-# the logging daemon's ingest socket alongside journald; never on the hot path.
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
 ados-sensorbus = { path = "../ados-sensorbus" }
 anyhow = { workspace = true }
 # Timestamp-only views of the bus payloads (the full messages are not decoded).
@@ -33,11 +32,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-tracing-journald = { workspace = true }
-sd-notify = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -31,7 +31,7 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use ados_crsf_codec::channels::{CHANNEL_COUNT, CHANNEL_MID};

@@ -260,8 +260,8 @@ impl Refused {
 /// with [`Refused::Unknown`]: a dead or wedged supervisor must not let a
 /// session start on a volume nobody is watching.
 pub fn admit_from_sidecar(path: &Path, now: SystemTime) -> Result<CaptureStorageSidecar, Refused> {
-    use ados_protocol::sidecar::{read_fresh_at, Reading};
-    match read_fresh_at::<CaptureStorageSidecar>(path, Some(SIDECAR_MAX_AGE), now) {
+    use ados_protocol::sidecar::{read_fresh_from, Reading};
+    match read_fresh_from::<CaptureStorageSidecar>(path, "capture-storage", now) {
         Reading::Fresh(s) if s.capture.state == CaptureState::Full => Err(Refused::Full),
         Reading::Fresh(s) => Ok(s),
         Reading::Stale(_) => Err(Refused::Unknown("capture-storage.json is stale")),

@@ -67,23 +67,6 @@ fn a_silent_member_keeps_its_place_in_the_configured_formation() {
     assert_eq!(c.formation().station(2), None);
 }
 
-#[test]
-fn a_directive_does_not_move_a_vehicle_whose_motion_is_locked() {
-    let t = t0();
-    let mut c = SwarmController::new(&SwarmControlConfig {
-        experimental_motion: false,
-        ..cfg("hold")
-    });
-    c.set_orders(directive(
-        SwarmMode::Flocking,
-        &[1, 2],
-        Some(Ned::new(300.0, 0.0, 0.0)),
-    ));
-    let out = c.tick(&own(1), &[fix(2, Ned::new(60.0, 0.0, 0.0))], t);
-    assert!(out.setpoint.is_none());
-    assert_eq!(c.membership(), (SwarmMode::Hold, 0));
-}
-
 /// Pads 5 m apart in height, both aircraft at the same true altitude. Compared
 /// by height above home they would read 5 m clear of each other.
 #[test]

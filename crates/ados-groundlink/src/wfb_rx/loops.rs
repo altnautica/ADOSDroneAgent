@@ -21,11 +21,11 @@ use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
+use ados_link_model::config::WfbConfig;
+use ados_link_model::link_quality::LinkQualityMonitor;
 use ados_protocol::logd::emitter::IngestEmitter;
 use ados_protocol::wfb_status::LinkState;
 use ados_radio::adapter::AdapterPlan;
-use ados_radio::config::WfbConfig;
-use ados_radio::link_quality::LinkQualityMonitor;
 
 use crate::watchdog::{Clock, SharedRxHealth, RX_HEALTH_SILENCE_THRESHOLD_S};
 

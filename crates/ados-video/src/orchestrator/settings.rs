@@ -5,7 +5,7 @@ use super::{
     CEILING_DEFER_PERCENT,
 };
 use crate::health::PipelineState;
-use crate::profile::{EncoderSettings, EncoderState, VideoProfile};
+use ados_link_model::encoder::{EncoderSettings, EncoderState, VideoProfile};
 use std::time::Instant;
 
 use super::VideoOrchestrator;

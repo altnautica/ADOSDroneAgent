@@ -380,18 +380,6 @@ fn tail(s: &str) -> String {
 
 /// Write `body` to `path` (parent created) with `mode`, atomically.
 fn write_file(path: &Path, body: &str, mode: u32) -> Result<(), String> {
-    #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
-    let err = |e: std::io::Error| format!("could not write {}: {e}", path.display());
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(err)?;
-    }
-    let tmp = path.with_extension("ados-tmp");
-    std::fs::write(&tmp, body).map_err(err)?;
-    #[cfg(unix)]
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)).map_err(err)?;
-    // Non-unix hosts have no mode bits: the file keeps the ACL it inherited.
-    #[cfg(not(unix))]
-    let _ = mode;
-    std::fs::rename(&tmp, path).map_err(err)
+    ados_protocol::sidecar::write_atomic(path, body.as_bytes(), mode)
+        .map_err(|e| format!("could not write {}: {e}", path.display()))
 }

@@ -18,9 +18,9 @@ ados-macpin = { workspace = true }
 # /run/ados/board.json once at startup so a zero-Python node reports its real
 # board and NPU instead of `unknown` / npu_tops 0.
 ados-hal-probe = { workspace = true }
-# The producer-side log-shipping layer (feature-gated in ados-protocol) feeds
-# the logging daemon's ingest socket alongside journald; never on the hot path.
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
 # The installed plugin contract versions the aux identity frame states. The
@@ -33,7 +33,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 serde_norway = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 # Object-safe async methods on the process-manager backend trait so the
 # supervisor can hold the active backend behind an `Arc<dyn ProcessManager>`.
@@ -43,19 +42,12 @@ hex = { workspace = true }
 getrandom = { workspace = true }
 # ISO-8601 second-precision UTC timestamps for the bind session + pair state.
 time = { version = "0.3", features = ["std", "formatting", "macros"] }
-# A bound drone's fleet addressing is judged by the radio's own `video.wfb`
-# model and fleet-identity rule (no cycle: ados-radio never depends on this
-# crate). The bind simulation checks a bound pair's config the same way.
-ados-radio = { path = "../ados-radio" }
 
-# Linux-only edges (systemd notify + journald + USB presence enumeration for
-# the hot-plug poller + setpgid/killpg + flock + descriptor-relative capture
+# Linux-only edges (USB presence enumeration for the hot-plug poller + setpgid/killpg + flock + descriptor-relative capture
 # session removal that never follows a link). Confined to a target section so
 # the pure-logic core still builds and `cargo test`s on a non-Linux dev host;
 # the edge call sites are cfg-gated with inert fallbacks.
 [target.'cfg(target_os = "linux")'.dependencies]
-sd-notify = { workspace = true }
-tracing-journald = { workspace = true }
 nix = { workspace = true, features = ["time", "dir"] }
 
 [dev-dependencies]

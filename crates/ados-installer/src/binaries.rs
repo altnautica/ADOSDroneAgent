@@ -304,9 +304,7 @@ pub const PREBUILT: &[PrebuiltBinary] = &[
         profiles: ANY,
     },
     // The native HTTP control surface: the LAN front on `:8080` (pairing, status,
-    // every migrated REST route), on every profile. The installer writes the
-    // front marker on every install and the front drop-in moves the residual
-    // Python API onto an internal socket behind it, so without this binary
+    // every REST route), on every profile. Without this binary
     // nothing answers on `:8080` and the node cannot be paired or reached. Hard:
     // a fetch miss must fail here, naming the binary, not surface later as an
     // unreachable REST port.

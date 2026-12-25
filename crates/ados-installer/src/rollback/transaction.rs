@@ -298,7 +298,7 @@ impl Transaction {
         };
         let body = serde_json::to_vec_pretty(journal)?;
         fault::point();
-        env::write_atomic_durable(&self.path(), &body, Some(0o600))?;
+        ados_protocol::sidecar::write_atomic(&self.path(), &body, 0o600)?;
         fault::point();
         Ok(())
     }

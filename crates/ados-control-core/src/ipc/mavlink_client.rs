@@ -192,7 +192,7 @@ pub struct AckStream {
 
 impl AckStream {
     /// Write one raw MAVLink v2 frame to the FC, framed with the 4-byte
-    /// big-endian length prefix the router reads (the same `ados.core.ipc`
+    /// big-endian length prefix the router reads (the same
     /// contract [`MavlinkIpcClient::send`] uses). A write failure means the link
     /// dropped; the caller maps it to a 503.
     ///

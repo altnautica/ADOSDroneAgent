@@ -10,12 +10,12 @@ use std::time::Duration;
 use ados_protocol::wfb_status::LinkState;
 
 use crate::adapter;
-use crate::link_quality::LinkStats;
 use crate::reg_event::{
     is_eeprom_override, reg_gate_detail, RegGateResult, RegGateStage, REG_GATE_KIND,
 };
 use crate::reg_gate::{decide_reg_gate, RegGateDecision, BRINGUP_RETRY_SECS};
 use crate::watchdog::WatchdogCounters;
+use ados_link_model::link_quality::LinkStats;
 
 use super::Park;
 use crate::daemon::service::Service;

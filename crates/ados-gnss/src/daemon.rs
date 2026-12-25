@@ -9,6 +9,7 @@ use ados_protocol::paths::run_path;
 use ados_protocol::shutdown::Shutdown;
 use ados_sensorbus::time::mono_ns;
 use ados_sensorbus::{Kind, Origin, Publisher, SyncObs, SyncSource};
+use ados_service::{logging, notify, signals};
 
 use crate::config::{GnssConfig, Source};
 use crate::pps::{Edge, PpsSource};
@@ -21,51 +22,9 @@ const PPS_FETCH_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long a PPS device that failed is left before it is opened again.
 const PPS_RETRY: Duration = Duration::from_secs(1);
 
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-gnss"))
-                .try_init();
-            return;
-        }
-    }
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-gnss"))
-        .try_init();
-}
-
-#[cfg(target_os = "linux")]
-fn sd_ready() {
-    if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
-        tracing::debug!(error = %e, "sd_notify READY failed");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_ready() {}
-
-#[cfg(target_os = "linux")]
-fn sd_watchdog() {
-    let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_watchdog() {}
-
 /// The `ados-gnss` binary's entry point.
 pub fn run() -> ExitCode {
-    init_logging();
+    logging::init("ados-gnss");
     let config = ados_protocol::paths::config_path();
     let cfg = GnssConfig::load_from(&config);
     if cfg.receivers.is_empty() {
@@ -91,7 +50,7 @@ async fn serve(cfg: GnssConfig) {
     {
         let shutdown = shutdown.clone();
         tokio::spawn(async move {
-            wait_for_signal().await;
+            signals::stop_requested().await;
             shutdown.trigger();
         });
     }
@@ -124,7 +83,7 @@ async fn serve(cfg: GnssConfig) {
         peers.clone(),
         shutdown.clone(),
     ));
-    sd_ready();
+    notify::ready();
 
     let sidecar = run_path("gnss");
     let mut write_failing = false;
@@ -149,21 +108,9 @@ async fn serve(cfg: GnssConfig) {
             Ok(()) => write_failing = false,
             _ => {}
         }
-        sd_watchdog();
+        notify::watchdog();
     }
     tracing::info!("gnss_service_stopping");
-}
-
-async fn wait_for_signal() {
-    use tokio::signal::unix::{signal, SignalKind};
-    let Ok(mut term) = signal(SignalKind::terminate()) else {
-        let _ = tokio::signal::ctrl_c().await;
-        return;
-    };
-    tokio::select! {
-        _ = term.recv() => {}
-        _ = tokio::signal::ctrl_c() => {}
-    }
 }
 
 #[cfg(target_os = "linux")]

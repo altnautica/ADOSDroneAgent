@@ -41,6 +41,7 @@
 //! A reply with `ok:false` carries the daemon's `error` code; the route surfaces
 //! it as a `500` with the `E_WIFI_*_FAILED` error-object body.
 
+use ados_protocol::commands::NetCommand;
 use axum::extract::{Path, State};
 
 use crate::state::AppState;
@@ -93,7 +94,7 @@ enum NetCmd {
 /// or non-object reply yield [`NetCmd::Unavailable`] so the caller can take the
 /// front's no-fallback 503 posture. The read is bounded so a runaway reply
 /// cannot exhaust memory.
-async fn wifi_cmd(sock: &std::path::Path, request: &Value) -> NetCmd {
+async fn wifi_cmd(sock: &std::path::Path, request: &(impl serde::Serialize + ?Sized)) -> NetCmd {
     match crate::ipc::cmd::roundtrip_line(sock, request, WIFI_CMD_TIMEOUT).await {
         Ok(first) => classify_reply(&first),
         Err(crate::ipc::cmd::CmdFailure::Timeout) => NetCmd::TimedOut,
@@ -208,12 +209,11 @@ async fn put_client_join_at(
     sock: &std::path::Path,
     req: WifiJoinRequest,
 ) -> Result<Json<WifiJoinResult>, Response> {
-    let request = json!({
-        "op": "wifi_join",
-        "ssid": req.ssid,
-        "passphrase": req.passphrase,
-        "force": req.force.unwrap_or(false),
-    });
+    let request = NetCommand::WifiJoin {
+        ssid: Some(req.ssid),
+        passphrase: req.passphrase,
+        force: Some(req.force.unwrap_or(false)),
+    };
     let reply = match wifi_cmd(sock, &request).await {
         NetCmd::Reply(r) => r,
         NetCmd::Error(msg) => {
@@ -291,7 +291,7 @@ pub async fn wifi_scan() -> Result<Vec<Value>, WifiScanError> {
 
 /// The path-injectable core of [`wifi_scan`], for tests.
 pub async fn wifi_scan_at(sock: &std::path::Path) -> Result<Vec<Value>, WifiScanError> {
-    match wifi_cmd(sock, &json!({"op": "wifi_scan"})).await {
+    match wifi_cmd(sock, &NetCommand::WifiScan {}).await {
         NetCmd::Reply(mut r) => Ok(match r.remove("networks") {
             Some(Value::Array(rows)) => rows,
             _ => Vec::new(),
@@ -338,7 +338,7 @@ pub async fn delete_client(State(state): State<AppState>) -> Response {
 
 /// The path-injectable core of [`delete_client`], for tests.
 async fn delete_client_at(sock: &std::path::Path) -> Response {
-    match wifi_cmd(sock, &json!({"op": "wifi_leave"})).await {
+    match wifi_cmd(sock, &NetCommand::WifiLeave {}).await {
         NetCmd::Reply(r) => Json(Value::Object(r)).into_response(),
         NetCmd::Error(msg) => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -370,7 +370,7 @@ pub async fn delete_client_configured(
 
 /// The path-injectable core of [`delete_client_configured`], for tests.
 async fn delete_client_configured_at(sock: &std::path::Path, name: String) -> Response {
-    let reply = match wifi_cmd(sock, &json!({"op": "wifi_forget", "name": name})).await {
+    let reply = match wifi_cmd(sock, &NetCommand::WifiForget { name: Some(name) }).await {
         NetCmd::Reply(r) => r,
         NetCmd::Error(msg) => {
             return crate::routes::error::coded(
@@ -441,7 +441,10 @@ async fn put_client_autoconnect_at(
     req: AutoconnectRequest,
 ) -> Response {
     let enabled = req.enabled.unwrap_or(false);
-    let request = json!({"op": "wifi_autoconnect", "name": name, "enabled": enabled});
+    let request = NetCommand::WifiAutoconnect {
+        name: Some(name),
+        enabled: Some(enabled),
+    };
     let reply = match wifi_cmd(sock, &request).await {
         NetCmd::Reply(r) => r,
         NetCmd::Error(msg) => {

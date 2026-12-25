@@ -31,7 +31,7 @@ fn narrowing_the_media_plane_did_not_close_the_operator_ui() {
     }
     // `/docs` is NOT exempt any more. It enumerated the whole route
     // surface — including every path this file gates — to any peer that
-    // could reach the proxy, and the residual app no longer serves it.
+    // could reach the agent.
     for path in ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"] {
         assert!(!is_exempt(path), "{path} must not be public");
     }
@@ -124,7 +124,7 @@ fn the_docs_surface_is_refused_and_static_assets_are_served() {
     let auth = auth_basic();
     let p = paired("k");
     // `/docs*` is REFUSED on a paired node. It enumerates the route
-    // surface, and the residual app no longer constructs it at all.
+    // surface, and the agent serves no such page.
     assert!(matches!(
         auth.decide_api_key(
             &Method::GET,

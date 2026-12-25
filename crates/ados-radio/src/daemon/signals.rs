@@ -1,4 +1,4 @@
-//! Process signals and the latched shutdown watch the run loop selects on.
+//! The latched shutdown watch the run loop selects on.
 
 use tokio::sync::watch;
 
@@ -12,22 +12,4 @@ pub(super) async fn wait_for_shutdown_flag(shutdown: &mut watch::Receiver<bool>)
     // current value — and on sender-drop it returns `Err`, which we also treat as
     // a shutdown signal so a vanished sender never strands the loop.
     let _ = shutdown.wait_for(|s| *s).await;
-}
-
-/// Resolve when SIGTERM or SIGINT is received.
-pub(super) async fn wait_for_shutdown() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = signal(SignalKind::terminate()).expect("a SIGTERM handler can be installed");
-        let mut int = signal(SignalKind::interrupt()).expect("a SIGINT handler can be installed");
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
 }

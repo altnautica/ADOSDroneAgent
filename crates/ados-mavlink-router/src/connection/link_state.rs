@@ -309,8 +309,8 @@ impl FcConnection {
 /// refused while anyone else holds the claim. An absent view (no sidecar, or a
 /// stale one) does not refuse it, unlike a declared plugin injector, because
 /// the swarm layer runs on drones where no arbiter exists.
-pub(crate) fn pic_refuses_swarm(view: Option<&ados_hid::pic_view::PicView>) -> bool {
-    view.is_some_and(|v| ados_hid::pic_view::injector_refused(Some(v), Some("swarm")))
+pub(crate) fn pic_refuses_swarm(view: Option<&ados_link_model::pic_view::PicView>) -> bool {
+    view.is_some_and(|v| ados_link_model::pic_view::injector_refused(Some(v), Some("swarm")))
 }
 
 #[cfg(test)]

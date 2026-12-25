@@ -35,10 +35,10 @@
 use std::path::Path;
 
 #[cfg(unix)]
+use ados_protocol::commands::{self, RadioCommand};
+#[cfg(unix)]
 use ados_protocol::ipc::serve_rpc_supervised;
 use ados_protocol::shutdown::Shutdown;
-#[cfg(unix)]
-use serde::Deserialize;
 #[cfg(unix)]
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -93,14 +93,6 @@ pub struct CmdState {
     pub operating_channel: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
-#[cfg(unix)]
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    channel: Option<u8>,
-}
-
 /// A request that has been parsed + format-validated and is ready to route. The
 /// channel-format rejection happens here (pure), before the supervisor is asked.
 #[cfg(unix)]
@@ -136,20 +128,14 @@ fn is_known_channel(channel: u8) -> bool {
 /// that is not a known WFB channel resolve to a terminal [`Parsed::Reply`].
 #[cfg(unix)]
 fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => {
-            return Parsed::Reply(json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}))
-        }
-    };
-    match req.op.as_str() {
-        "hop" => match req.channel {
+    match commands::parse(line) {
+        Ok(RadioCommand::Hop { channel }) => match channel {
             Some(channel) if is_known_channel(channel) => Parsed::Cmd(Command::Hop { channel }),
             Some(_) => Parsed::Reply(json!({"ok": false, "error": "invalid channel"})),
             None => Parsed::Reply(json!({"ok": false, "error": "invalid channel"})),
         },
-        "status" => Parsed::Cmd(Command::Status),
-        other => Parsed::Reply(json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")})),
+        Ok(RadioCommand::Status {}) => Parsed::Cmd(Command::Status),
+        Err(e) => Parsed::Reply(e.reply()),
     }
 }
 

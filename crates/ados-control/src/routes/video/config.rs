@@ -1,14 +1,14 @@
 //! The `video.wfb` + `video.camera` config slices the config route projects.
 //!
 //! Both slices are read through `ados_config::schema::load_slice` into the types
-//! the owning services run on (`ados_radio::config::WfbConfig`,
+//! the owning services run on (`ados_link_model::config::WfbConfig`,
 //! `ados_video::config::CameraConfig`), so the route reports exactly what the
 //! radio and encoder would load. A malformed `config.yaml` is an error the route
 //! reports as `configError`, never a set of defaults the node is not running.
 
 use super::*;
 
-use ados_radio::config::WfbConfig;
+use ados_link_model::config::WfbConfig;
 use ados_video::config::CameraConfig;
 
 /// JSON pointer of the radio slice.

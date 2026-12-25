@@ -26,9 +26,8 @@
 //!   registry, rendered through the same function the pair write uses.
 //!
 //! Every read is fault-tolerant: an absent store / sidecar / key file degrades to
-//! an empty/default shape, never a 500. The routes carry no path params and never mutate, so
-//! they are safe to serve natively while the channel/tx-power write routes stay on
-//! the residual surface.
+//! an empty/default shape, never a 500. The routes carry no path params and
+//! never mutate; the channel and tx-power writes are in [`super::wfb_write`].
 
 use std::path::{Path, PathBuf};
 

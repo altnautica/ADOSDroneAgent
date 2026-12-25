@@ -28,7 +28,6 @@ mod receive;
 mod service;
 #[cfg(unix)]
 mod services;
-mod stop;
 // Public so the in-process simulation (`tests/dst`) drives a generation's
 // transmitters with a fake pair.
 pub mod uplink_tx;
@@ -41,7 +40,9 @@ use std::time::Duration;
 use anyhow::Result;
 use tokio::sync::Mutex;
 
-use ados_radio::config::WfbConfig;
+use ados_link_model::config::WfbConfig;
+use ados_service::progress::MonitorProgress;
+use ados_service::signals::StopSignals;
 
 use crate::wfb_rx::{
     self, DataRxHandle, FleetReceivers, GroundBackend, ServedDrone, SharedValidCounter, SlotLinks,
@@ -54,7 +55,6 @@ use direct::run_direct;
 pub use direct::DirectHost;
 #[cfg(unix)]
 pub use service::run;
-pub use stop::StopSignals;
 
 /// How often the unpaired-state sidecar is refreshed while the pairing gate
 /// blocks. Comfortably inside every reader's staleness window, and far below the
@@ -77,7 +77,7 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(5);
 /// MAVLink republished where `host` says.
 pub async fn run_desktop(host: DirectHost) -> Result<()> {
     let mut stop = StopSignals::new()?;
-    let progress = ados_supervisor::sdnotify::MonitorProgress::new();
+    let progress = MonitorProgress::new();
     let shutdown = Shutdown::new();
     let video = tokio::spawn(ground_video::run(
         shutdown.clone(),

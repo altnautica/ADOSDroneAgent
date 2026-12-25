@@ -10,14 +10,18 @@ pub(super) const NON_API_DATA_PLANES: &[&str] = &[
     // Live video. Whoever can read these watches what the aircraft sees.
     "/whep",
     "/hls",
-    // The route-surface enumeration. The residual app is now constructed
-    // with `docs_url=None, redoc_url=None, openapi_url=None`, so these serve
-    // nothing — they stay listed so re-enabling the app's defaults cannot
-    // quietly re-open them.
+    // A route-surface enumeration. The agent serves none of these; they stay
+    // listed so one that appeared could not be public by accident.
     "/docs",
     "/redoc",
     "/openapi.json",
 ];
+
+/// Whether `path` is one of the setup wizard's routes, whose credential rules
+/// (setup token, cloud posture) only [`ProxiedAuth::decide_api_key`] knows.
+pub(crate) fn is_setup_route(path: &str) -> bool {
+    path == "/api/v1/setup" || path.starts_with("/api/v1/setup/")
+}
 
 /// Whether a non-`/api/` path is a data plane rather than the SPA shell.
 ///
@@ -29,7 +33,7 @@ pub(crate) fn is_non_api_data_plane(path: &str) -> bool {
     })
 }
 
-/// Whether a proxied route needs no credential.
+/// Whether a posture-lane path needs no credential.
 ///
 /// Non-`/api/` paths fall through to the SPA, because the dashboard is
 /// mounted at `/` with a 404-to-index fallback and its client-side routes

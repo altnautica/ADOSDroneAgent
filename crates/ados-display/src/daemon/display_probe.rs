@@ -7,30 +7,9 @@
 
 use crate::probe::{self, ProbePaths};
 
-fn init_logging() {
-    let filter = ados_protocol::log_filter::directives();
-
-    #[cfg(target_os = "linux")]
-    {
-        use tracing_subscriber::prelude::*;
-        use tracing_subscriber::EnvFilter;
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new(&filter))
-        .try_init();
-}
-
 /// The `ados-display-probe` binary's entry point.
 pub fn run() -> std::process::ExitCode {
-    init_logging();
+    ados_service::logging::init_local();
     let paths = ProbePaths::default();
     match probe::run(&paths) {
         Ok(outcome) => tracing::info!(?outcome, "display probe complete"),

@@ -1,19 +1,14 @@
-//! Helpers for the LAN and Unix edges: request keying, the canonical request
-//! target, the proxied-WebSocket scope table, the unreadable-config refusal
-//! and the Unix-edge on-box stamp.
+//! Helpers for the LAN edge: request keying, the canonical request target and
+//! the unreadable-config refusal.
 
 use std::fmt::Write as _;
 use std::net::IpAddr;
 
-use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
-use axum::middleware::Next;
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 
 use crate::auth::PeerKey;
 use crate::security_state::{CONFIG_UNREADABLE_CODE, CONFIG_UNREADABLE_MESSAGE};
-
-use super::ONBOX_HEADER;
 
 /// The header cloudflared stamps with the real client address on a request it
 /// tunnels in over loopback.
@@ -80,31 +75,6 @@ pub(super) fn canonical_uri(uri: &Uri, decoded: &str) -> Option<Uri> {
     Uri::from_parts(parts).ok()
 }
 
-/// The residual (proxied) WebSocket routes and the ticket scope each one's
-/// handler checks (`authenticate_websocket(..., scope=...)`). The edge admits a
-/// proxied upgrade only on a ticket minted for the scope bound to its path.
-pub(super) const PROXIED_WS_SCOPES: &[(&str, &str)] =
-    &[("/api/v1/setup/cloudflare/logs", "setup.cloudflare_logs")];
-
-/// The ticket scope a proxied WebSocket `path` requires, `None` for a path
-/// that is not a residual WebSocket route.
-pub(super) fn proxied_ws_scope(path: &str) -> Option<&'static str> {
-    PROXIED_WS_SCOPES
-        .iter()
-        .find(|(p, _)| *p == path)
-        .map(|(_, scope)| *scope)
-}
-
-/// The Unix-edge middleware: every caller on the operator socket is on-box, so
-/// any client-supplied `x-ados-onbox` is replaced with `1`. The residual
-/// WebSocket auth then extends the same on-box trust the native routes do.
-pub(super) async fn unix_edge(mut request: Request, next: Next) -> Response {
-    request
-        .headers_mut()
-        .insert(ONBOX_HEADER, HeaderValue::from_static("1"));
-    next.run(request).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,13 +108,5 @@ mod tests {
         let mut junk = HeaderMap::new();
         junk.insert(CF_CONNECTING_IP, "not-an-ip".parse().unwrap());
         assert_eq!(keying_peer(loopback, &junk), PeerKey::of(loopback));
-    }
-
-    #[test]
-    fn every_proxied_ws_route_has_a_mintable_scope() {
-        for (path, scope) in PROXIED_WS_SCOPES {
-            assert_eq!(proxied_ws_scope(path), Some(*scope));
-        }
-        assert_eq!(proxied_ws_scope("/api/status"), None);
     }
 }

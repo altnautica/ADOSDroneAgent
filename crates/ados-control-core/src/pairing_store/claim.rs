@@ -89,5 +89,5 @@ pub(super) fn write_claimed(
     };
     let body = serde_json::to_vec_pretty(&state)
         .map_err(|e| ClaimError::Persist(std::io::Error::other(e.to_string())))?;
-    atomic_write_0600(path, &body).map_err(ClaimError::Persist)
+    ados_protocol::sidecar::write_atomic(path, &body, 0o600).map_err(ClaimError::Persist)
 }

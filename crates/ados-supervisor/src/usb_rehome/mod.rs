@@ -64,15 +64,6 @@ const DEFAULT_TICK_INTERVAL_S: u64 = 5;
 #[cfg(any(target_os = "linux", test))]
 const USB_REHOME_SIDECAR_VERSION: u16 = 1;
 
-/// Max age of `wfb-stats.json` before its signals are treated as stale. The
-/// radio rewrites the sidecar on every ~1 Hz stats cycle, so a file older than
-/// this means the writer (the radio service) is stopped or crashed — its last
-/// `usb_degraded` / `rf_unverified` flags are frozen, and acting on them would
-/// keep authorizing USB rebinds against a radio that is no longer running. A
-/// stale sidecar reads as "no signals" (no rehome) rather than frozen-degraded.
-#[cfg(target_os = "linux")]
-const WFB_STATS_FRESH_CEILING: Duration = Duration::from_secs(30);
-
 /// Configuration, read from `network.usb_rehome`. Default-ON.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsbRehomeConfig {
@@ -175,7 +166,7 @@ impl UsbRehome {
         }
         self.last_tick = Some(now);
 
-        let Some(sig) = read_wfb_signals().await else {
+        let Some(sig) = read_wfb_signals() else {
             // No radio stats (radio not running / not a radio profile): nothing
             // to rehome.
             return None;
@@ -389,22 +380,9 @@ impl UsbRehome {
 /// [`WFB_STATS_FRESH_CEILING`]) — a frozen sidecar from a stopped/crashed radio
 /// must not keep authorizing USB rebinds with its last-written degraded flags.
 #[cfg(target_os = "linux")]
-async fn read_wfb_signals() -> Option<WfbSignals> {
-    // Freshness gate first: a writer that has stopped leaves the file's content
-    // frozen but its mtime fixed, so an mtime past the ceiling means "no live
-    // signals", not "the last signals are still true".
-    let age = tokio::fs::metadata(ados_protocol::paths::wfb_stats_json())
-        .await
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| std::time::SystemTime::now().duration_since(t).ok());
-    if age.map(|a| a > WFB_STATS_FRESH_CEILING).unwrap_or(true) {
-        return None;
-    }
-    let txt = tokio::fs::read_to_string(ados_protocol::paths::wfb_stats_json())
-        .await
-        .ok()?;
-    let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
+fn read_wfb_signals() -> Option<WfbSignals> {
+    let v: serde_json::Value =
+        ados_protocol::sidecar::read_fresh("wfb-stats", std::time::SystemTime::now()).fresh()?;
     // Best-effort schema-drift signal: warn (never reject) when the wfb-stats
     // sidecar was written by an agent with a different schema version. The writer
     // const lives in the `ados-radio` crate (shared with the ground-station

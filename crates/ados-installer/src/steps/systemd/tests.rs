@@ -38,6 +38,8 @@ fn installer_prunes_retired_units() {
     }
     // The retired composer oneshot is pruned, not merely disabled.
     assert!(RETIRED_UNITS.contains(&"ados-usb-gadget-setup.service"));
+    // The Python REST API's unit goes with its drop-in.
+    assert!(RETIRED_UNITS.contains(&"ados-api.service"));
 
     // Against a surrogate unit dir: the unit file and its drop-in dir are
     // removed, and each retired unit is stopped, disabled and reset.
@@ -46,6 +48,8 @@ fn installer_prunes_retired_units() {
     std::fs::write(dir.path().join("ados-health.service"), "[Unit]\n").unwrap();
     std::fs::create_dir(dir.path().join("ados-wifi-client.service.d")).unwrap();
     std::fs::write(dir.path().join("ados-api.service"), "[Unit]\n").unwrap();
+    std::fs::create_dir(dir.path().join("ados-api.service.d")).unwrap();
+    std::fs::write(dir.path().join("ados-control.service"), "[Unit]\n").unwrap();
     let mut calls: Vec<Vec<String>> = Vec::new();
     prune_retired_units_in(dir.path(), &mut |args| {
         calls.push(args.iter().map(|a| a.to_string()).collect());
@@ -53,8 +57,10 @@ fn installer_prunes_retired_units() {
     assert!(!dir.path().join("ados-discovery.service").exists());
     assert!(!dir.path().join("ados-health.service").exists());
     assert!(!dir.path().join("ados-wifi-client.service.d").exists());
+    assert!(!dir.path().join("ados-api.service").exists());
+    assert!(!dir.path().join("ados-api.service.d").exists());
     // A live unit is never touched.
-    assert!(dir.path().join("ados-api.service").exists());
+    assert!(dir.path().join("ados-control.service").exists());
     for unit in RETIRED_UNITS {
         for verb in ["stop", "disable", "reset-failed"] {
             assert!(
@@ -65,7 +71,7 @@ fn installer_prunes_retired_units() {
     }
     assert!(!calls
         .iter()
-        .any(|c| c.contains(&"ados-api.service".to_string())));
+        .any(|c| c.contains(&"ados-control.service".to_string())));
 }
 
 #[test]
@@ -126,21 +132,6 @@ fn hailo_unit_brought_up_on_drone() {
     assert!(body.contains("PartOf=ados.target\n"));
     // The supervisor's start is its gate, not an enable link on it.
     assert!(!body.contains("WantedBy="));
-}
-
-#[test]
-fn ados_api_unit_paths_narrow() {
-    let unit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/systemd/ados-api.service");
-    let body = std::fs::read_to_string(unit).expect("api unit ships");
-    let rw: Vec<&str> = body
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix("ReadWritePaths="))
-        .flat_map(str::split_whitespace)
-        .collect();
-    assert_eq!(rw, ["/etc/ados", "/run/ados", "/var/ados", "/var/lib/ados"]);
-    // The display install leaves the sandbox through systemd-run by
-    // design; the unit says so rather than widening its own paths.
-    assert!(body.contains("systemd-run"));
 }
 
 #[test]
@@ -217,18 +208,10 @@ fn retired_units_are_not_in_the_live_source_set() {
 
 #[cfg(unix)]
 #[test]
-fn front_dropins_set_the_lan_port_split() {
-    // The control drop-in binds the native surface to the LAN port; the api
-    // drop-in moves FastAPI onto the internal socket the front proxies to.
+fn front_dropin_sets_the_lan_port() {
     let control = front_control_dropin_body();
     assert!(control.contains("ADOS_CONTROL_PORT=8080"), "{control}");
     assert!(control.starts_with("[Service]"));
-    let api = front_api_dropin_body();
-    assert!(
-        api.contains("ADOS_API_INTERNAL_SOCKET=/run/ados/api-internal.sock"),
-        "{api}"
-    );
-    assert!(api.starts_with("[Service]"));
 }
 
 #[test]

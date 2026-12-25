@@ -116,8 +116,8 @@ pub fn persist_installer() {
     if exe == dest {
         return;
     }
-    let written =
-        std::fs::read(&exe).and_then(|bytes| env::write_atomic_durable(dest, &bytes, Some(0o755)));
+    let written = std::fs::read(&exe)
+        .and_then(|bytes| ados_protocol::sidecar::write_atomic(dest, &bytes, 0o755));
     if let Err(e) = written {
         tracing::warn!(error = %e, dest = %dest.display(), "keeping a copy of the installer failed");
     }

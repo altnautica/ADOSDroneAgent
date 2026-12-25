@@ -79,7 +79,7 @@ async fn applying_a_promotion_moves_the_capture_settings_and_publishes_the_sidec
     o.apply_desired_encoder().await;
 
     assert_eq!(o.live_encoder_settings(), o.hero_base);
-    let published = crate::profile::read_state_from(&sidecar).unwrap();
+    let published = ados_link_model::encoder::read_state_from(&sidecar).unwrap();
     assert_eq!(published.profile, VideoProfile::Hero);
     assert_eq!(published.bitrate_kbps, 4000);
     // Nothing was restarted: the pipeline is not Running, so the new
@@ -91,7 +91,9 @@ async fn applying_a_promotion_moves_the_capture_settings_and_publishes_the_sidec
     o.apply_desired_encoder().await;
     assert_eq!(o.live_encoder_settings().fps, 1);
     assert_eq!(
-        crate::profile::read_state_from(&sidecar).unwrap().profile,
+        ados_link_model::encoder::read_state_from(&sidecar)
+            .unwrap()
+            .profile,
         VideoProfile::Thumbnail
     );
 }
@@ -180,7 +182,7 @@ async fn a_sub_threshold_ceiling_change_holds_the_rung_instead_of_respawning() {
     // The sidecar tells the truth in both directions: the ceiling is
     // recorded (so the radio ladder does not republish it every second)
     // and the suppression is visible, with the LIVE bitrate reported.
-    let published = crate::profile::read_state_from(&sidecar).unwrap();
+    let published = ados_link_model::encoder::read_state_from(&sidecar).unwrap();
     assert_eq!(published.ceiling_kbps, Some(3400));
     assert!(published.ceiling_deferred);
     assert_eq!(published.bitrate_kbps, 4000);
@@ -278,14 +280,14 @@ async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    let applied = crate::profile::set_profile_at(&sock, VideoProfile::Hero)
+    let applied = ados_link_model::encoder::set_profile_at(&sock, VideoProfile::Hero)
         .await
         .expect("the promotion round-trips");
     assert_eq!(applied.profile, VideoProfile::Hero);
     assert_eq!(applied.bitrate_kbps, 4000);
 
     // The adaptive ladder's clamp rides the same socket and composes.
-    let clamped = crate::profile::set_bitrate_ceiling_at(&sock, Some(1200))
+    let clamped = ados_link_model::encoder::set_bitrate_ceiling_at(&sock, Some(1200))
         .await
         .expect("the clamp round-trips");
     assert_eq!(clamped.bitrate_kbps, 1200);
@@ -301,13 +303,13 @@ async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
     // after". Every real consumer polls this file at ~10 Hz, so eventual
     // is the contract; asserting instantaneous would be asserting an
     // accident of the old same-thread write.
-    let mut published = crate::profile::read_state_from(&sidecar).unwrap();
+    let mut published = ados_link_model::encoder::read_state_from(&sidecar).unwrap();
     for _ in 0..200 {
         if published.ceiling_kbps == Some(1200) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
-        published = crate::profile::read_state_from(&sidecar).unwrap();
+        published = ados_link_model::encoder::read_state_from(&sidecar).unwrap();
     }
     assert_eq!(published.profile, VideoProfile::Hero);
     assert_eq!(published.ceiling_kbps, Some(1200));

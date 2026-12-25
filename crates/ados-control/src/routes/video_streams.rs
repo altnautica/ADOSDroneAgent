@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use ados_protocol::paths;
-use ados_protocol::sidecar::{read_fresh_at, Reading};
+use ados_protocol::sidecar::{read_fresh_from, Reading};
 use serde::Deserialize;
 
 /// One leg the video service serves at `/whep?camera=<id>`.
@@ -39,8 +39,7 @@ pub(crate) fn read_legs() -> Vec<StreamLeg> {
 /// The path-injectable core of [`read_legs`]. Empty when there is no readable
 /// sidecar; a leg without an id is dropped (nothing can address it).
 pub(crate) fn read_legs_at(path: &Path, now: SystemTime) -> Vec<StreamLeg> {
-    let window = paths::max_age("video-streams");
-    let mut legs = match read_fresh_at::<Snapshot>(path, window, now) {
+    let mut legs = match read_fresh_from::<Snapshot>(path, "video-streams", now) {
         Reading::Fresh(s) => s.streams,
         Reading::Stale(s) => s
             .streams

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ados_link_model::control_mode::{wall_ms, ControlMode, GsInputState};
 use serde_json::Value;
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
@@ -18,7 +19,7 @@ use super::pad::{pilot_axes, Driver, PadMap};
 use super::rc::{self, RcSettings, RcSwitches};
 use super::repeat::ActionRepeater;
 use super::spec::{ds4, stop_hold_ms};
-use super::status::{wall_ms, ControlMode, GsInputState, ModeTracker};
+use super::status::ModeTracker;
 use super::stream::StickStream;
 use super::wire;
 

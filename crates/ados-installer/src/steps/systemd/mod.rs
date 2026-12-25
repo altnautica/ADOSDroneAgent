@@ -194,7 +194,7 @@ impl Step for Systemd {
 
         // 5b-bis. The native control surface is the LAN front on every node
         //     (enabled with the cross-profile set above): bind it to the LAN
-        //     port and keep the residual API on the internal socket behind it.
+        //     port.
         reconcile_front_unit();
 
         // 5b-ter. Grant the supervisor write access to an explicit capture

@@ -171,8 +171,6 @@ def _load_api_surface() -> Any:
 def emit_routes() -> dict[str, Any]:
     gas = _load_api_surface()
     native = sorted(set(gas.native_routes()), key=lambda r: (r[1], r[0]))
-    residual = sorted(set(gas.residual_routes()), key=lambda r: (r[1], r[0]))
-    residual = gas.shadow_native(native, residual)
 
     def row(method: str, path: str, served_by: str, note: str) -> dict[str, Any]:
         return {
@@ -186,7 +184,6 @@ def emit_routes() -> dict[str, Any]:
         }
 
     rows = [row(m, p, "native", gas.note_for(m, p)) for m, p in native]
-    rows += [row(m, p, "residual", gas.note_for(m, p)) for m, p in residual]
     rows += [row(m, p, "front", note) for m, p, note in gas.FRONT_FALLBACK]
     rows += [
         row("GET", p, "logd", f"ados-logd on :{gas.LOGD_PORT}") for p in gas.LOGD_PATHS

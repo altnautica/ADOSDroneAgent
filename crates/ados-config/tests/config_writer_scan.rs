@@ -20,6 +20,10 @@ const WRITER: &str = "/ados-config/src/store.rs";
 const OTHER_DOCUMENTS: &[(&str, &str)] = &[
     ("/ados-video/src/mediamtx/manager.rs", "mediamtx.yml"),
     (
+        "/ados-control/src/routes/setup/detect/seed.rs",
+        "profile.conf",
+    ),
+    (
         "/ados-net/src/managers/modem/status.rs",
         "the modem's own settings file",
     ),
@@ -28,7 +32,7 @@ const OTHER_DOCUMENTS: &[(&str, &str)] = &[
 /// The start of a call that creates or replaces a file.
 static WRITE_CALL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?:\b(?:fs::write|fs::rename|fs::copy|write_atomic\w*|atomic_write\w*|write_json\w*|File::create)|\.open)\(",
+        r"(?:\b(?:fs::write|fs::rename|fs::copy|write_atomic\w*|write_durable|write_json\w*|File::create)|\.open)\(",
     )
     .unwrap()
 });

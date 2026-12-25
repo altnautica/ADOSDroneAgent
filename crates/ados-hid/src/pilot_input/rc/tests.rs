@@ -118,15 +118,6 @@ fn defaults_come_from_the_spec_and_validate() {
 }
 
 #[test]
-fn rc_transmitter_ids() {
-    assert!(is_rc_transmitter(0x1209, 0x4f54));
-    assert!(is_rc_transmitter_id("usb:1209:4f54:event5"));
-    assert!(!is_rc_transmitter_id("usb:054c:09cc:event3"));
-    assert!(!is_rc_transmitter_id("garbage"));
-    assert!(!is_rc_transmitter_id("usb:1209"));
-}
-
-#[test]
 fn channels_from_raw_maps_axes_and_buttons() {
     use crate::pilot_input::pad::{AbsAxis, RawPad};
     let mut raw = RawPad::default();

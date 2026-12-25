@@ -14,8 +14,8 @@
 
 use std::sync::Arc;
 
-use crate::config::WfbConfig;
 use ados_config::radio_backend::BackendChoice;
+use ados_link_model::config::WfbConfig;
 
 use super::{BackendAvailability, BackendKind, DynBackend, KernelMonitorBackend, RadioBackend};
 

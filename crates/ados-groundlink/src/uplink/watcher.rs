@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use ados_radio::hop::{parse_presence_beacon, verify_hop_packet};
+use ados_link_model::hop::{parse_presence_beacon, verify_hop_packet};
 use tokio::net::UdpSocket;
 use tokio::time::Instant;
 
@@ -26,7 +26,7 @@ const REBIND: Duration = Duration::from_secs(5);
 /// The loopback port the standby watcher's receiver decodes onto: the control
 /// egress of the ground's own slot. Drone slots start at 1, so it is free.
 pub const fn watch_port() -> u16 {
-    crate::wfb_rx::control_rx_port(ados_radio::config::SLOT_GROUND)
+    crate::wfb_rx::control_rx_port(ados_link_model::config::SLOT_GROUND)
 }
 
 /// What one decoded frame on the ground link was.

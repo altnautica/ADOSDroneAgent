@@ -19,10 +19,10 @@ pub async fn ws_mesh(
 }
 
 /// Fan the two journals into the socket: profile-gate after accept (so a
-/// wrong-profile node closes 1008 the way the residual handler did), then follow
+/// wrong-profile node closes with 1008), then follow
 /// both `mesh-events.jsonl` and `pair-events.jsonl` and forward each well-formed
 /// line verbatim. Each journal line already carries the
-/// `{bus, kind, timestamp_ms, payload}` envelope the residual `ws_mesh_events`
+/// `{bus, kind, timestamp_ms, payload}` envelope a client is
 /// sent (the mesh journal stamps `bus:"mesh"`, the pairing manager stamps
 /// `bus:"pair"`), so forwarding the line IS the byte-faithful frame. There is no
 /// initial snapshot; the keepalive beat runs alongside.

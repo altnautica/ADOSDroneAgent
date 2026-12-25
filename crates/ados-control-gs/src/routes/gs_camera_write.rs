@@ -59,6 +59,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use ados_protocol::mavlink::{self, MavHeader};
+use ados_protocol::sidecar::Reading;
 
 use ados_control_core::state::AppState;
 
@@ -76,13 +77,15 @@ const SOURCE_SYSTEM_ID: u8 = 255;
 const SOURCE_COMPONENT_ID: u8 = 190;
 
 /// How stale the relayed-status sidecar may be before its contents stop counting
-/// as current.
+/// as current: its registered window.
 ///
 /// The groundlink daemon rewrites it every [`ados_groundlink::aux_peers::PERSIST_CADENCE`]
 /// (2 s). A file that has stopped being rewritten means that daemon is gone, and
 /// its last contents describe a fleet that may no longer be there — so past this
 /// window the count reads as unknown rather than as its last value.
-const RELAYED_STATUS_STALE_S: f64 = 20.0;
+const RELAYED_STATUS_STALE_S: f64 = ados_protocol::paths::RELAYED_STATUS_MAX_AGE_MS as f64 / 1000.0;
+
+const STALE_STATUS: &str = "the relayed-drone status is stale, so the camera count is unknown";
 
 /// What this ground station can say about the camera count of the drone it
 /// relays.
@@ -204,31 +207,37 @@ fn relayed_status_path() -> std::path::PathBuf {
 
 /// Resolve the camera count of the drone this station relays.
 fn resolve_camera_count() -> CameraCount {
-    let Ok(text) = std::fs::read_to_string(relayed_status_path()) else {
-        return CameraCount::Unknown(
-            "no drone is relayed over the radio link, so its camera count is unknown",
-        );
-    };
-    camera_count_from_sidecar(&text, now_unix())
+    let reading = ados_protocol::sidecar::read_fresh_from(
+        &relayed_status_path(),
+        "relayed-status",
+        std::time::SystemTime::now(),
+    );
+    camera_count_from_sidecar(reading, now_unix())
 }
 
-/// The pure core: resolve the count from a relayed-status document at a given
+/// The pure core: resolve the count from a relayed-status reading at a given
 /// wall clock. Split out so every branch is testable without a live daemon.
-fn camera_count_from_sidecar(text: &str, now: f64) -> CameraCount {
-    let Ok(doc) = serde_json::from_str::<Value>(text) else {
-        return CameraCount::Unknown(
-            "the relayed-drone status file could not be read, so the camera count is unknown",
-        );
-    };
+fn camera_count_from_sidecar(reading: Reading<Value>, now: f64) -> CameraCount {
+    let doc =
+        match reading {
+            Reading::Fresh(doc) => doc,
+            Reading::Stale(_) => return CameraCount::Unknown(STALE_STATUS),
+            Reading::Absent => {
+                return CameraCount::Unknown(
+                    "no drone is relayed over the radio link, so its camera count is unknown",
+                )
+            }
+            Reading::Malformed(_) => return CameraCount::Unknown(
+                "the relayed-drone status file could not be read, so the camera count is unknown",
+            ),
+        };
     // A file nobody is rewriting describes a fleet that may no longer be there.
     let written = doc
         .get("wall_time_unix")
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     if written <= 0.0 || now - written > RELAYED_STATUS_STALE_S {
-        return CameraCount::Unknown(
-            "the relayed-drone status is stale, so the camera count is unknown",
-        );
+        return CameraCount::Unknown(STALE_STATUS);
     }
     let peers: &[Value] = doc
         .get("peers")

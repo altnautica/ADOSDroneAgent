@@ -193,10 +193,6 @@ pub struct SwarmControlConfig {
     /// not modes anybody can ask for.
     #[serde(default = "default_mode")]
     pub mode: String,
-    #[serde(default)]
-    /// Lets `flocking` and `formation` move the vehicle; both read as `hold`
-    /// while false.
-    pub experimental_motion: bool,
     #[serde(default = "default_formation")]
     /// Formation used when the mode is `formation` (wire name).
     pub default_formation: String,
@@ -231,7 +227,6 @@ impl Default for SwarmControlConfig {
         Self {
             enabled: false,
             mode: default_mode(),
-            experimental_motion: false,
             default_formation: default_formation(),
             default_spacing: default_spacing(),
             flock: FlockConfig::default(),
@@ -278,10 +273,9 @@ impl SwarmControlConfig {
         FormationName::from_wire(&self.default_formation)
     }
 
-    /// The configured mode, falling back to `hold` for an unknown name and for
-    /// a motion mode without [`Self::experimental_motion`].
+    /// The configured mode, falling back to `hold` for an unknown name.
     pub fn swarm_mode(&self) -> SwarmMode {
-        SwarmMode::from_wire(&self.mode, self.experimental_motion)
+        SwarmMode::from_wire(&self.mode)
     }
 
     /// Formation spacing in metres, sanitised.
@@ -299,7 +293,6 @@ mod tests {
         let c = SwarmControlConfig::default();
         assert!(!c.enabled);
         assert_eq!(c.mode, "hold");
-        assert!(!c.experimental_motion);
         assert_eq!(c.default_formation, "line");
         assert_eq!(c.default_spacing, 10);
         assert_eq!(c.flock.cohesion, 40);
@@ -390,21 +383,13 @@ mod tests {
     }
 
     #[test]
-    fn flocking_and_formation_hold_without_the_experimental_key() {
-        for (name, mode) in [
-            ("flocking", SwarmMode::Flocking),
-            ("formation", SwarmMode::Formation),
-        ] {
-            let locked = SwarmControlConfig {
-                mode: name.into(),
+    fn each_mode_reads_by_its_wire_name() {
+        for mode in [SwarmMode::Hold, SwarmMode::Flocking, SwarmMode::Formation] {
+            let c = SwarmControlConfig {
+                mode: mode.as_wire().into(),
                 ..Default::default()
             };
-            assert_eq!(locked.swarm_mode(), SwarmMode::Hold, "{name}");
-            let open = SwarmControlConfig {
-                experimental_motion: true,
-                ..locked
-            };
-            assert_eq!(open.swarm_mode(), mode);
+            assert_eq!(c.swarm_mode(), mode);
         }
     }
 
@@ -412,7 +397,6 @@ mod tests {
     fn an_unknown_mode_or_formation_falls_back_to_the_documented_default() {
         let c = SwarmControlConfig {
             mode: "murmuration".into(),
-            experimental_motion: true,
             default_formation: "diamond".into(),
             ..Default::default()
         };

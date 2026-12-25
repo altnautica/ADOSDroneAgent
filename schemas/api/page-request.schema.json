@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "page": {
+      "description": "A page id, 1 to 32 characters.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page"
+  ],
+  "title": "PageRequest",
+  "type": "object"
+}

@@ -83,7 +83,7 @@ fn prune_stale(dir: &Path, ttl: Duration) {
     }
 }
 
-/// Write one stage record atomically (a sibling temp file, then a rename), with
+/// Write one stage record atomically, with
 /// `jobId` (unless the fields carry one) and `updatedAt` stamped.
 fn write_sidecar(dir: &Path, job_id: &str, fields: Map<String, Value>) -> std::io::Result<()> {
     let Some(path) = sidecar_path(dir, job_id) else {
@@ -92,18 +92,12 @@ fn write_sidecar(dir: &Path, job_id: &str, fields: Map<String, Value>) -> std::i
             "job_id is not a valid job id",
         ));
     };
-    std::fs::create_dir_all(dir)?;
     let mut record = fields;
     record
         .entry("jobId")
         .or_insert_with(|| Value::String(job_id.to_string()));
     record.insert("updatedAt".to_string(), json!(now_ms()));
-    let body = serde_json::to_vec(&Value::Object(record)).map_err(std::io::Error::other)?;
-    let tmp = path.with_extension(format!("json.tmp-{}-{}", std::process::id(), now_ms()));
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(&tmp, &path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    ados_protocol::sidecar::write_json_atomic(&path, &record, 0o644)
 }
 
 /// The progress record of one install request. A request without a `job_id`

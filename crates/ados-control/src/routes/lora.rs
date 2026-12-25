@@ -17,7 +17,7 @@
 //!   ([`crate::armed_guard`]).
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use ados_config::side_effects;
 use ados_lora::airtime::Modem;
@@ -27,7 +27,7 @@ use ados_lora::regions;
 use ados_lora_service::config::LoraConfig;
 use ados_lora_service::status::{absent_body, regions_body};
 use ados_lora_service::validate::{self, Proposed};
-use ados_protocol::sidecar::{read_fresh_at, Reading};
+use ados_protocol::sidecar::read_fresh_from;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -39,17 +39,10 @@ use ados_config::store::{section_path, update_config};
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
 
-fn window(id: &str) -> Option<Duration> {
-    ados_protocol::paths::max_age(id)
-}
-
 /// The fresh lane sidecar, or `None` when the lane is not reporting.
 fn lane_sidecar(run_dir: &Path, now: SystemTime) -> Option<Map<String, Value>> {
     let path = run_dir.join(ados_protocol::paths::LORA_JSON);
-    match read_fresh_at::<Map<String, Value>>(&path, window("lora"), now) {
-        Reading::Fresh(doc) => Some(doc),
-        _ => None,
-    }
+    read_fresh_from(&path, "lora", now).fresh()
 }
 
 /// The `GET /api/v1/lora` body from the sidecar (or its absence).
@@ -89,10 +82,10 @@ pub(crate) fn regions_response(run_dir: &Path, config_path: &Path, now: SystemTi
 
 pub(crate) fn beacons_body(run_dir: &Path, now: SystemTime) -> Value {
     let path = run_dir.join(ados_protocol::paths::LORA_BEACONS_JSON);
-    let beacons = match read_fresh_at::<Value>(&path, window("lora-beacons"), now) {
-        Reading::Fresh(doc) => doc.get("beacons").cloned().unwrap_or_else(|| json!([])),
-        _ => json!([]),
-    };
+    let beacons = read_fresh_from::<Value>(&path, "lora-beacons", now)
+        .fresh()
+        .and_then(|doc| doc.get("beacons").cloned())
+        .unwrap_or_else(|| json!([]));
     json!({ "beacons": beacons })
 }
 

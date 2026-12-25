@@ -173,8 +173,6 @@ RESTARTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
             "ground_station.display.type",
         ),
     ),
-    # The residual API opens the pairing file at its start.
-    (("ados-api",), ("pairing.state_path",)),
     # Every service reads these at its own start.
     (NODE, ("logging.level", "logging.store.enabled", "simulation")),
 )

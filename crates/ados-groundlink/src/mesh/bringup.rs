@@ -179,7 +179,7 @@ impl MeshBringup {
 
     /// The adapter given to the mesh, when one is (no daemon round trip).
     fn dedicated_raw_adapter(&self) -> Option<String> {
-        let adapters = ados_radio::config::RadioAdaptersConfig::load_from(
+        let adapters = ados_link_model::config::RadioAdaptersConfig::load_from(
             &ados_protocol::paths::config_path(),
         );
         raw::adapter(

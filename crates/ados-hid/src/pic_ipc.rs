@@ -44,10 +44,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ados_protocol::commands::{self, PicCommand};
 use ados_protocol::ipc::bind_command_socket;
 use ados_protocol::ipc::supervise::serve_supervised;
 use ados_protocol::shutdown::Shutdown;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -64,23 +64,6 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
 /// The arbiter handle the server and the daemon's watchdog/hotplug tasks share.
 pub type SharedArbiter = Arc<Mutex<PicArbiter>>;
-
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    client_id: Option<String>,
-    #[serde(default)]
-    confirm_token: Option<String>,
-    #[serde(default)]
-    force: bool,
-    /// Gamepad device id for the `gamepad_connected` op.
-    #[serde(default)]
-    device_id: Option<String>,
-    /// Client id the gamepad auto-claim runs under (defaults to the kiosk hint).
-    #[serde(default)]
-    client_id_hint: Option<String>,
-}
 
 /// Default client id the gamepad auto-claim binds to when the caller does not
 /// pass `client_id_hint`. Matches the kiosk hint the Python hotplug integration
@@ -196,13 +179,12 @@ async fn handle_conn(
 
     // The subscribe ops hold the connection open and stream events; everything
     // else is one request -> one response.
-    match op_of(line).as_deref() {
-        Some("subscribe") => return stream_events(stream, arbiter).await,
-        Some("subscribe_buttons") => return stream_button_events(stream, buttons).await,
-        _ => {}
-    }
-
-    let resp = dispatch(line, &arbiter).await;
+    let resp = match commands::parse(line) {
+        Ok(PicCommand::Subscribe {}) => return stream_events(stream, arbiter).await,
+        Ok(PicCommand::SubscribeButtons {}) => return stream_button_events(stream, buttons).await,
+        Ok(cmd) => serve_one(cmd, &arbiter).await,
+        Err(e) => e.reply(),
+    };
 
     // A state-changing op may have moved the arbiter; mirror the fresh snapshot
     // to the sidecar so a reader sees the live holder. `get_state` ops do not
@@ -219,56 +201,59 @@ async fn handle_conn(
     Ok(())
 }
 
-/// The `op` field of a request line, if it parses; used to route the streaming
-/// ops before the one-shot dispatch.
-fn op_of(line: &[u8]) -> Option<String> {
-    serde_json::from_slice::<Request>(line).ok().map(|r| r.op)
+/// One request line through the parser and the arbiter, without a socket.
+#[cfg(test)]
+pub(crate) async fn dispatch(line: &[u8], arbiter: &SharedArbiter) -> Value {
+    match commands::parse(line) {
+        Ok(cmd) => serve_one(cmd, arbiter).await,
+        Err(e) => e.reply(),
+    }
 }
 
-/// Parse + route one request to the arbiter. Pure async over the shared handle
-/// — unit-testable without a socket.
-pub(crate) async fn dispatch(line: &[u8], arbiter: &SharedArbiter) -> Value {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => return json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}),
-    };
-    match req.op.as_str() {
-        "claim" => {
-            let Some(cid) = req.client_id.as_deref() else {
+/// Route one request/response op to the arbiter. Pure async over the shared
+/// handle — unit-testable without a socket.
+async fn serve_one(cmd: PicCommand, arbiter: &SharedArbiter) -> Value {
+    match cmd {
+        PicCommand::Claim {
+            client_id,
+            confirm_token,
+            force,
+        } => {
+            let Some(cid) = client_id.as_deref() else {
                 return json!({"ok": false, "error": "E_MISSING_CLIENT_ID"});
             };
             let mut arb = arbiter.lock().await;
-            let outcome = arb.claim(cid, req.confirm_token.as_deref(), req.force);
+            let outcome = arb.claim(cid, confirm_token.as_deref(), force.unwrap_or(false));
             claim_to_json(&outcome)
         }
-        "release" => {
-            let Some(cid) = req.client_id.as_deref() else {
+        PicCommand::Release { client_id } => {
+            let Some(cid) = client_id.as_deref() else {
                 return json!({"ok": false, "error": "E_MISSING_CLIENT_ID"});
             };
             let mut arb = arbiter.lock().await;
             release_to_json(&arb.release(cid))
         }
-        "get_state" => {
+        PicCommand::GetState {} => {
             let arb = arbiter.lock().await;
             state_to_json(&arb)
         }
-        "confirm_token" => {
-            let Some(cid) = req.client_id.as_deref() else {
+        PicCommand::ConfirmToken { client_id } => {
+            let Some(cid) = client_id.as_deref() else {
                 return json!({"ok": false, "error": "E_MISSING_CLIENT_ID"});
             };
             let mut arb = arbiter.lock().await;
             let token = arb.create_confirm_token(cid);
             json!({"ok": true, "token": token})
         }
-        "heartbeat" => {
-            let Some(cid) = req.client_id.as_deref() else {
+        PicCommand::Heartbeat { client_id } => {
+            let Some(cid) = client_id.as_deref() else {
                 return json!({"ok": false, "error": "E_MISSING_CLIENT_ID"});
             };
             let mut arb = arbiter.lock().await;
             heartbeat_to_json(&arb.heartbeat(cid))
         }
-        "disconnect" => {
-            let Some(cid) = req.client_id.as_deref() else {
+        PicCommand::Disconnect { client_id } => {
+            let Some(cid) = client_id.as_deref() else {
                 return json!({"ok": false, "error": "E_MISSING_CLIENT_ID"});
             };
             let mut arb = arbiter.lock().await;
@@ -283,11 +268,14 @@ pub(crate) async fn dispatch(line: &[u8], arbiter: &SharedArbiter) -> Value {
                 }),
             }
         }
-        "gamepad_connected" => {
-            let Some(device_id) = req.device_id.as_deref() else {
+        PicCommand::GamepadConnected {
+            device_id,
+            client_id_hint,
+        } => {
+            let Some(device_id) = device_id.as_deref() else {
                 return json!({"ok": false, "error": "E_MISSING_DEVICE_ID"});
             };
-            let hint = req.client_id_hint.as_deref().unwrap_or(DEFAULT_CLIENT_HINT);
+            let hint = client_id_hint.as_deref().unwrap_or(DEFAULT_CLIENT_HINT);
             // The arbiter records this gamepad as the PIC-bound primary and
             // auto-claims for the hint when nobody holds PIC. No-op when held.
             let mut arb = arbiter.lock().await;
@@ -296,9 +284,9 @@ pub(crate) async fn dispatch(line: &[u8], arbiter: &SharedArbiter) -> Value {
         }
         // the subscribe ops are handled before dispatch; reaching here means a
         // routing miss, so report it rather than silently hanging.
-        "subscribe" => json!({"ok": false, "error": "E_SUBSCRIBE_NOT_STREAMED"}),
-        "subscribe_buttons" => json!({"ok": false, "error": "E_SUBSCRIBE_NOT_STREAMED"}),
-        other => json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")}),
+        PicCommand::Subscribe {} | PicCommand::SubscribeButtons {} => {
+            json!({"ok": false, "error": "E_SUBSCRIBE_NOT_STREAMED"})
+        }
     }
 }
 
@@ -742,7 +730,7 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        let seed = crate::pic_sidecar::read_snapshot(&sidecar).unwrap();
+        let seed: Value = serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
         assert_eq!(seed["state"], "unclaimed");
         assert!(seed["claimed_by"].is_null());
 
@@ -762,7 +750,7 @@ mod tests {
         assert_eq!(v["claimed"], true);
 
         // The sidecar now reflects the claim (the field set matches get_state).
-        let after = crate::pic_sidecar::read_snapshot(&sidecar).unwrap();
+        let after: Value = serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
         assert_eq!(after["state"], "claimed");
         assert_eq!(after["claimed_by"], "op-a");
         assert_eq!(after["claim_counter"], 1);
@@ -819,7 +807,7 @@ mod tests {
         .await;
         tokio::task::yield_now().await;
 
-        let view = crate::pic_view::read_pic_view(&sidecar, std::time::SystemTime::now())
+        let view = ados_link_model::pic_view::read_pic_view(&sidecar, std::time::SystemTime::now())
             .expect("idle arbiter still reports through the sidecar");
         assert!(!view.claimed);
         assert!(view.holder.is_none());

@@ -33,7 +33,10 @@ fn shipped_units_resolve_to_the_binary_they_run() {
     }
     // The agent package's own services run out of the virtualenv.
     let venv = units_under(Path::new(env::VENV_DIR), &units);
-    assert!(venv.contains(&"ados-api.service".to_string()), "{venv:?}");
+    assert!(
+        venv.contains(&"ados-vision-hailo.service".to_string()),
+        "{venv:?}"
+    );
     assert!(!venv.contains(&"ados-video.service".to_string()));
 }
 

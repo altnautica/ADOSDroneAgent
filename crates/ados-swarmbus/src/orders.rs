@@ -19,7 +19,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use ados_radio::config::FLEET_MAX_SLOTS;
+use ados_link_model::config::FLEET_MAX_SLOTS;
 use ados_swarm::{
     Directive, FleetOrders, FleetState, FormationName, GeoPoint, Merged, SlotSet, SwarmMode,
 };

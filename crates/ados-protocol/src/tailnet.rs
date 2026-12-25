@@ -109,10 +109,12 @@ pub fn read_own_tailnet(path: &Path) -> OwnTailnet {
         #[serde(default)]
         tailnet: Option<String>,
     }
-    let Some(doc) = std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Doc>(&bytes).ok())
-    else {
+    let Some(doc) = crate::sidecar::read_fresh_from::<Doc>(
+        path,
+        "tailscale-status",
+        std::time::SystemTime::now(),
+    )
+    .fresh() else {
         return OwnTailnet::default();
     };
     let name = |raw: Option<String>| {

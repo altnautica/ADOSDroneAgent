@@ -11,6 +11,7 @@ use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
 
+use ados_protocol::commands::{self, CommandError, GnssCommand};
 #[cfg(unix)]
 use ados_protocol::ipc::supervise::serve_supervised;
 #[cfg(unix)]
@@ -87,15 +88,13 @@ pub fn parse_base(body: &Value, defaults: (u32, f64)) -> Result<BaseMode, String
 
 /// Handle one request line.
 pub fn handle(shared: &Shared, line: &str, peers_path: &Path) -> Value {
-    let req: Value = match serde_json::from_str(line) {
-        Ok(v) => v,
-        Err(e) => return err(E_BAD_REQUEST, format!("request is not JSON: {e}")),
+    let body = match commands::parse(line.as_bytes()) {
+        Ok(GnssCommand::SetBase { base }) => base.unwrap_or(Value::Null),
+        Err(CommandError::UnknownOp(cmd)) => {
+            return err(E_BAD_REQUEST, format!("unknown cmd {cmd:?}"))
+        }
+        Err(CommandError::Malformed(e)) => return err(E_BAD_REQUEST, e),
     };
-    match req.get("cmd").and_then(Value::as_str) {
-        Some("set_base") => {}
-        other => return err(E_BAD_REQUEST, format!("unknown cmd {other:?}")),
-    }
-    let body = req.get("base").cloned().unwrap_or(Value::Null);
     let defaults = shared.lock().base_survey_defaults();
     let mode = match parse_base(&body, defaults) {
         Ok(m) => m,

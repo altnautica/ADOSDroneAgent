@@ -42,12 +42,12 @@ use serde_json::{json, Value};
 
 use ados_control_core::state::AppState;
 
+use ados_link_model::roles::ADOS_SWARMBUS_UNIT;
 use ados_protocol::armed::judgement::VehicleArmed;
-use ados_supervisor::bind::ADOS_SWARMBUS_UNIT;
 
 /// The sidecar file name under the run directory, named once with the view the
 /// cloud heartbeat reads (`ados_protocol::fleet_identity`).
-pub const SIDECAR_FILE: &str = ados_protocol::fleet_identity::RADIO_FLEET_APPLY_JSON;
+pub const SIDECAR_FILE: &str = ados_protocol::paths::RADIO_FLEET_APPLY_JSON;
 
 /// Version of the sidecar body.
 pub const SIDECAR_VERSION: u32 = 1;
@@ -126,9 +126,9 @@ pub fn decide(on_disk: Option<Outcome>, armed: bool) -> Action {
 /// The radio unit that reads the fleet address on this profile.
 pub fn radio_unit(ground_station: bool) -> &'static str {
     if ground_station {
-        ados_supervisor::bind::ADOS_WFB_GS_UNIT
+        ados_link_model::roles::ADOS_WFB_GS_UNIT
     } else {
-        ados_supervisor::bind::ADOS_WFB_DRONE_UNIT
+        ados_link_model::roles::ADOS_WFB_DRONE_UNIT
     }
 }
 
@@ -146,10 +146,8 @@ fn now_ms() -> u64 {
 }
 
 fn read(path: &Path) -> Option<Value> {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .filter(Value::is_object)
+    ados_control_core::sidecar::read_object(path, "radio-fleet-apply", std::time::SystemTime::now())
+        .map(Value::Object)
 }
 
 fn write(path: &Path, body: &Value) {
@@ -227,7 +225,7 @@ where
             let unit = seen
                 .get("unit")
                 .and_then(Value::as_str)
-                .unwrap_or(ados_supervisor::bind::ADOS_WFB_DRONE_UNIT)
+                .unwrap_or(ados_link_model::roles::ADOS_WFB_DRONE_UNIT)
                 .to_string();
             if restart(unit).await {
                 if !restart(ADOS_SWARMBUS_UNIT.to_string()).await {

@@ -318,7 +318,7 @@ fn encode_query_value(value: &str) -> String {
 /// upstream response with its body STILL STREAMING.
 ///
 /// `hyper::client::conn::http1` over a raw `TcpStream` — the same one-shot
-/// handshake the residual reverse proxy performs on its Unix socket, so the
+/// handshake the local-service forward performs on its Unix socket, so the
 /// crate carries no second HTTP client. Streaming is the point: a clip is a whole
 /// video file, and a client that buffered it would hold the entire response in
 /// the front's memory before the browser saw a frame.

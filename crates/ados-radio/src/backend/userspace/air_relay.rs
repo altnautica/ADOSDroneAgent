@@ -23,8 +23,8 @@ use super::backend::radiod_socket;
 use super::client::RadiodClient;
 use super::planes::tx_msg;
 use super::{pick_adapter, reserved_paths};
-use crate::config::{link_id, RelayConfig, WfbConfig, SLOT_GROUND};
 use crate::reg_gate::Posture;
+use ados_link_model::config::{link_id, RelayConfig, WfbConfig, SLOT_GROUND};
 
 /// Frames remembered for duplicate suppression.
 const SEEN: usize = 4096;

@@ -10,6 +10,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ados_protocol::sidecar::write_atomic;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::UdpSocket;
@@ -19,7 +20,7 @@ use x25519_dalek::StaticSecret;
 use super::crypto::decrypt_invite;
 use super::env::PairingEnv;
 use super::invite::InviteBundle;
-use super::rekey::{atomic_write, restart_batman};
+use super::rekey::restart_batman;
 
 /// The re-key state file in the mesh dir.
 pub const REKEY_STATE_FILE: &str = "relay-rekey.json";
@@ -44,7 +45,7 @@ impl RelayRekeyState {
 /// Persist the state owner-only; it holds a private key.
 pub fn save_state(mesh_dir: &Path, state: &RelayRekeyState) -> std::io::Result<()> {
     let body = serde_json::to_vec(state).map_err(std::io::Error::other)?;
-    atomic_write(&mesh_dir.join(REKEY_STATE_FILE), &body, 0o600)
+    write_atomic(&mesh_dir.join(REKEY_STATE_FILE), &body, 0o600)
 }
 
 /// The stored state, `None` when missing, malformed or holding a bad key.
@@ -64,21 +65,21 @@ pub fn persist_bundle(env: &PairingEnv, bundle: &InviteBundle) -> std::io::Resul
     std::fs::create_dir_all(&env.mesh_dir)?;
     #[cfg(unix)]
     std::fs::set_permissions(&env.mesh_dir, std::fs::Permissions::from_mode(0o755))?;
-    atomic_write(
+    write_atomic(
         &env.mesh_id_path,
         format!("{}\n", bundle.mesh_id).as_bytes(),
         0o644,
     )?;
-    atomic_write(&env.mesh_psk_path, &bundle.mesh_psk, 0o600)?;
+    write_atomic(&env.mesh_psk_path, &bundle.mesh_psk, 0o600)?;
     let info = json!({
         "mdns_host": bundle.receiver_mdns_host,
         "mdns_port": bundle.receiver_mdns_port,
         "issued_at_ms": bundle.issued_at_ms,
         "expires_at_ms": bundle.expires_at_ms,
     });
-    atomic_write(&env.receiver_info_path, info.to_string().as_bytes(), 0o644)?;
+    write_atomic(&env.receiver_info_path, info.to_string().as_bytes(), 0o644)?;
     if !bundle.wfb_rx_key.is_empty() {
-        atomic_write(&env.wfb_rx_key_path, &bundle.wfb_rx_key, 0o600)?;
+        write_atomic(&env.wfb_rx_key_path, &bundle.wfb_rx_key, 0o600)?;
     }
     Ok(())
 }

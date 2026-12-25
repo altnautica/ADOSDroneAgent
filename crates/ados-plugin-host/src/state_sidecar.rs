@@ -119,7 +119,8 @@ pub fn record(
     }
 
     let body = serialize(&entries);
-    write_atomic(&path, body.as_bytes())
+    // World-readable, so the front (the agent user) can read it.
+    ados_protocol::sidecar::write_atomic(&path, body.as_bytes(), 0o644)
 }
 
 /// Remove a plugin's sidecar (on plugin stop), cancelling its pending
@@ -135,15 +136,15 @@ pub fn remove(socket_dir: &Path, plugin_id: &str) {
 /// malformed file to an empty map (the sidecar is a cache, never a source of
 /// truth, so a corrupt file is simply rebuilt on the next publish).
 fn load_entries(path: &Path) -> BTreeMap<String, Entry> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(_) => return BTreeMap::new(),
-    };
-    let doc: Json = match serde_json::from_str(&text) {
-        Ok(v) => v,
-        Err(_) => return BTreeMap::new(),
-    };
-    let Some(obj) = doc.as_object() else {
+    // The writer's own previous entries, so their age does not matter: a topic
+    // published once stays until it is evicted.
+    let doc = ados_protocol::sidecar::read_fresh_from::<Json>(
+        path,
+        "plugin-state",
+        std::time::SystemTime::now(),
+    )
+    .last_written();
+    let Some(obj) = doc.as_ref().and_then(Json::as_object) else {
         return BTreeMap::new();
     };
     let mut out = BTreeMap::new();
@@ -296,33 +297,6 @@ pub(crate) fn msgpack_to_json(value: &Value) -> Json {
 fn general_purpose_b64(bytes: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-/// Write `bytes` to `path` atomically: ensure the parent dir, write a sibling
-/// `.tmp`, set its mode to 0o644 (world-readable so the front, running as the
-/// agent user, can read a sidecar another plugin process wrote), then rename
-/// over the target. The same temp + rename idiom the rest of the agent uses.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
-    set_mode_644(&tmp)?;
-    std::fs::rename(&tmp, path)
-}
-
-/// Set a file's mode to 0o644. Linux-only; a no-op elsewhere so the core builds
-/// and tests on a non-Linux dev host.
-#[cfg(target_os = "linux")]
-fn set_mode_644(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn set_mode_644(_path: &Path) -> std::io::Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ fn the_swarm_key_is_domain_separated_from_the_hop_pair_key() {
     let shared = [3u8; 64];
     assert_ne!(
         derive_fleet_key(Some(&shared)),
-        ados_radio::hop::derive_pair_key(Some(&shared)),
+        ados_link_model::hop::derive_pair_key(Some(&shared)),
         "the swarm and hop planes must not share a key"
     );
 }

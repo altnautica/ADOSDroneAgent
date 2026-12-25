@@ -1,27 +1,16 @@
-//! The board fingerprint sidecar (`/run/ados/board.json`), written from Rust.
+//! The board fingerprint sidecar (`/run/ados/board.json`).
 //!
-//! Every Rust reader of the board's identity goes through this file: the pairing
-//! route's `board` field, the native status route's board object, and the cloud
-//! offload reconciler's `npu_tops` (which decides local-vs-offload detection).
-//! It had exactly one writer — a Python call inside the FastAPI runtime's model
-//! manager — so on the advertised zero-Python headless profile it was NEVER
-//! written: Mission Control showed board `unknown`, the status route served an
-//! empty board object, and a board with a 3-6 TOPS NPU read `npu_tops: 0` and
-//! offloaded detection it could have run onboard. The same hole opened
-//! transiently on every normal boot until uvicorn finished starting.
+//! Every reader of the board's identity goes through this file: the pairing
+//! route's `board` field, the status route's board object, and the offload
+//! reconciler's `npu_tops` (which decides local-vs-offload detection). This is
+//! the only writer, so a node of any profile reports its real board and NPU.
 //!
-//! So the write moves here, to the Rust plane, and this is the ONLY writer. The
-//! board-profile YAMLs under `src/ados/hal/boards/` remain the single source of
-//! truth for both languages — permanent HAL Python is the *detector*, not the
-//! sidecar writer — and they are embedded in this binary rather than read from
-//! the Python package, because a zero-Python node does not necessarily carry
-//! that package and a sidecar writer that depends on it would reproduce the
-//! defect it exists to fix.
+//! The board-profile YAMLs under `src/ados/hal/boards/` are the single source
+//! of truth. They are embedded in this binary rather than read from the Python
+//! package, which a lean node does not carry.
 //!
-//! The document shape is the Python `BoardInfo.to_dict()` key set plus the
-//! `version` the sidecar registry declares (`contracts.toml`, `board` = 1),
-//! which the Python writer omitted — so every Rust reader logged a
-//! schema-version warning on every boot.
+//! The document carries the `version` the sidecar registry declares
+//! (`contracts.toml`, `board` = 1).
 
 use std::path::Path;
 
@@ -254,10 +243,8 @@ pub use resolve::{detect_tier, match_profile, resolve, resolve_profile, select_v
 
 /// The board fingerprint document.
 ///
-/// Field names and types are the Python `BoardInfo.to_dict()` contract verbatim,
-/// plus `version`. The two derived booleans are materialised (not left for the
-/// reader to compute) because the Python document carried them and the readers
-/// key on them.
+/// The two derived booleans are materialised (not left for the reader to
+/// compute) because the readers key on them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardFingerprint {
     pub version: u16,
@@ -333,28 +320,20 @@ pub struct ProfileMatch<'a> {
     pub source: &'static str,
 }
 
-/// Write the fingerprint atomically (tmp + rename), creating the run dir.
+/// Write the fingerprint atomically, creating the run dir.
 ///
 /// Best-effort by contract: a run dir that is not yet writable returns the error
 /// for the caller to log, never blocks startup — the value self-heals on the
 /// next call.
 pub fn write_sidecar(path: &Path, fp: &BoardFingerprint) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let body = serde_json::to_vec(fp).map_err(std::io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &body)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    ados_protocol::sidecar::write_json_atomic(path, fp, 0o644)
 }
 
 /// Read the published fingerprint back. `None` when the sidecar is absent (a
 /// node that has not probed yet) or does not parse as this contract, so a reader
 /// reports "unknown board" rather than a half-read one.
 pub fn read_sidecar(path: &Path) -> Option<BoardFingerprint> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+    ados_protocol::sidecar::read_fresh_from(path, "board", std::time::SystemTime::now()).fresh()
 }
 
 /// Probe the host, resolve the board, and publish the sidecar. The one call a

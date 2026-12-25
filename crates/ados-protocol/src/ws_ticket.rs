@@ -15,8 +15,7 @@
 //! is `HMAC-SHA256(K, "v2|<scope>|<issued_at>|<expires_at>|<nonce_hex>")`
 //! where the key `K = HMAC-SHA256(api_key, "ados-ws-ticket-v1")` is derived
 //! from the pairing key under a fixed domain-separation label (so the ticket
-//! key is never the pairing key itself, and is namespaced to this use). The
-//! Python verifier in `ados.core.ws_ticket` mirrors this byte-for-byte.
+//! key is never the pairing key itself, and is namespaced to this use).
 //!
 //! ## Single use
 //!
@@ -42,7 +41,6 @@ use crate::nonce_cache::NonceCache;
 type HmacSha256 = Hmac<Sha256>;
 
 /// Domain-separation label mixed into the pairing key to derive the ticket key.
-/// MUST match `ados.core.ws_ticket._LABEL` exactly.
 pub const TICKET_KEY_LABEL: &[u8] = b"ados-ws-ticket-v1";
 
 /// Domain-separation label for the ticket key of an UNPAIRED node, derived from
@@ -379,19 +377,16 @@ mod tests {
         );
     }
 
-    // The exact vector the Python verifier (`ados.core.ws_ticket`) must agree
-    // with. If this signature ever changes, the Python mirror must change in
-    // lockstep or cross-language tickets silently stop verifying.
+    // A pinned vector: if this signature changes, every ticket a client holds
+    // across the upgrade stops verifying.
     #[test]
-    fn known_answer_vector_for_python_interop() {
+    fn known_answer_vector() {
         let issuer = WsTicketIssuer::from_api_key("ados_secret");
         let t = issuer.mint_at(SCOPE_MAVLINK_WS, 30, 1_000_000, NONCE);
-        // Pin the full token so the Python test can assert the identical string.
         assert_eq!(
             t.token,
             "v2|gs.mavlink_ws|1000000|1000030|00112233445566778899aabbccddeeff|\
-4d99ddf7a9dc48119b137be1fe135a50f7618a77f44d3a104e5ccac9171193e7",
-            "if this fails, regenerate the vector and update ados.core.ws_ticket"
+4d99ddf7a9dc48119b137be1fe135a50f7618a77f44d3a104e5ccac9171193e7"
         );
     }
 

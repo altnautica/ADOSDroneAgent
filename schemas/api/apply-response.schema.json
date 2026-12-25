@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "ApplyResultSection": {
+      "properties": {
+        "data": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "message",
+        "data"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "overall": {
+      "description": "Every section asked for was applied.",
+      "type": "boolean"
+    },
+    "rollback_failed": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "The sections still changed, and why.",
+      "type": "object"
+    },
+    "rolled_back": {
+      "description": "The sections undone because a later one was refused, newest first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "sections": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ApplyResultSection"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "overall",
+    "sections",
+    "rolled_back",
+    "rollback_failed"
+  ],
+  "title": "ApplyResponse",
+  "type": "object"
+}

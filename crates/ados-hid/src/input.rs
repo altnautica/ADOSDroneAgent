@@ -240,7 +240,7 @@ where
     let product = id.product();
     // A radio in Advanced mode may expose fewer buttons; it is still listed.
     if !is_gamepad(has_abs_x, has_abs_y, key_count)
-        && !crate::pilot_input::rc::is_rc_transmitter(vendor, product)
+        && !ados_link_model::rc_identity::is_rc_transmitter(vendor, product)
     {
         return None;
     }

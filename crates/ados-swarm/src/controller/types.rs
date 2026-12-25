@@ -36,13 +36,12 @@ impl SwarmMode {
         }
     }
 
-    /// Parse `swarm.mode`. Anything unrecognised is `hold` - an unknown mode must
-    /// never fly - and so are flocking and formation unless
-    /// `experimental_motion` (`swarm.experimental_motion`) is set.
-    pub fn from_wire(s: &str, experimental_motion: bool) -> Self {
+    /// Parse `swarm.mode`. Anything unrecognised is `hold`: an unknown mode must
+    /// never fly.
+    pub fn from_wire(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
-            "flocking" if experimental_motion => Self::Flocking,
-            "formation" if experimental_motion => Self::Formation,
+            "flocking" => Self::Flocking,
+            "formation" => Self::Formation,
             _ => Self::Hold,
         }
     }

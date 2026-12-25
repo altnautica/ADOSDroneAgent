@@ -42,9 +42,8 @@ impl GuardState {
 
 /// Read the verdict at `path`; absent or unparseable reads `unavailable`.
 pub fn read_state_at(path: &Path) -> GuardState {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+    crate::sidecar::read_fresh_from(path, "plugin-loopback-guard", std::time::SystemTime::now())
+        .fresh()
         .unwrap_or_else(|| GuardState::unavailable("the plugin host has not loaded the guard"))
 }
 

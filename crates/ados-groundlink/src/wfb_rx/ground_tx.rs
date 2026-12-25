@@ -18,7 +18,7 @@ const TX_STOP_GRACE: Duration = Duration::from_secs(2);
 /// A ground off the default fleet runs a third, `provisional_aux_tx`: the aux
 /// uplink keyed to the default fleet's ground `link_id`, the only uplink a
 /// drone it paired but has not yet addressed can hear (see
-/// [`ados_radio::config::provisional_fleet`]).
+/// [`ados_link_model::config::provisional_fleet`]).
 ///
 /// Stopped and started on their own, without touching a receiver, so the box
 /// can stand by while a phone holds the uplink. Built with its arguments

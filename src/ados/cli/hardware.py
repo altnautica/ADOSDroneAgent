@@ -20,10 +20,20 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from typing import Any
 
 import click
 
-from ados.setup import hardware_state
+from ados.core.paths import HARDWARE_STATE_PATH
+
+
+def _read_snapshot() -> dict[str, Any] | None:
+    """The snapshot the agent persisted, or ``None`` when absent or unreadable."""
+    try:
+        data = json.loads(HARDWARE_STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("items"), list) else None
 
 
 @click.group("hardware", help="Inspect and bust the hardware-check cache.")
@@ -34,22 +44,22 @@ def hardware_group() -> None:
 @hardware_group.command("show", help="Print the persisted hardware snapshot.")
 @click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
 def show(as_json: bool) -> None:
-    snap = hardware_state.read()
+    snap = _read_snapshot()
     if snap is None:
         if as_json:
             click.echo(json.dumps({"ok": False, "kind": "no_snapshot"}))
         else:
             click.echo("No hardware snapshot persisted yet.")
-            click.echo(f"Snapshot path: {hardware_state.HARDWARE_STATE_PATH}")
+            click.echo(f"Snapshot path: {HARDWARE_STATE_PATH}")
         raise click.exceptions.Exit(code=1)
 
     if as_json:
-        click.echo(json.dumps(snap.model_dump(mode="json"), sort_keys=True))
+        click.echo(json.dumps(snap, sort_keys=True))
         return
 
     age_str = "?"
     try:
-        ts = datetime.fromisoformat(snap.last_run)
+        ts = datetime.fromisoformat(str(snap.get("last_run") or ""))
         if ts.tzinfo is None:
             ts = ts.replace(tzinfo=timezone.utc)
         age = int((datetime.now(tz=ts.tzinfo) - ts).total_seconds())
@@ -57,9 +67,10 @@ def show(as_json: bool) -> None:
     except ValueError:
         pass
 
+    ground_role = snap.get("ground_role")
     click.echo(
-        f"Profile: {snap.profile}"
-        + (f" / {snap.ground_role}" if snap.ground_role else "")
+        f"Profile: {snap.get('profile', '?')}"
+        + (f" / {ground_role}" if ground_role else "")
         + f"  (last_run {age_str})"
     )
     icon = {
@@ -69,18 +80,15 @@ def show(as_json: bool) -> None:
         "checking": "... ",
         "unknown": "?  ",
     }
-    required = [i for i in snap.items if i.required]
-    optional = [i for i in snap.items if not i.required]
-    if required:
-        click.echo("Required:")
-        for item in required:
-            tag = icon.get(item.state, "?  ")
-            click.echo(f"  [{tag}] {item.label:30s} {item.detail[:60]}")
-    if optional:
-        click.echo("Optional:")
-        for item in optional:
-            tag = icon.get(item.state, "?  ")
-            click.echo(f"  [{tag}] {item.label:30s} {item.detail[:60]}")
+    items = [i for i in snap["items"] if isinstance(i, dict)]
+    for title, required in (("Required:", True), ("Optional:", False)):
+        rows = [i for i in items if bool(i.get("required")) is required]
+        if rows:
+            click.echo(title)
+        for item in rows:
+            tag = icon.get(item.get("state", ""), "?  ")
+            label, detail = str(item.get("label", "")), str(item.get("detail", ""))
+            click.echo(f"  [{tag}] {label:30s} {detail[:60]}")
 
 
 @hardware_group.command(
@@ -92,6 +100,9 @@ def show(as_json: bool) -> None:
 )
 @click.option("--quiet", is_flag=True, help="Suppress success message.")
 def bust_cache(quiet: bool) -> None:
-    hardware_state.clear()
+    try:
+        HARDWARE_STATE_PATH.unlink(missing_ok=True)
+    except OSError as exc:
+        raise click.ClickException(f"could not clear the snapshot: {exc}") from exc
     if not quiet:
         click.echo("Hardware cache cleared. Next API call will re-probe.")

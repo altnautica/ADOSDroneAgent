@@ -318,13 +318,13 @@ async fn a_burst_is_spaced_out_not_collapsed() {
         .unwrap();
     let ids: Vec<u8> = frames.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids, vec![1, 2, 3, 4, 5, 6]);
-    let gaps_ms: Vec<u128> = frames[2..]
-        .windows(2)
-        .map(|w| w[1].1.duration_since(w[0].1).as_millis())
-        .collect();
-    for gap in &gaps_ms {
-        assert!(*gap >= 15, "the burst left bunched: {gaps_ms:?} ms");
-    }
+    // Four frames 33 ms apart span 99 ms; a bunched burst spans about none.
+    // The span, not each gap: a busy host may read one frame late.
+    let span = frames[5].1.duration_since(frames[2].1);
+    assert!(
+        span >= Duration::from_millis(60),
+        "the burst left bunched: {span:?}"
+    );
 }
 
 /// Frames that never reach the pipe are counted: a gap in the frame ids, and a

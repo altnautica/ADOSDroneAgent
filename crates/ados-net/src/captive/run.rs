@@ -37,7 +37,7 @@ pub async fn run() -> ExitCode {
         SocketAddr::from(([0, 0, 0, 0], DNS_PORT)),
         SocketAddr::from(([0, 0, 0, 0], HTTP_PORT)),
         port,
-        stop_signal(),
+        ados_service::signals::stop_requested(),
     )
     .await
 }
@@ -163,27 +163,4 @@ async fn read_head(stream: &mut TcpStream) -> std::io::Result<String> {
         }
     }
     Ok(String::from_utf8_lossy(&head).into_owned())
-}
-
-/// Resolves on SIGTERM or SIGINT.
-async fn stop_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        match signal(SignalKind::terminate()) {
-            Ok(mut term) => {
-                tokio::select! {
-                    _ = term.recv() => {}
-                    _ = tokio::signal::ctrl_c() => {}
-                }
-            }
-            Err(_) => {
-                let _ = tokio::signal::ctrl_c().await;
-            }
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
 }

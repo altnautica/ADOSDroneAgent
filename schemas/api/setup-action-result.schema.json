@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a setup action came to: a 200 whatever the outcome, with the verdict in\n`ok`.",
+  "properties": {
+    "data": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "message": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "message",
+    "data"
+  ],
+  "title": "SetupActionResult",
+  "type": "object"
+}

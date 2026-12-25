@@ -80,7 +80,7 @@ fn the_ground_s_fleet_id_is_read_as_its_radio_reads_it() {
     std::fs::write(&cfg, "agent:\n  profile: ground_station\n").unwrap();
     assert_eq!(
         ground_fleet_id(&cfg),
-        Some(ados_radio::config::DEFAULT_FLEET_ID)
+        Some(ados_link_model::config::DEFAULT_FLEET_ID)
     );
     // The reserved 0 parks the ground's radio: there is no address to give.
     std::fs::write(&cfg, "video:\n  wfb:\n    fleet_id: 0\n").unwrap();
@@ -96,7 +96,7 @@ async fn the_provisional_uplink_carries_offers_only_to_a_waiting_drone() {
     // A ground on the default fleet reaches a waiting drone on its own uplink.
     assert_eq!(
         uplinks
-            .lanes(ados_radio::config::DEFAULT_FLEET_ID, true)
+            .lanes(ados_link_model::config::DEFAULT_FLEET_ID, true)
             .len(),
         1
     );
@@ -243,7 +243,7 @@ async fn an_address_reaches_a_drone_that_hears_only_the_provisional_uplink() {
     // A ground on the default fleet does not use the provisional uplink, so
     // this drone (not on its fleet lane) is not reached and is retried.
     assert!(deliver(
-        uplinks.lanes(ados_radio::config::DEFAULT_FLEET_ID, true),
+        uplinks.lanes(ados_link_model::config::DEFAULT_FLEET_ID, true),
         &slots,
         &assignment
     )

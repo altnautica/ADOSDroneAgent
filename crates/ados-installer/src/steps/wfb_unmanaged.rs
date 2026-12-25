@@ -143,18 +143,9 @@ pub fn write_rule() -> Result<bool, String> {
     {
         return Ok(false);
     }
-    write_file(path, &body).map_err(|e| format!("could not write {NM_CONF_PATH}: {e}"))?;
+    ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644)
+        .map_err(|e| format!("could not write {NM_CONF_PATH}: {e}"))?;
     Ok(true)
-}
-
-/// Write `body` to `path` atomically (tmp + rename), creating the parent dir.
-fn write_file(path: &Path, body: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("conf.tmp");
-    std::fs::write(&tmp, body.as_bytes())?;
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]
@@ -200,10 +191,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("95-ados-wfb-unmanaged.conf");
         let body = render_file(WFB_UNMANAGED_DRIVERS);
-        write_file(&path, &body).unwrap();
+        ados_protocol::sidecar::write_atomic(&path, body.as_bytes(), 0o644).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
         // Re-writing the identical body leaves the file byte-identical.
-        write_file(&path, &body).unwrap();
+        ados_protocol::sidecar::write_atomic(&path, body.as_bytes(), 0o644).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
     }
 }

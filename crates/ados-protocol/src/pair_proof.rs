@@ -215,8 +215,9 @@ pub struct LoadedProof {
 /// of which the caller must treat as never-proven with a zero budget, failing
 /// toward recoverability rather than crashing the loop.
 pub fn read_pair_proof_from(path: &Path) -> Option<PairProof> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let proof: PairProof = serde_json::from_str(&text).ok()?;
+    let proof: PairProof =
+        crate::sidecar::read_fresh_from(path, "wfb-pair-proof", std::time::SystemTime::now())
+            .fresh()?;
     crate::sidecar::check_sidecar_version(
         "wfb-pair-proof",
         proof.version,
@@ -352,10 +353,12 @@ pub fn rearm_view(bind_role: &str) -> Option<PairRearmView> {
 /// Whether the bind-state sentinel reports a running bind the auto-pair loop
 /// started.
 fn auto_bind_running(bind_state: &Path) -> bool {
-    let Some(v) = std::fs::read(bind_state)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-    else {
+    let Some(v) = crate::sidecar::read_fresh_from::<serde_json::Value>(
+        bind_state,
+        "bind-state",
+        std::time::SystemTime::now(),
+    )
+    .fresh() else {
         return false;
     };
     v.get("active").and_then(serde_json::Value::as_bool) == Some(true)

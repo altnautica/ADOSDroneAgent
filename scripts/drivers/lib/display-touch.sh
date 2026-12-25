@@ -9,9 +9,8 @@
 # bounds + orientation flags, echoed as "a b c d e f". The touch overlay
 # leaves the ads7846 driver at its default 0..4095 range, so libinput
 # normalizes n = raw / 4095 before applying this matrix; the matrix maps the
-# declared touch area onto normalized 0..1 output. Mirrors
-# ados.services.ui.touch.libinput_calibration.matrix_from_bounds (both are
-# unit-tested against each other). swap/invert args are "1"/"0".
+# declared touch area onto normalized 0..1 output (pinned by
+# tests/test_libinput_calibration.py). swap/invert args are "1"/"0".
 compute_libinput_matrix() {
     local x_min="$1" x_max="$2" y_min="$3" y_max="$4"
     local swap="$5" invert_x="$6" invert_y="$7"

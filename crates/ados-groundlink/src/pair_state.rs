@@ -19,7 +19,6 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use ados_config::store::{section, section_path, update_config};
-use ados_supervisor::process_manager::select;
 
 use crate::paths::SETUP_COMPLETE_PATH;
 
@@ -40,7 +39,7 @@ pub enum PairError {
 /// The wfb key directory (`/etc/ados/wfb` on Linux), honouring
 /// `ADOS_WFB_KEY_DIR`.
 fn key_dir() -> PathBuf {
-    ados_radio::paths::wfb_key_dir()
+    ados_link_model::keys::wfb_key_dir()
 }
 
 /// The config path the pair-state persist round-trips.
@@ -178,7 +177,7 @@ async fn apply_keypair_gs_at(
 pub fn install_bound_keys(gs_key: &[u8; 64], drone_key: &[u8; 64]) -> Result<Value, PairError> {
     install_bound_keys_at(
         &pair_paths(),
-        &ados_radio::paths::drone_key(),
+        &ados_link_model::keys::drone_key(),
         gs_key,
         drone_key,
     )
@@ -228,6 +227,9 @@ async fn unpair_gs_at(paths: &PairPaths) -> Result<Value, String> {
     Ok(json!({"paired": false, "role": "gs"}))
 }
 
+/// How long `systemctl` may take to restart the plane.
+const RESTART_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// How long a deferred restart waits for the reply to reach the socket.
 const REPLY_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
 
@@ -243,8 +245,10 @@ const REPLY_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
 /// unit's cgroup.
 fn schedule_role_plane_restart() {
     defer_after_reply(REPLY_GRACE, async {
-        let unit = ados_supervisor::role::role_plane(&crate::mesh::get_current_role());
-        if !select().restart(unit).await {
+        let unit = ados_link_model::roles::role_plane(&crate::mesh::get_current_role());
+        let restart = ["restart", unit];
+        let done = ados_proc::run::run("systemctl", &restart, &[], RESTART_BOUND).await;
+        if !done.success() {
             tracing::info!(unit, "wfb_unit_restart_skipped");
         }
     });

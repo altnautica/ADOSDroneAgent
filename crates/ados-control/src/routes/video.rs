@@ -27,7 +27,7 @@
 //! answers with this module's config body.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use axum::extract::State;
 use axum::Json;
@@ -35,7 +35,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use ados_protocol::paths;
-use ados_protocol::sidecar::{file_age, read_fresh_at, Reading};
+use ados_protocol::sidecar::{file_age, read_fresh_from, Reading};
 
 use ados_control_core::state::AppState;
 
@@ -85,8 +85,8 @@ fn build_adaptive_block(available: bool, stats: Option<&Map<String, Value>>) -> 
 }
 
 /// Read the wfb stats sidecar only while it is fresh enough to describe the radio
-/// NOW, applying the same [`LINK_STALE_AFTER_S`] ceiling the `link` block uses on
-/// this same file.
+/// NOW, inside the same registered window the `link` block judges this same file
+/// by.
 ///
 /// Absent and stale both return `None`. A stale snapshot's controller state
 /// describes a radio that may be dead: a frozen `adaptive_bitrate_enabled: true`
@@ -94,7 +94,7 @@ fn build_adaptive_block(available: bool, stats: Option<&Map<String, Value>>) -> 
 /// healthy-looking dead link an honest surface forbids — the same reasoning the `link`
 /// block already documents for its own counters.
 fn read_stats_if_fresh(path: &Path) -> Option<Map<String, Value>> {
-    read_fresh_at(path, Some(secs(LINK_STALE_AFTER_S)), SystemTime::now()).fresh()
+    read_fresh_from(path, "wfb-stats", SystemTime::now()).fresh()
 }
 
 /// The `adaptive` block's live fields, read out of `wfb-stats.json`. The radio
@@ -131,12 +131,7 @@ fn wfb_stats_path() -> PathBuf {
 /// by a dead writer, and its `key_status` / `history` would read as a live
 /// ground listener on every operator surface.
 fn read_hop_supervisor_if_fresh(path: &Path, now: SystemTime) -> Option<Map<String, Value>> {
-    read_fresh_at(
-        path,
-        Some(Duration::from_millis(paths::HOP_SUPERVISOR_MAX_AGE_MS)),
-        now,
-    )
-    .fresh()
+    read_fresh_from(path, "hop-supervisor", now).fresh()
 }
 
 // ===========================================================================
@@ -317,12 +312,6 @@ fn fresh_hopping_snapshot() -> Option<Value> {
     Some(Value::Object(snap))
 }
 
-/// Beyond this age the `wfb-stats.json` snapshot can no longer describe the link
-/// NOW, so the received-side verdict reads `null`: the registry window for
-/// `wfb-stats`, the same ceiling `/api/wfb` uses to flip its `state` to
-/// `"stale"`.
-const LINK_STALE_AFTER_S: f64 = paths::WFB_STATS_MAX_AGE_MS as f64 / 1000.0;
-
 /// The `rf_unverified` verdict for the link block, or `null` when it cannot be
 /// sourced honestly.
 ///
@@ -336,7 +325,7 @@ const LINK_STALE_AFTER_S: f64 = paths::WFB_STATS_MAX_AGE_MS as f64 / 1000.0;
 ///
 /// Null — never a confident `false` — when the key is absent or non-boolean (a
 /// sidecar written before the field existed, or a garbled body) or when the
-/// snapshot is older than [`LINK_STALE_AFTER_S`], because a reading that old
+/// snapshot is past its registered window, because a reading that old
 /// cannot say whether the radio is unverified NOW, and a stale `false` is exactly
 /// the healthy-looking dead link this field exists to expose. The status radio
 /// block applies the same rule, reaching it through the already-composed
@@ -366,7 +355,7 @@ fn rf_unverified_field(status: &Map<String, Value>, fresh: bool) -> Value {
 /// surface instead of re-deriving the verdict from a heuristic.
 ///
 /// The whole snapshot is merged only when it is FRESH (mtime within
-/// [`LINK_STALE_AFTER_S`]). A stale snapshot's numbers describe a link that may be
+/// the `wfb-stats` window). A stale snapshot's numbers describe a link that may be
 /// dead now, so every counter reads `null` (unknown) rather than a frozen
 /// last-known value — a stale advancing `tx_bytes_per_s` or a stale
 /// `channel_locked: true` is exactly the healthy-looking dead link operating rule
@@ -416,11 +405,8 @@ fn link_snapshot(config_channel: Option<i64>, stats_path: &Path) -> Value {
     // sourced honestly — it is gated on type and freshness rather than merged
     // verbatim, so it gets its own placeholder outside the loop above.
     link.insert("rf_unverified".to_string(), Value::Null);
-    let reading = read_fresh_at::<Map<String, Value>>(
-        stats_path,
-        Some(secs(LINK_STALE_AFTER_S)),
-        SystemTime::now(),
-    );
+    let reading: Reading<Map<String, Value>> =
+        read_fresh_from(stats_path, "wfb-stats", SystemTime::now());
     // A future mtime (a clock that stepped backwards) is stale, never fresh.
     let (status, fresh) = match reading {
         Reading::Fresh(s) => (Some(s), true),

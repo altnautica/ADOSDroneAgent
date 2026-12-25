@@ -7,7 +7,7 @@ use std::path::Path;
 /// The linked-WFB-peers snapshot sidecar filename under the run dir. The
 /// receive-side presence listener rewrites it ~every 5 s with every drone whose
 /// PresenceBeacon it currently decodes (the sibling the cloud heartbeat folds).
-pub const LINKED_PEERS_SIDECAR: &str = "linked-peers.json";
+pub const LINKED_PEERS_SIDECAR: &str = ados_protocol::paths::LINKED_PEERS_JSON;
 
 /// A linked peer whose last decoded beacon is older than this reads as stale and
 /// is dropped: the receive listener's own prune window, which is the radio's
@@ -58,10 +58,12 @@ struct LinkedPeersDoc {
 /// apart, and the direction that matters is the silent one: a slot issued to a
 /// peer the status fold already considers gone.
 pub fn fresh_linked_peer_rows_in(path: &Path, now: f64) -> Vec<LinkedPeerRow> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let Ok(doc) = serde_json::from_str::<LinkedPeersDoc>(&text) else {
+    let Some(doc) = ados_protocol::sidecar::read_fresh_from::<LinkedPeersDoc>(
+        path,
+        "linked-peers",
+        std::time::SystemTime::now(),
+    )
+    .fresh() else {
         return Vec::new();
     };
     doc.peers

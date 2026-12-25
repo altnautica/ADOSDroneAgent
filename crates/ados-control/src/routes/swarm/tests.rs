@@ -1,5 +1,5 @@
 use super::*;
-use ados_swarmbus::publish::{COUNTER_KEYS, NEIGHBOR_KEYS};
+use ados_link_model::swarm_feed::{COUNTER_KEYS, NEIGHBOR_KEYS};
 use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
@@ -346,24 +346,4 @@ async fn a_refusal_and_a_silent_bus_are_errors_with_their_code() {
     let (status, body) = body_of(absent.unwrap_err()).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"], json!("swarm_bus_unavailable"));
-}
-
-/// The motion lock holds for a directive as it does for the configured mode.
-#[tokio::test]
-async fn a_directive_that_moves_the_fleet_is_locked_like_the_mode() {
-    let dir = tempfile::tempdir().unwrap();
-    for mode in ["formation", "flocking"] {
-        let directive = SwarmDirectiveRequest {
-            mode: mode.to_string(),
-            formation: None,
-            spacing_m: None,
-            goal: None,
-            slots: vec![1, 2],
-            ttl_s: 60,
-        };
-        let refusal = post_directive(State(test_state(dir.path())), Json(directive)).await;
-        let (status, body) = body_of(refusal.unwrap_err()).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"], json!("swarm_motion_locked"));
-    }
 }

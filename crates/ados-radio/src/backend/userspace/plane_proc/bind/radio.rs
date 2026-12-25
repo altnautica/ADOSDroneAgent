@@ -11,8 +11,8 @@ use super::super::{budget_qdbm, channel_filter, connect, posture_region, tx_msg}
 use super::{configured_channel, link_id, rate, BindProfile, BIND_KEY};
 use crate::backend::userspace::client::{Pushes, RadiodClient};
 use crate::backend::userspace::pick_adapter;
-use crate::config::WfbConfig;
 use crate::reg_gate::Posture;
+use ados_link_model::config::WfbConfig;
 
 /// The published default bind key: every rig that has no `/etc/bind.key`
 /// of its own uses it, so any two rigs can bind.

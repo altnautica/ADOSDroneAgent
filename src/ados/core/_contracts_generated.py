@@ -38,7 +38,7 @@ CONTRACT_VERSIONS: dict[str, int] = {
 
 SIDECAR_VERSIONS: dict[str, int] = {
     "offload-link": 1,
-    "wfb-stats": 3,
+    "wfb-stats": 4,
     "hop-supervisor": 1,
     "peer-presence": 1,
     "channel-survey": 1,
@@ -89,6 +89,16 @@ SIDECAR_VERSIONS: dict[str, int] = {
     "sensorhub": 1,
     "gnss": 1,
     "capture-storage": 1,
+    "vision-status": 1,
+    "mission-mirror": 1,
+    "peer-backfill": 1,
+    "ground-presence-listener": 1,
+    "radio-fleet-apply": 1,
+    "gs-input-state": 1,
+    "ground-station-uplink": 1,
+    "ground-station-modem": 1,
+    "ground-station-wifi-client": 1,
+    "profile-detect": 1,
 }
 
 CONTRACT_CATALOG: dict[str, dict[str, object]] = {
@@ -285,7 +295,7 @@ SIDECAR_CATALOG: dict[str, dict[str, object]] = {
         "description": "Drone perception offload-link state: a paired reachable workstation the drone is offloading to, feeding the perception-tier decision.",
     },
     "wfb-stats": {
-        "version": 3,
+        "version": 4,
         "wire": "json",
         "transport": "/run/ados/wfb-stats.json",
         "status": "sidecar",
@@ -492,7 +502,7 @@ SIDECAR_CATALOG: dict[str, dict[str, object]] = {
         "wire": "json",
         "transport": "/run/ados/pic-state.json",
         "status": "sidecar",
-        "description": "Pilot-in-command arbiter state.",
+        "description": "Pilot-in-command arbiter state. Rewritten by the arbiter's watchdog while idle, so an old file means the arbiter stopped.",
     },
     "ground-station-input": {
         "version": 1,
@@ -640,6 +650,76 @@ SIDECAR_CATALOG: dict[str, dict[str, object]] = {
         "transport": "/run/ados/capture-storage/capture-storage.json",
         "status": "sidecar",
         "description": "The capture storage root, its volume, capture usage against the budget and free-space floor, session counts, and the admission state (ok, near_full, full) a new capture session is checked against.",
+    },
+    "vision-status": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/vision-status.json",
+        "status": "sidecar",
+        "description": "The vision engine's work state, rewritten about once a second: frames consumed, inputs delivering now, per-camera rates and source errors, and the detector and depth demand state.",
+    },
+    "mission-mirror": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/mission-mirror.json",
+        "status": "sidecar",
+        "description": "The mission the flight controller holds, in MISSION_ITEM_INT field order with its revision. Rewritten when the revision changes.",
+    },
+    "peer-backfill": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/peer-backfill.json",
+        "status": "sidecar",
+        "description": "The device id of the radio peer the presence beacon last verified, for the control front to record in the config. Written when a peer is learned.",
+    },
+    "ground-presence-listener": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/ground-presence-listener.json",
+        "status": "sidecar",
+        "description": "The ground presence listener's health: whether it runs, its restart count and the last fault. Written on each restart.",
+    },
+    "radio-fleet-apply": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/radio-fleet-apply.json",
+        "status": "sidecar",
+        "description": "A fleet address written to config that the radio has still to restart onto: outcome, address, unit, and when it was written and last judged. Written on change.",
+    },
+    "gs-input-state": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/gs-input-state.json",
+        "status": "sidecar",
+        "description": "The native controller lane's live state on a ground station: the connected controller, the control mode and its source, and whether sticks are streaming. Rewritten once a second.",
+    },
+    "ground-station-uplink": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/etc/ados/ground-station-uplink.json",
+        "status": "sidecar",
+        "description": "The ground station's uplink priority list. Persistent, so it lives beside the agent config.",
+    },
+    "ground-station-modem": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/etc/ados/ground-station-modem.json",
+        "status": "sidecar",
+        "description": "The ground station's cellular modem settings: APN, data cap and whether it is enabled. Persistent, so it lives beside the agent config.",
+    },
+    "ground-station-wifi-client": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/etc/ados/ground-station-wifi-client.json",
+        "status": "sidecar",
+        "description": "The ground station's Wi-Fi client settings: whether it joins at boot and the last network. Persistent, so it lives beside the agent config.",
+    },
+    "profile-detect": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/profile-detect.json",
+        "status": "sidecar",
+        "description": "The node profile the hardware probes suggest, with the signals behind it. Written on every probe run, so its age does not matter.",
     },
 }
 

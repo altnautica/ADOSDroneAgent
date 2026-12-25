@@ -35,7 +35,7 @@
 //!
 //! An auto-bound drone has no issued address to beacon on, and the radio
 //! refuses slot 0 on a drone, so its bind gives it the first slot of the
-//! default fleet (`ados_supervisor::bind::keys::unissued_drone_fleet`): the
+//! default fleet (`ados_link_model::config::unissued_drone_fleet`): the
 //! bind carries no fleet id either. Every ground receives on that slot beside
 //! its registered ones (`ados_groundlink::wfb_rx::fleet_slots`), and a ground
 //! on another fleet receives on the default fleet's first slot as well

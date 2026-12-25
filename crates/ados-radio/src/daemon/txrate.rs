@@ -26,7 +26,7 @@ pub(crate) struct TxRates {
 impl TxRates {
     /// This heartbeat's rate pair: the smoothed transmit rate and the latest
     /// per-interval uplink decode rate.
-    pub(crate) fn sample(tx: &TxLiveness, link: &crate::link_quality::LinkStats) -> Self {
+    pub(crate) fn sample(tx: &TxLiveness, link: &ados_link_model::link_quality::LinkStats) -> Self {
         Self {
             tx_bytes_per_s: tx.tx_bytes_per_s(),
             valid_rx_packets_per_s: link.valid_packets_per_s(),

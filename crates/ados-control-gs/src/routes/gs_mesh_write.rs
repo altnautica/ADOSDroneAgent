@@ -30,8 +30,8 @@
 //!   op needed. Returns `{mesh_id,carrier,channel,applied}` projected through the
 //!   config-model defaults.
 //!
-//! The mesh WebSocket routes (`/ws/mesh`, `/ws/uplink`) stay on the residual
-//! surface.
+//! The mesh WebSocket routes (`/ws/mesh`, `/ws/uplink`) are in
+//! [`super::gs_ws`].
 //!
 //! ## Error-body shape
 //!
@@ -40,6 +40,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_protocol::commands::{GroundlinkCommand, SupervisorCommand};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -47,7 +48,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use ados_supervisor::config::VALID_ROLES;
+use ados_link_model::roles::VALID_ROLES;
 
 use crate::routes::gs_cmd::groundlink_cmd_roundtrip;
 use ados_config::store::{section, section_path, update_config};
@@ -199,7 +200,10 @@ pub async fn put_role(
     // Forward the transition to the supervisor. It owns the systemctl
     // orchestration + the sentinel flip + the role event; its reply carries the
     // transition metadata.
-    let request = json!({"op": "set_role", "role": role, "reason": "rest"});
+    let request = SupervisorCommand::SetRole {
+        role: Some(role.clone()),
+        reason: Some("rest".into()),
+    };
     let reply = match supervisor_roundtrip(&request).await {
         Some(r) => r,
         None => return Err(supervisor_unavailable()),
@@ -332,11 +336,10 @@ pub async fn put_gateway_preference(
     }
 
     let mode = update.mode.clone().unwrap_or_default();
-    let request = json!({
-        "op": "set_gateway_preference",
-        "mode": mode,
-        "pinned_mac": update.pinned_mac,
-    });
+    let request = GroundlinkCommand::SetGatewayPreference {
+        mode: Some(mode),
+        pinned_mac: update.pinned_mac,
+    };
     let reply = match groundlink_cmd_roundtrip(&request).await {
         Some(r) => r,
         // An unreachable socket is the no-link posture: a 503, the same status
@@ -420,7 +423,7 @@ fn socket_error_to_response(err: SocketError) -> Response {
 /// One `set_role` exchange with the supervisor control socket: the parsed object
 /// reply (its `ok` flag intact), or `None` when no object reply arrived within
 /// [`ROLE_TRANSITION_TIMEOUT`].
-async fn supervisor_roundtrip(request: &Value) -> Option<Value> {
+async fn supervisor_roundtrip(request: &(impl serde::Serialize + ?Sized)) -> Option<Value> {
     ados_control_core::ipc::cmd::roundtrip_object(
         &ados_protocol::paths::supervisor_sock(),
         request,

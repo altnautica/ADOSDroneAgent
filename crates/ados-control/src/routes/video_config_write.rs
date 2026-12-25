@@ -27,13 +27,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use ados_radio::bitrate::DEFAULT_TIERS;
-use ados_radio::config::link_preset_trio;
+use ados_link_model::config::link_preset_trio;
+use ados_link_model::tiers::DEFAULT_TIERS;
+use ados_protocol::commands::WfbCommand;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use serde_norway::Value as Yaml;
 
 use crate::routes::video::{video_config_body, VideoConfig, VideoConfigView};
@@ -124,7 +125,10 @@ async fn apply_video_config(
     if body.fec_k.is_some() || body.fec_n.is_some() {
         let k = body.fec_k.unwrap_or(cfg_k);
         let n = body.fec_n.unwrap_or(cfg_n);
-        let request = json!({"op": "set_fec", "fec_k": k, "fec_n": n});
+        let request = WfbCommand::SetFec {
+            fec_k: u8::try_from(k).ok(),
+            fec_n: u8::try_from(n).ok(),
+        };
         // Persist only a valid ratio (n > k >= 1), the invariant the radio
         // setter enforces, so a ratio it would reject never reaches config.
         if tune(socket, "set_fec", &request, &mut warnings)
@@ -139,7 +143,9 @@ async fn apply_video_config(
     }
 
     if let Some(mcs) = body.mcs {
-        let request = json!({"op": "set_mcs", "mcs_index": mcs});
+        let request = WfbCommand::SetMcs {
+            mcs_index: u8::try_from(mcs).ok(),
+        };
         if tune(socket, "set_mcs", &request, &mut warnings)
             .await
             .is_some()
@@ -153,7 +159,9 @@ async fn apply_video_config(
         .as_deref()
         .and_then(|p| link_preset_trio(p).map(|trio| (p, trio)))
     {
-        let request = json!({"op": "set_preset", "preset": preset});
+        let request = WfbCommand::SetPreset {
+            preset: Some(preset.to_string()),
+        };
         if let Some(reply) = tune(socket, "set_preset", &request, &mut warnings).await {
             // The radio echoes the trio it pinned; the table is the fallback when
             // the echo omits it. Persisting the trio lets the preset survive a
@@ -213,7 +221,12 @@ async fn apply_tier(
     warnings: &mut Vec<String>,
     persist: &mut BTreeMap<&'static str, Yaml>,
 ) {
-    let manual = |k: i64, n: i64| json!({"op": "set_tier", "mode": "manual", "mcs_index": cfg_mcs, "fec_k": k, "fec_n": n});
+    let manual = |k: i64, n: i64| WfbCommand::SetTier {
+        mode: Some("manual".into()),
+        mcs_index: u8::try_from(cfg_mcs).ok(),
+        fec_k: u8::try_from(k).ok(),
+        fec_n: u8::try_from(n).ok(),
+    };
     if let Some(idx) = body.tier_idx {
         let Some(rung) = usize::try_from(idx)
             .ok()
@@ -235,7 +248,12 @@ async fn apply_tier(
         return;
     }
     let applied = if body.auto == Some(true) {
-        let request = json!({"op": "set_tier", "mode": "auto"});
+        let request = WfbCommand::SetTier {
+            mode: Some("auto".into()),
+            mcs_index: None,
+            fec_k: None,
+            fec_n: None,
+        };
         tune(socket, "set_tier_auto", &request, warnings)
             .await
             .is_some()
@@ -255,7 +273,7 @@ async fn apply_tier(
 async fn tune(
     socket: &Path,
     op: &str,
-    request: &Value,
+    request: &WfbCommand,
     warnings: &mut Vec<String>,
 ) -> Option<Value> {
     match cmd::roundtrip(socket, request, RADIO_TUNE_TIMEOUT).await {
@@ -287,6 +305,7 @@ fn int(v: i64) -> Yaml {
 mod tests {
     use super::*;
     use axum::response::IntoResponse;
+    use serde_json::json;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixListener;
 

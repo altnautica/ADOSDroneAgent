@@ -22,32 +22,11 @@ use serde_json::Value;
 /// How often the sidecar is re-read.
 const REFRESH: Duration = Duration::from_secs(1);
 
-/// A radio sidecar older than this is from a stopped service.
-const STALE_AFTER: Duration = Duration::from_secs(10);
-
 /// Whether the radio sidecar at `path` reports the box standing by.
 pub(super) fn reads_standby(path: &Path, now: SystemTime) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    let fresh = meta
-        .modified()
-        .ok()
-        .and_then(|m| now.duration_since(m).ok())
-        .is_some_and(|age| age <= STALE_AFTER);
-    if !fresh {
-        return false;
-    }
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|doc| {
-            doc.get("uplink")
-                .and_then(|u| u.get("state"))
-                .and_then(Value::as_str)
-                .map(|s| s == "standby")
-        })
-        .unwrap_or(false)
+    ados_protocol::sidecar::read_fresh_from::<Value>(path, "wfb-stats", now)
+        .fresh()
+        .is_some_and(|doc| doc["uplink"]["state"] == "standby")
 }
 
 /// The gate: re-reads the sidecar at most once per [`REFRESH`].

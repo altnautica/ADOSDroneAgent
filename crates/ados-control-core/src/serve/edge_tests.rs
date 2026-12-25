@@ -98,16 +98,6 @@ async fn a_config_never_readable_refuses_off_box_writes_only() {
         .body(Body::empty())
         .unwrap();
     assert_eq!(status_of(&app, on_box).await, StatusCode::OK);
-
-    let command = axum::routing::post(|| async { "ok" });
-    let unix = unix_app(Router::new().route("/api/command", command));
-    let req = Request::builder()
-        .method("POST")
-        .uri("/api/command")
-        .extension(CallerClass::OnBox)
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(unix.oneshot(req).await.unwrap().status(), StatusCode::OK);
 }
 
 /// Turning HMAC on in the config takes effect on the next request, with no
@@ -202,27 +192,6 @@ async fn an_encoded_native_path_reaches_the_native_handler() {
         .body(Body::empty())
         .unwrap();
     assert_eq!(status_of(&app, req).await, StatusCode::OK);
-}
-
-/// The Unix edge replaces any client-supplied on-box header with `1`.
-#[tokio::test]
-async fn the_unix_edge_stamps_the_onbox_header() {
-    let echo = |headers: axum::http::HeaderMap| async move {
-        headers
-            .get(ONBOX_HEADER)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string()
-    };
-    let unix = unix_app(Router::new().route("/api/vision/detections/ws", axum::routing::get(echo)));
-    let req = Request::builder()
-        .uri("/api/vision/detections/ws")
-        .header(ONBOX_HEADER, "0")
-        .body(Body::empty())
-        .unwrap();
-    let resp = unix.oneshot(req).await.unwrap();
-    let body = axum::body::to_bytes(resp.into_body(), 64).await.unwrap();
-    assert_eq!(&body[..], b"1");
 }
 
 /// Two tunnelled clients on loopback are charged to their own forwarded

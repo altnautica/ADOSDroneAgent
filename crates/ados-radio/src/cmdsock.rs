@@ -44,10 +44,10 @@ use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 use std::sync::Arc;
 
 #[cfg(unix)]
+use ados_protocol::commands::{self, WfbCommand};
+#[cfg(unix)]
 use ados_protocol::ipc::serve_rpc_supervised;
 use ados_protocol::shutdown::Shutdown;
-#[cfg(unix)]
-use serde::Deserialize;
 #[cfg(unix)]
 use serde_json::{json, Value};
 
@@ -146,24 +146,6 @@ pub struct CmdState {
     pub unrestricted: bool,
 }
 
-#[cfg(unix)]
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    fec_k: Option<u8>,
-    #[serde(default)]
-    fec_n: Option<u8>,
-    #[serde(default)]
-    mcs_index: Option<u8>,
-    #[serde(default)]
-    tx_power_dbm: Option<i8>,
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    preset: Option<String>,
-}
-
 /// Serve one-shot requests on the command socket until `shutdown` fires. Run as
 /// its own task from the service main loop. The shared helper owns the
 /// create-dir / remove-stale / bind / chmod (0660; root-owned, the api service
@@ -248,28 +230,27 @@ enum Parsed {
 /// the error vocabulary stays identical to the packaged manager's.
 #[cfg(unix)]
 fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => {
-            return Parsed::Reply(json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}))
-        }
-    };
-    match req.op.as_str() {
-        "set_fec" => match (req.fec_k, req.fec_n) {
+    match commands::parse(line) {
+        Ok(WfbCommand::SetFec { fec_k, fec_n }) => match (fec_k, fec_n) {
             (Some(fec_k), Some(fec_n)) => Parsed::Cmd(Command::SetFec { fec_k, fec_n }),
             _ => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_FEC"})),
         },
-        "set_mcs" => match req.mcs_index {
+        Ok(WfbCommand::SetMcs { mcs_index }) => match mcs_index {
             Some(mcs_index) => Parsed::Cmd(Command::SetMcs { mcs_index }),
             None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_MCS"})),
         },
-        "set_tx_power" => match req.tx_power_dbm {
+        Ok(WfbCommand::SetTxPower { tx_power_dbm }) => match tx_power_dbm {
             Some(tx_power_dbm) => Parsed::Cmd(Command::SetTxPower { tx_power_dbm }),
             None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_TX_POWER"})),
         },
-        "set_tier" => match req.mode.as_deref() {
+        Ok(WfbCommand::SetTier {
+            mode,
+            mcs_index,
+            fec_k,
+            fec_n,
+        }) => match mode.as_deref() {
             Some("auto") => Parsed::Cmd(Command::TierAuto),
-            Some("manual") => match (req.mcs_index, req.fec_k, req.fec_n) {
+            Some("manual") => match (mcs_index, fec_k, fec_n) {
                 (Some(mcs_index), Some(fec_k), Some(fec_n)) => Parsed::Cmd(Command::TierManual {
                     mcs_index,
                     fec_k,
@@ -282,10 +263,10 @@ fn parse_command(line: &[u8]) -> Parsed {
             }
             None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_TIER_MODE"})),
         },
-        "set_preset" => match req.preset.as_deref() {
+        Ok(WfbCommand::SetPreset { preset }) => match preset.as_deref() {
             // The preset name is validated here against the pure preset table so
             // an unknown name is rejected before the radio is ever locked.
-            Some(p) if crate::config::link_preset_trio(p).is_some() => {
+            Some(p) if ados_link_model::config::link_preset_trio(p).is_some() => {
                 Parsed::Cmd(Command::SetPreset {
                     preset: p.to_string(),
                 })
@@ -293,8 +274,8 @@ fn parse_command(line: &[u8]) -> Parsed {
             Some(_) => Parsed::Reply(json!({"ok": false, "error": "E_BAD_PRESET"})),
             None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_PRESET"})),
         },
-        "status" => Parsed::Cmd(Command::Status),
-        other => Parsed::Reply(json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")})),
+        Ok(WfbCommand::Status {}) => Parsed::Cmd(Command::Status),
+        Err(e) => Parsed::Reply(e.reply()),
     }
 }
 
@@ -377,7 +358,7 @@ async fn apply(cmd: Command, state: &CmdState) -> Value {
             // armed only the preset's modulation outlasts its next tick. The name
             // is parse-time validated, so the None arm is unreachable but stays
             // defensive.
-            match crate::config::link_preset_trio(&preset) {
+            match ados_link_model::config::link_preset_trio(&preset) {
                 Some((mcs, fec_k, fec_n)) => {
                     if state
                         .proc

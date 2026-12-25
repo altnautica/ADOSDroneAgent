@@ -309,16 +309,6 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-fn write_file(path: &str, body: &str) -> std::io::Result<()> {
-    let p = Path::new(path);
-    if let Some(parent) = p.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, body.as_bytes())?;
-    std::fs::rename(&tmp, p)
-}
-
 pub struct GpuProvision;
 
 impl Step for GpuProvision {
@@ -355,7 +345,11 @@ impl Step for GpuProvision {
         // Intel, AMD, NVIDIA), enable the GPU renderer with NO vendor blob: the
         // marker carries no lib_dir, so the kiosk uses the system GL directly.
         if let Some(driver) = mesa_native_gpu_driver() {
-            if let Err(e) = write_file(RENDER_MARKER_PATH, &render_marker_body(None)) {
+            if let Err(e) = ados_protocol::sidecar::write_atomic(
+                Path::new(RENDER_MARKER_PATH),
+                render_marker_body(None).as_bytes(),
+                0o644,
+            ) {
                 return StepOutcome::Failed(format!("writing the render marker failed: {e}"));
             }
             tracing::info!(
@@ -403,15 +397,20 @@ fn provision_libmali() -> StepOutcome {
 
     // Keep the vendor kbase in charge of the GPU (best-effort; a write failure
     // here does not undo the provisioned userspace).
-    if let Err(e) = write_file(PANFROST_BLACKLIST_PATH, &panfrost_blacklist_body()) {
+    if let Err(e) = ados_protocol::sidecar::write_atomic(
+        Path::new(PANFROST_BLACKLIST_PATH),
+        panfrost_blacklist_body().as_bytes(),
+        0o644,
+    ) {
         tracing::warn!(error = %e, "could not write the panfrost blacklist");
     }
 
     // The marker is the last thing written: its presence means the scoped
     // libmali is ready for the kiosk to use.
-    if let Err(e) = write_file(
-        RENDER_MARKER_PATH,
-        &render_marker_body(Some(MALI_SCOPE_DIR)),
+    if let Err(e) = ados_protocol::sidecar::write_atomic(
+        Path::new(RENDER_MARKER_PATH),
+        render_marker_body(Some(MALI_SCOPE_DIR)).as_bytes(),
+        0o644,
     ) {
         return StepOutcome::Failed(format!("writing the render marker failed: {e}"));
     }

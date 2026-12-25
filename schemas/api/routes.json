@@ -188,6 +188,18 @@
     },
     {
       "method": "GET",
+      "path": "/api/peripherals",
+      "request": null,
+      "response": "PeripheralScan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/peripherals/scan",
+      "request": null,
+      "response": "PeripheralScan"
+    },
+    {
+      "method": "GET",
       "path": "/api/ping",
       "request": null,
       "response": "Ping"
@@ -527,6 +539,36 @@
       "path": "/api/v1/diagnostics",
       "request": null,
       "response": "DiagnosticsSnapshot"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/display/calibrate/start",
+      "request": null,
+      "response": "CalibrationStarted"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/display/calibrate/status",
+      "request": null,
+      "response": "CalibrationStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/display/page",
+      "request": null,
+      "response": "DisplayPage"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/display/page",
+      "request": "PageRequest",
+      "response": "PageRequested"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/display/snapshot",
+      "request": null,
+      "response": null
     },
     {
       "method": "GET",
@@ -1255,6 +1297,30 @@
       "response": "MacUnpinned"
     },
     {
+      "method": "GET",
+      "path": "/api/v1/peripherals",
+      "request": null,
+      "response": "PeripheralList"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/peripherals/{peripheral_id}",
+      "request": null,
+      "response": "PeripheralEntry"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/peripherals/{peripheral_id}/action",
+      "request": "PeripheralActionRequest",
+      "response": "PeripheralActionResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/peripherals/{peripheral_id}/config",
+      "request": null,
+      "response": null
+    },
+    {
       "method": "WS",
       "path": "/api/v1/pilot/stream",
       "request": null,
@@ -1307,6 +1373,132 @@
       "path": "/api/v1/sensors/rig/lidar",
       "request": null,
       "response": "RigStored"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/apply",
+      "request": "ApplyRequest",
+      "response": "ApplyResponse"
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/setup/cloudflare/logs",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/setup/cloudflare/verify",
+      "request": null,
+      "response": "CloudflareVerifyResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/display/calibrate/start",
+      "request": null,
+      "response": "SetupActionResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/display/install",
+      "request": "DisplayInstallRequest",
+      "response": "DisplayJob"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/setup/display/job/{job_id}",
+      "request": null,
+      "response": "DisplayJob"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/setup/display/options",
+      "request": null,
+      "response": "DisplayOptionsResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/finish",
+      "request": null,
+      "response": "SetupAck"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/setup/hardware-check",
+      "request": null,
+      "response": "HardwareCheckStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/hardware-check/refresh",
+      "request": null,
+      "response": "HardwareCheckStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/setup/nudges",
+      "request": null,
+      "response": "AckedNudges"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/nudges/{nudge_id}/ack",
+      "request": null,
+      "response": "SetupAck"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/profile",
+      "request": "ProfileChoiceRequest",
+      "response": "SetupActionResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/profile/redetect",
+      "request": null,
+      "response": "ProfileSuggestion"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/reboot",
+      "request": null,
+      "response": "SetupActionResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/remote-access/cloudflare",
+      "request": "CloudflareTokenRequest",
+      "response": "SetupActionResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/reset",
+      "request": null,
+      "response": "SetupAck"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/shutdown",
+      "request": null,
+      "response": "SetupActionResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/skip",
+      "request": null,
+      "response": "SetupAck"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/setup/status",
+      "request": null,
+      "response": "SetupStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/step/{step_id}/skip",
+      "request": null,
+      "response": "SetupAck"
     },
     {
       "method": "GET",
@@ -1574,6 +1766,7 @@
     }
   ],
   "schemas": {
+    "AckedNudges": "acked-nudges.schema.json",
     "AdapterRoleUpdate": "adapter-role-update.schema.json",
     "AdapterRoleWritten": "adapter-role-written.schema.json",
     "AgentStatus": "agent-status.schema.json",
@@ -1581,6 +1774,8 @@
     "AgentVersion": "agent-version.schema.json",
     "ApUpdate": "ap-update.schema.json",
     "ApiKeyRotated": "api-key-rotated.schema.json",
+    "ApplyRequest": "apply-request.schema.json",
+    "ApplyResponse": "apply-response.schema.json",
     "AutoPairToggleRequest": "auto-pair-toggle-request.schema.json",
     "AutoconnectRequest": "autoconnect-request.schema.json",
     "BatteryHealth": "battery-health.schema.json",
@@ -1592,6 +1787,8 @@
     "BluetoothScan": "bluetooth-scan.schema.json",
     "BluetoothScanRequest": "bluetooth-scan-request.schema.json",
     "ButtonsUpdate": "buttons-update.schema.json",
+    "CalibrationStarted": "calibration-started.schema.json",
+    "CalibrationStatus": "calibration-status.schema.json",
     "CameraSwitchRequest": "camera-switch-request.schema.json",
     "CameraSwitchSent": "camera-switch-sent.schema.json",
     "CanPassthroughUnavailable": "can-passthrough-unavailable.schema.json",
@@ -1600,6 +1797,8 @@
     "ChannelRequest": "channel-request.schema.json",
     "ClaimAnswer": "claim-answer.schema.json",
     "ClaimRequest": "claim-request.schema.json",
+    "CloudflareTokenRequest": "cloudflare-token-request.schema.json",
+    "CloudflareVerifyResponse": "cloudflare-verify-response.schema.json",
     "CommandAnswer": "command-answer.schema.json",
     "CommandCatalog": "command-catalog.schema.json",
     "CommandRequest": "command-request.schema.json",
@@ -1618,6 +1817,10 @@
     "DiagnosticsSnapshot": "diagnostics-snapshot.schema.json",
     "DisableAnswer": "disable-answer.schema.json",
     "DisableRequest": "disable-request.schema.json",
+    "DisplayInstallRequest": "display-install-request.schema.json",
+    "DisplayJob": "display-job.schema.json",
+    "DisplayOptionsResponse": "display-options-response.schema.json",
+    "DisplayPage": "display-page.schema.json",
     "DisplayUpdate": "display-update.schema.json",
     "EnrollAnswer": "enroll-answer.schema.json",
     "EnrollRequest": "enroll-request.schema.json",
@@ -1633,6 +1836,7 @@
     "GroundStationStatus": "ground-station-status.schema.json",
     "GsWfbView": "gs-wfb-view.schema.json",
     "GsWifiJoinRequest": "gs-wifi-join-request.schema.json",
+    "HardwareCheckStatus": "hardware-check-status.schema.json",
     "Healthz": "healthz.schema.json",
     "HeroSelection": "hero-selection.schema.json",
     "InviteCreated": "invite-created.schema.json",
@@ -1667,6 +1871,8 @@
     "OfferedSecret": "offered-secret.schema.json",
     "OkAck": "ok-ack.schema.json",
     "OledUpdate": "oled-update.schema.json",
+    "PageRequest": "page-request.schema.json",
+    "PageRequested": "page-requested.schema.json",
     "PairAcceptRequest": "pair-accept-request.schema.json",
     "PairInvite": "pair-invite.schema.json",
     "PairJoinRequest": "pair-join-request.schema.json",
@@ -1683,6 +1889,11 @@
     "ParamValue": "param-value.schema.json",
     "PeerSecretAnswer": "peer-secret-answer.schema.json",
     "PendingInvites": "pending-invites.schema.json",
+    "PeripheralActionRequest": "peripheral-action-request.schema.json",
+    "PeripheralActionResult": "peripheral-action-result.schema.json",
+    "PeripheralEntry": "peripheral-entry.schema.json",
+    "PeripheralList": "peripheral-list.schema.json",
+    "PeripheralScan": "peripheral-scan.schema.json",
     "PicClaim": "pic-claim.schema.json",
     "PicClaimRequest": "pic-claim-request.schema.json",
     "PicConfirmToken": "pic-confirm-token.schema.json",
@@ -1713,6 +1924,8 @@
     "PluginRemoved": "plugin-removed.schema.json",
     "PluginSigners": "plugin-signers.schema.json",
     "PluginToolResult": "plugin-tool-result.schema.json",
+    "ProfileChoiceRequest": "profile-choice-request.schema.json",
+    "ProfileSuggestion": "profile-suggestion.schema.json",
     "PutCamerasBody": "put-cameras-body.schema.json",
     "PutConfigBody": "put-config-body.schema.json",
     "RadioAdaptersBody": "radio-adapters-body.schema.json",
@@ -1736,6 +1949,9 @@
     "ServiceInventory": "service-inventory.schema.json",
     "ServiceRestart": "service-restart.schema.json",
     "SetRequest": "set-request.schema.json",
+    "SetupAck": "setup-ack.schema.json",
+    "SetupActionResult": "setup-action-result.schema.json",
+    "SetupStatus": "setup-status.schema.json",
     "ShareUplinkResult": "share-uplink-result.schema.json",
     "ShareUplinkUpdate": "share-uplink-update.schema.json",
     "SigningCapability": "signing-capability.schema.json",

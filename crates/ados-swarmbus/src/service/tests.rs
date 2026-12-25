@@ -302,7 +302,7 @@ async fn a_stop_requested_during_startup_still_stops_the_service() {
     let cfg = SwarmBusConfig {
         ground_station: true,
         interface: "nonexistent-swarm-iface0".to_string(),
-        fleet_slot: ados_radio::config::SLOT_GROUND,
+        fleet_slot: ados_link_model::config::SLOT_GROUND,
         socket_dir: dir.path().to_string_lossy().into_owned(),
         replay_state_path: dir
             .path()

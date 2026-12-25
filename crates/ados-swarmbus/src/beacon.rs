@@ -62,7 +62,7 @@ const RETURN_ALT_UNKNOWN: u16 = u16::MAX;
 /// One node's cooperative-awareness broadcast. Little-endian on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SwarmBeacon {
-    /// The sender's fleet slot, `1..=ados_radio::config::FLEET_MAX_SLOTS`. Slot 0
+    /// The sender's fleet slot, `1..=ados_link_model::config::FLEET_MAX_SLOTS`. Slot 0
     /// is the ground station, which is not an aircraft and never beacons.
     pub slot: u8,
     /// Sender uptime in milliseconds, truncated to 16 bits. Wraps every 65.536 s.

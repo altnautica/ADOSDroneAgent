@@ -43,9 +43,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ados_protocol::commands::{self, HidCommand};
 use ados_protocol::ipc::serve_rpc_supervised;
 use ados_protocol::shutdown::Shutdown;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
@@ -67,17 +67,6 @@ pub struct CmdState {
     pub bindings: tokio::sync::watch::Sender<ControlsDoc>,
     /// The live RC transmitter settings the native controller loop follows.
     pub rc: tokio::sync::watch::Sender<RcSettings>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    device_id: Option<String>,
-    #[serde(default)]
-    doc: Option<Value>,
-    #[serde(default)]
-    rc: Option<Value>,
 }
 
 /// Serve one-shot requests on the command socket until `shutdown` fires. Run as
@@ -132,21 +121,15 @@ enum Parsed {
 /// bad-JSON / missing-field / unknown-op request resolves to a terminal
 /// [`Parsed::Reply`]; a well-formed request resolves to a command.
 fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => {
-            return Parsed::Reply(json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}))
-        }
-    };
-    match req.op.as_str() {
-        "set_primary" => match req.device_id {
+    match commands::parse(line) {
+        Ok(HidCommand::SetPrimary { device_id }) => match device_id {
             Some(id) if !id.is_empty() => Parsed::Cmd(Command::SetPrimary { device_id: id }),
             _ => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_DEVICE_ID"})),
         },
-        "get_primary" => Parsed::Cmd(Command::GetPrimary),
-        "clear_primary" => Parsed::Cmd(Command::ClearPrimary),
-        "set_bindings" => {
-            let doc = req.doc.map(serde_json::from_value::<ControlsDoc>);
+        Ok(HidCommand::GetPrimary {}) => Parsed::Cmd(Command::GetPrimary),
+        Ok(HidCommand::ClearPrimary {}) => Parsed::Cmd(Command::ClearPrimary),
+        Ok(HidCommand::SetBindings { doc }) => {
+            let doc = doc.map(serde_json::from_value::<ControlsDoc>);
             match doc {
                 Some(Ok(doc)) => match doc.validate() {
                     Ok(()) => Parsed::Cmd(Command::SetBindings { doc: Box::new(doc) }),
@@ -158,7 +141,7 @@ fn parse_command(line: &[u8]) -> Parsed {
                 None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_DOC"})),
             }
         }
-        "set_rc" => match req.rc.map(serde_json::from_value::<RcSettings>) {
+        Ok(HidCommand::SetRc { rc }) => match rc.map(serde_json::from_value::<RcSettings>) {
             Some(Ok(rc)) => match rc.validate() {
                 Ok(()) => Parsed::Cmd(Command::SetRc { rc }),
                 Err(m) => Parsed::Reply(rc_error(&m)),
@@ -166,7 +149,7 @@ fn parse_command(line: &[u8]) -> Parsed {
             Some(Err(e)) => Parsed::Reply(rc_error(&e.to_string())),
             None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_RC"})),
         },
-        other => Parsed::Reply(json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")})),
+        Err(e) => Parsed::Reply(e.reply()),
     }
 }
 

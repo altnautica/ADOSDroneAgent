@@ -3,13 +3,8 @@
 //! `docs/api-surface.md` is what five clients are checked against
 //! (`scripts/check-api-surface.py`), so a stale table is worse than none: it
 //! would clear a client calling a route that no longer exists, and reject one
-//! calling a route that now does. This fails the moment the native half drifts
-//! from `routing::native_route_table()`, naming the regenerate command.
-//!
-//! Only the native half is asserted here. The residual half comes from
-//! importing the residual app's `ados.api.routes` routers, which this process
-//! cannot do; the Python side is covered by the generator being the only writer and by the client
-//! check failing on anything it omits.
+//! calling a route that now does. This fails the moment it drifts from
+//! `routing::native_route_table()`, naming the regenerate command.
 
 use std::collections::BTreeSet;
 
@@ -22,11 +17,8 @@ const REGENERATE: &str =
 
 /// Every `(METHOD, path)` row in one `##` section of the committed table.
 ///
-/// Section-aware, because a path alone does not identify which half serves
-/// it: a native `GET` and a residual `POST` can share one path. Keying on the
-/// path collapses those two into one, which is the
-/// same `(method, path)`-vs-`path` confusion that had the generator erasing
-/// the residual row outright.
+/// Section-aware, because the logging store serves its own table on its own
+/// socket, and a path alone does not say which of the two answers it.
 fn rows_in_section(heading_prefix: &str) -> BTreeSet<(String, String)> {
     let mut rows = BTreeSet::new();
     let mut inside = false;
@@ -54,7 +46,6 @@ fn rows_in_section(heading_prefix: &str) -> BTreeSet<(String, String)> {
 /// Every `(METHOD, path)` row in the committed table, from every section.
 fn committed_rows() -> BTreeSet<(String, String)> {
     let mut rows = rows_in_section("Native");
-    rows.extend(rows_in_section("Residual"));
     rows.extend(rows_in_section("Logging store"));
     rows
 }
@@ -68,9 +59,8 @@ fn native_rows() -> BTreeSet<(String, String)> {
 
 #[test]
 fn every_native_route_appears_in_the_native_section() {
-    // Against the Native section only: a native route still listed under
-    // Residual (a migration whose table was never regenerated) describes the
-    // wrong half and the wrong auth lane, and the union of sections hid that.
+    // Against the Native section only: a route listed under another section
+    // describes the wrong server and the wrong auth lane.
     let native_section = rows_in_section("Native");
     let missing: Vec<_> = native_rows().difference(&native_section).cloned().collect();
     assert!(
@@ -83,15 +73,14 @@ fn every_native_route_appears_in_the_native_section() {
 #[test]
 fn no_native_route_is_listed_under_another_section() {
     let native = native_rows();
-    let misfiled: Vec<_> = rows_in_section("Residual")
+    let misfiled: Vec<_> = rows_in_section("Logging store")
         .into_iter()
-        .chain(rows_in_section("Logging store"))
         .filter(|row| native.contains(row))
         .collect();
     assert!(
         misfiled.is_empty(),
         "docs/api-surface.md lists these native routes outside the Native \
-         section, so it misstates which half serves and authenticates them: \
+         section, so it misstates what serves and authenticates them: \
          {misfiled:?}\n{REGENERATE}"
     );
 }
@@ -101,12 +90,6 @@ fn the_table_claims_no_native_route_this_build_does_not_serve() {
     // The dangerous direction: a row for a route that was deleted clears a
     // client still calling it, which is the silent 404 the table exists to
     // prevent.
-    //
-    // Compared against the NATIVE SECTION, not against every row whose path
-    // happens to match a native one. The old filter did the latter, so a
-    // residual row sharing a path with a native route under a different
-    // method read as a stale native row — a false positive whose obvious
-    // "fix" is deleting a correct row.
     let native = native_rows();
     let stale: Vec<_> = rows_in_section("Native")
         .into_iter()
@@ -132,7 +115,7 @@ fn the_table_covers_the_whole_native_surface_not_a_sample() {
     assert!(
         committed.len() > native_rows().len(),
         "the table ({} rows) should carry the native surface ({}) plus the \
-         residual one; it looks truncated\n{REGENERATE}",
+         logging store's; it looks truncated\n{REGENERATE}",
         committed.len(),
         native_rows().len()
     );

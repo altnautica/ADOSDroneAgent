@@ -151,12 +151,10 @@ where
         state.nav.clone(),
     ));
 
-    // Native-vs-residual gate for the PIC / gamepad / Bluetooth writes, resolved
-    // once at startup (the profile is fixed for the process). Those are served
-    // natively only on the profiles whose unit table runs the daemons binding
-    // their command sockets (ados-pic's pic.sock, ados-input's hid-cmd.sock:
-    // ground station and visor); on any other node they fall through to the
-    // residual.
+    // The PIC / gamepad / Bluetooth writes are registered only on the profiles
+    // whose unit table runs the daemons binding their command sockets
+    // (ados-pic's pic.sock, ados-input's hid-cmd.sock: ground station and
+    // visor). Resolved once at startup: the profile is fixed for the process.
     let profile = {
         let cfg = ados_control_core::config::PairingConfig::cached(&paths.config_path);
         ados_control_core::profile::current_profile_and_role_at(
@@ -288,11 +286,16 @@ where
         state.paths.run_dir.clone(),
     ));
 
-    // The proxied-route auth decision: the API-key + HMAC checks
-    // the front runs on every forwarded (non-native) route, so the front is the
-    // single authenticator for the whole surface. It reads the configured key +
-    // HMAC settings from the live security posture per request. Built once and
-    // shared across all connections (it holds the replay-detector nonce store).
+    // A node nobody has set up yet proposes its profile from the hardware.
+    tokio::spawn(crate::routes::setup::detect::seed::seed_profile(
+        state.clone(),
+    ));
+
+    // The posture lane's auth decision: the API-key + HMAC checks of the setup
+    // routes and of every path outside the route table. It reads the configured
+    // key + HMAC settings from the live security posture per request. Built once
+    // and shared across all connections (it holds the replay-detector nonce
+    // store).
     let proxied_auth = Arc::new(ados_control_core::proxy_auth::ProxiedAuth::live(
         Arc::clone(&security),
     ));
@@ -301,7 +304,7 @@ where
     // wrapped with the rate-limit + auth layer keyed on the shared pairing
     // reader (so a route and the gate read one short-TTL-cached posture).
     let front = crate::front::FrontState::new(state).with_vehicle_armed(vehicle_armed);
-    let unix_router = unix_app(build_router(front.clone(), hid_native));
+    let unix_router = build_router(front.clone(), hid_native);
     let tcp_router = tcp_app(
         build_router(front, hid_native),
         Arc::clone(&pairing),
@@ -376,7 +379,7 @@ where
 
     let unix = tokio::spawn(serve_unix(unix_listener, unix_router, unix_stop_rx));
 
-    sd_ready();
+    ados_service::notify::ready();
 
     // Run until the stop trigger fires, pinging the systemd watchdog in between
     // while the front answers.
@@ -390,7 +393,7 @@ where
         let _ = tcp.await;
     }
     watchdog.abort();
-    sd_stopping();
+    ados_service::notify::stopping();
 
     // Stop the IPC readers before exiting so their tasks do not outlive the run.
     state_handle.shutdown().await;

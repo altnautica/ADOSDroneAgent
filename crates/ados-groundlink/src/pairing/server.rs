@@ -18,6 +18,7 @@ use std::sync::Arc;
 #[cfg(unix)]
 use std::time::Duration;
 
+use ados_protocol::commands::{CommandError, PairingCommand};
 use serde_json::{json, Map, Value};
 #[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -89,16 +90,23 @@ impl PairingService {
 
     /// Dispatch one op to its reply.
     pub async fn handle_op(&self, op: &str, args: &Map<String, Value>) -> Value {
-        match self.dispatch(op, args).await {
+        let cmd = match PairingCommand::from_args(op, args) {
+            Ok(cmd) => cmd,
+            Err(CommandError::UnknownOp(op)) => return error(format!("unknown op: {op}")),
+            Err(CommandError::Malformed(e)) => return error(format!("malformed request: {e}")),
+        };
+        match self.dispatch(cmd).await {
             Ok(result) => json!({"ok": true, "result": result}),
             Err(reply) => reply,
         }
     }
 
-    async fn dispatch(&self, op: &str, args: &Map<String, Value>) -> Result<Value, Value> {
-        match op {
-            "open_window" => {
-                let duration_s = duration_arg(args.get("duration_s"))?;
+    async fn dispatch(&self, cmd: PairingCommand) -> Result<Value, Value> {
+        match cmd {
+            PairingCommand::OpenWindow { duration_s } => {
+                let duration_s = duration_s
+                    .map_or(Ok(DEFAULT_ACCEPT_WINDOW_S), u64::try_from)
+                    .map_err(|_| error("duration_s must be a non-negative integer"))?;
                 let w = self.manager.open_window(duration_s).await.map_err(error)?;
                 Ok(json!({
                     "opened_at_ms": w.opened_at_ms,
@@ -106,15 +114,17 @@ impl PairingService {
                     "code": w.code,
                 }))
             }
-            "close_window" => {
+            PairingCommand::CloseWindow {} => {
                 let was_open = self.manager.is_window_open().await;
                 self.manager.close_window().await;
                 Ok(json!({"closed": was_open}))
             }
-            "is_window_open" => Ok(json!({"open": self.manager.is_window_open().await})),
-            "snapshot" => Ok(self.manager.snapshot().await),
-            "approve" => {
-                let device_id = device_id_arg(args)?;
+            PairingCommand::IsWindowOpen {} => {
+                Ok(json!({"open": self.manager.is_window_open().await}))
+            }
+            PairingCommand::Snapshot {} => Ok(self.manager.snapshot().await),
+            PairingCommand::Approve { device_id } => {
+                let device_id = required_device_id(device_id)?;
                 let bundle = self
                     .env
                     .build_invite_bundle()
@@ -132,37 +142,35 @@ impl PairingService {
                     "expires_at_ms": bundle.expires_at_ms,
                 }))
             }
-            "revoke" => {
-                let device_id = device_id_arg(args)?;
+            PairingCommand::Revoke { device_id } => {
+                let device_id = required_device_id(device_id)?;
                 let revoked = rekey::revoke(&self.env, &self.revoked, &device_id)
                     .await
                     .map_err(|e| error(e.to_string()))?;
                 Ok(json!({"revoked": revoked}))
             }
-            "join" => self.join(args).await,
-            _ => Err(error(format!("unknown op: {op}"))),
+            PairingCommand::Join {
+                code,
+                receiver_host,
+                receiver_port,
+            } => {
+                self.join(
+                    &code.unwrap_or_default(),
+                    receiver_host.as_deref().filter(|h| !h.is_empty()),
+                    receiver_port.filter(|p| *p != 0),
+                )
+                .await
+            }
         }
     }
 
-    async fn join(&self, args: &Map<String, Value>) -> Result<Value, Value> {
-        let code = match args.get("code") {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Null) | None => String::new(),
-            Some(other) => other.to_string(),
-        };
-        let host = args
-            .get("receiver_host")
-            .and_then(Value::as_str)
-            .filter(|h| !h.is_empty());
-        let port = match args.get("receiver_port") {
-            None | Some(Value::Null) => None,
-            Some(v) => match v.as_u64() {
-                Some(0) => None,
-                Some(p) => Some(u16::try_from(p).map_err(|_| error("receiver_port out of range"))?),
-                None => return Err(error("receiver_port must be an integer")),
-            },
-        };
-        match request_join(&self.env, &code, host, port, JOIN_TIMEOUT).await {
+    async fn join(
+        &self,
+        code: &str,
+        host: Option<&str>,
+        port: Option<u16>,
+    ) -> Result<Value, Value> {
+        match request_join(&self.env, code, host, port, JOIN_TIMEOUT).await {
             Ok(joined) => {
                 if let Err(e) = relay_rekey::save_state(&self.env.mesh_dir, &joined.rekey) {
                     tracing::error!(error = %e, "relay_rekey_state_write_failed");
@@ -179,29 +187,9 @@ fn error(message: impl Into<String>) -> Value {
     json!({"ok": false, "error": message.into()})
 }
 
-fn device_id_arg(args: &Map<String, Value>) -> Result<String, Value> {
-    let id = match args.get("device_id") {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Null) | None => String::new(),
-        Some(other) => other.to_string(),
-    };
-    if id.is_empty() {
-        return Err(error("device_id required"));
-    }
-    Ok(id)
-}
-
-fn duration_arg(v: Option<&Value>) -> Result<u64, Value> {
-    let secs = match v {
-        None => Some(DEFAULT_ACCEPT_WINDOW_S as i64),
-        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
-        Some(Value::String(s)) => s.trim().parse::<i64>().ok(),
-        Some(_) => None,
-    };
-    match secs {
-        Some(s) if s >= 0 => Ok(s as u64),
-        _ => Err(error("duration_s must be a non-negative integer")),
-    }
+fn required_device_id(id: Option<String>) -> Result<String, Value> {
+    id.filter(|id| !id.is_empty())
+        .ok_or_else(|| error("device_id required"))
 }
 
 /// Parse one request line into its reply.

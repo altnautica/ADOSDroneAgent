@@ -106,7 +106,7 @@ fn only_downlinks_on_the_swarm_channel_are_read() {
 fn the_swarm_channel_cannot_collide_with_a_wfb_lane() {
     let link_id = LOOPBACK_CHANNEL >> 8;
     let slot = link_id & 0xFF;
-    assert!(slot > u32::from(ados_radio::config::FLEET_MAX_SLOTS));
+    assert!(slot > u32::from(ados_link_model::config::FLEET_MAX_SLOTS));
 }
 
 #[test]

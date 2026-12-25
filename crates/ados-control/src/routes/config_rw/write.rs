@@ -17,9 +17,7 @@ use ados_control_core::state::AppState;
 
 use super::effects::{run_side_effects, Recorded, Reply};
 use super::fleet::{fleet_write, FleetWrite};
-use super::{
-    refused_by, swarm_motion_locked, REDACTED_SENTINEL, SECRET_PATHS, SWARM_MOTION_LOCKED,
-};
+use super::{refused_by, REDACTED_SENTINEL, SECRET_PATHS};
 
 /// The `PUT /api/config` body for one key: a dotted key and a scalar value.
 ///
@@ -101,8 +99,6 @@ enum Refusal {
         field: String,
         message: String,
     },
-    /// A swarm mode that `swarm.experimental_motion` locks.
-    SwarmMotionLocked,
     /// The config on disk could not be read.
     Unreadable(String),
 }
@@ -143,15 +139,6 @@ impl Refusal {
                 json!({ "code": "E_VALIDATION", "key": key, "messages": messages }),
             ),
             Self::Rule { field, message } => invalid(&field, &message),
-            Self::SwarmMotionLocked => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({
-                    "error": SWARM_MOTION_LOCKED,
-                    "field": key,
-                    "message": "formation and flocking are locked: swarm.experimental_motion is off",
-                })),
-            )
-                .into_response(),
             Self::Unreadable(e) => detail(StatusCode::SERVICE_UNAVAILABLE, e),
         }
     }
@@ -214,13 +201,6 @@ fn check_all<'a>(
         let (field, message) = (rule.field.to_string(), rule.message.to_string());
         return Err((first, Refusal::Rule { field, message }));
     }
-    // Judged on what this write asks for: turning the key off, or writing
-    // anything else, stays possible while a locked mode is stored.
-    if let Some((key, _)) = changes.iter().find(|(key, _)| *key == "swarm.mode") {
-        if swarm_motion_locked(&next) {
-            return Err((key, Refusal::SwarmMotionLocked));
-        }
-    }
     let mut fleet = None;
     for (key, _) in changes {
         let judged = fleet_write(config_path, key, fleet_id, &config, &next);
@@ -244,7 +224,7 @@ impl Judged {
         }
         if let Some(f) = self.fleet {
             // Both halves of the address, as the bind writes them.
-            ados_supervisor::bind::keys::apply_fleet_fields(root, f.identity);
+            ados_link_model::config::apply_fleet_fields(root, f.identity);
         }
         Ok(())
     }

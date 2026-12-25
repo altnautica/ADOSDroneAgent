@@ -26,9 +26,9 @@ use ados_protocol::logd::emitter::EventEmitter;
 
 use crate::adapter::{DetectedAdapter, RegError};
 use crate::cmdsock::TxPowerState;
-use crate::config::WfbConfig;
-use crate::link_quality::LinkStats;
 use crate::reg_gate::Posture;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::link_quality::LinkStats;
 
 pub use kernel::{probe_kernel_monitor, KernelMonitorBackend};
 pub use select::{log_resolved, log_selection, resolve, select_backend, Selection};
@@ -248,12 +248,12 @@ pub trait RadioBackend: Send + Sync {
 
     /// This radio's capabilities for the RadioCaps it advertises; `None` on a
     /// backend that does not advertise (the kernel path) or with no radio up.
-    async fn local_caps(&self) -> Option<crate::hop::caps::LocalCaps>;
+    async fn local_caps(&self) -> Option<ados_link_model::hop::caps::LocalCaps>;
 
     /// Run the data plane at `phy` toward the peer: the live channel at the
     /// width where it has one, LDPC and STBC per packet. Later retunes keep it.
     /// Returns whether it was applied.
-    async fn apply_link_phy(&self, phy: crate::hop::caps::LinkPhy) -> bool;
+    async fn apply_link_phy(&self, phy: ados_link_model::hop::caps::LinkPhy) -> bool;
 }
 
 /// What adapter detection found.

@@ -1,7 +1,7 @@
 //! The `link` sub-block (live radio link, off wfb-stats.json).
 
 use ados_control_core::readings::round2;
-use ados_control_core::sidecar::read_versioned;
+use ados_control_core::sidecar::warn_on_version_drift;
 use ados_protocol::wfb_status::{mark_stale, LinkState};
 
 use super::*;
@@ -18,11 +18,14 @@ pub(super) fn link_view(run_dir: &Path) -> Value {
 
 /// The path- and clock-injectable core of [`link_view`].
 pub(super) fn link_view_from(path: &Path, now: SystemTime) -> Value {
-    let mut payload = read_versioned(path, "wfb-stats").unwrap_or_default();
-    // A future mtime is an unprovable age, so it reads stale too.
-    let aged = file_age_s(path, now).is_none_or(|s| s > SNAPSHOT_FRESH_S);
-    if !payload.is_empty() && aged {
-        mark_stale(&mut payload);
+    let reading = read_fresh_from::<Map<String, Value>>(path, "wfb-stats", now);
+    let aged = !reading.is_fresh();
+    let mut payload = reading.last_written().unwrap_or_default();
+    if !payload.is_empty() {
+        warn_on_version_drift(&payload, "wfb-stats");
+        if aged {
+            mark_stale(&mut payload);
+        }
     }
 
     // A counter the writer has not reported is zero; one a stale snapshot nulled

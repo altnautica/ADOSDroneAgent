@@ -18,18 +18,18 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::backend::DynBackend;
-use crate::hop::caps::{parse_radio_caps, CapsExchange};
-use crate::hop::{
+use crate::radio_cmd::{HopVerdict, ManualHopRequest};
+use crate::reg_gate::Posture;
+use ados_link_model::hop::caps::{parse_radio_caps, CapsExchange};
+use ados_link_model::hop::{
     build_hop_announce, build_presence_beacon, delay_until_ms, hop_announce_interval,
     hop_announce_rounds, now_unix_ms, parse_hop_ack, parse_presence_beacon, HopState, HopTrigger,
     HOP_ACK_PORT, HOP_COUNTDOWN, PRESENCE_INTERVAL,
 };
-use crate::link_proof::RxProof;
-use crate::link_quality::LinkStats;
-use crate::radio_cmd::{HopVerdict, ManualHopRequest};
-use crate::reg_gate::Posture;
+use ados_link_model::link_proof::RxProof;
+use ados_link_model::link_quality::LinkStats;
 
-use crate::config::WfbConfig;
+use ados_link_model::config::WfbConfig;
 
 mod caps;
 mod execute;

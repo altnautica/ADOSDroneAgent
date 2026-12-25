@@ -31,7 +31,7 @@ impl DirectHost {
 
 /// The standalone (`direct`) receive plane.
 pub(super) async fn run_direct(
-    progress: ados_supervisor::sdnotify::MonitorProgress,
+    progress: MonitorProgress,
     stop: &mut StopSignals,
     host: DirectHost,
 ) -> Result<()> {
@@ -229,7 +229,7 @@ pub(super) async fn run_direct(
         move |lane: crate::AuxLane| -> tokio::task::JoinHandle<()> {
             let port = match lane {
                 crate::AuxLane::Slot(slot) => wfb_rx::aux_rx_port(slot),
-                crate::AuxLane::Provisional => ados_radio::config::PROVISIONAL_AUX_RX_PORT,
+                crate::AuxLane::Provisional => ados_link_model::config::PROVISIONAL_AUX_RX_PORT,
             };
             tokio::spawn(crate::supervise_aux_consumer(
                 lane,
@@ -435,7 +435,7 @@ pub(super) fn aux_slots_to_bind(want: &[u8], bound: &std::collections::BTreeSet<
 /// than exiting — means an identity written by the pair flow is picked up
 /// without a service restart.
 pub(super) async fn wait_for_fleet_identity(
-    progress: &ados_supervisor::sdnotify::MonitorProgress,
+    progress: &MonitorProgress,
     stop: &mut StopSignals,
 ) -> Option<WfbConfig> {
     let mut logged = false;
@@ -445,7 +445,7 @@ pub(super) async fn wait_for_fleet_identity(
         // a box that is waiting to be paired into a restart loop.
         progress.mark();
         let config = WfbConfig::load_from(&ados_protocol::paths::config_path());
-        let Some(err) = ados_radio::config::fleet_identity_error(
+        let Some(err) = ados_link_model::config::fleet_identity_error(
             config.fleet_id,
             config.fleet_slot,
             /* is_ground_station = */ true,

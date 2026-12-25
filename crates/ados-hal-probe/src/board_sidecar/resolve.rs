@@ -45,7 +45,7 @@ pub fn select_variant(profile: &BoardProfile, cpu_cores: i64) -> Option<&BoardVa
 }
 
 /// Resolve the board profile for these facts. This is the node's one board
-/// resolver; Python reads its result from the sidecar (`ados.hal.board`).
+/// resolver; every other reader takes its result from the sidecar.
 ///
 /// Order: the operator's `/etc/ados/board_override` stem, then the device-tree
 /// `compatible` first token (which uniquely identifies a board), then the model

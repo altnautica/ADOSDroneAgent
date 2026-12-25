@@ -1,3 +1,5 @@
+use ados_link_model::encoder::VISION_LEASE_HOLDER;
+
 use super::test_support::{spawn_applier, ManualClock};
 use super::*;
 use crate::config::CameraConfig;
@@ -136,46 +138,6 @@ fn an_applied_state_is_stamped_with_the_base_and_the_leases() {
     assert_eq!(stamped.base_profile, Some(VideoProfile::Thumbnail));
     assert_eq!(stamped.leases.len(), 1);
     assert_eq!(ctl.applied().state, stamped);
-}
-
-#[test]
-fn a_sidecar_without_the_lease_fields_still_parses() {
-    let old = r#"{"profile":"hero","ceiling_kbps":null,"width":1280,"height":720,
-        "fps":30,"bitrate_kbps":4000}"#;
-    let st: EncoderState = serde_json::from_str(old).unwrap();
-    assert_eq!(st.profile, VideoProfile::Hero);
-    assert_eq!(st.base_profile, None);
-    assert!(st.leases.is_empty());
-}
-
-#[test]
-fn holder_ids_are_bounded_to_the_documented_charset_and_length() {
-    let longest = "a".repeat(LEASE_HOLDER_MAX_LEN);
-    for ok in ["a", "gcs-1", "mc:tab.7_x", "A.b_C:d-E", longest.as_str()] {
-        assert_eq!(check_lease_holder(ok), Ok(()), "{ok}");
-    }
-    let too_long = "a".repeat(LEASE_HOLDER_MAX_LEN + 1);
-    for bad in [
-        "",
-        "has space",
-        "a/b",
-        "a\"b",
-        "caf\u{e9}",
-        too_long.as_str(),
-    ] {
-        assert!(check_lease_holder(bad).is_err(), "{bad}");
-    }
-    // The internal vision holder cannot be claimed or released remotely.
-    assert!(check_lease_holder(VISION_LEASE_HOLDER).is_err());
-}
-
-#[test]
-fn lease_seconds_are_bounded_inclusively() {
-    assert!(!lease_seconds_in_range(LEASE_MIN_S - 1));
-    assert!(lease_seconds_in_range(LEASE_MIN_S));
-    assert!(lease_seconds_in_range(LEASE_DEFAULT_S));
-    assert!(lease_seconds_in_range(LEASE_MAX_S));
-    assert!(!lease_seconds_in_range(LEASE_MAX_S + 1));
 }
 
 #[tokio::test]

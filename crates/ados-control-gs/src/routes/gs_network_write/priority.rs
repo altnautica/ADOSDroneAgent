@@ -79,27 +79,6 @@ pub(super) fn validate_priority(priority: &[Value]) -> Result<Vec<String>, Strin
 /// then rename it over the target, so concurrent PUTs never share or rename
 /// each other's half-written file.
 pub(super) fn save_priority(path: &Path, priority: &[String]) -> Result<(), String> {
-    use std::io::Write as _;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
-
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
-    tmp_name.push(format!(
-        ".{}.{}.tmp",
-        std::process::id(),
-        WRITE_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = path.with_file_name(tmp_name);
     let body = json!({ "priority": priority }).to_string();
-    let written = std::fs::File::create(&tmp)
-        .and_then(|mut f| f.write_all(body.as_bytes()).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::rename(&tmp, path));
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e.to_string());
-    }
-    Ok(())
+    ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644).map_err(|e| e.to_string())
 }

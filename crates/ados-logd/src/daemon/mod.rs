@@ -16,14 +16,16 @@
 //! commits its final batch and closes the session, join the writer (bounded),
 //! and unlink the sockets.
 
-mod signals;
 mod startup;
+mod watchdog;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_service::notify;
+use ados_service::signals::stop_requested;
 use anyhow::{Context, Result};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
@@ -100,14 +102,13 @@ impl Default for DaemonPaths {
     }
 }
 
-pub use signals::sd_ready;
-use signals::*;
 use startup::*;
+use watchdog::watchdog_loop;
 
 /// Run the daemon to completion: bring everything up, wait for a stop signal,
 /// shut down cleanly. Returns `Ok(())` after a graceful stop.
 pub async fn run_daemon() -> Result<()> {
-    run_with_paths(DaemonPaths::default(), shutdown_signal()).await
+    run_with_paths(DaemonPaths::default(), stop_requested()).await
 }
 
 /// The lifecycle, parameterized over the paths and the stop trigger so tests can
@@ -226,7 +227,7 @@ where
         },
     ));
 
-    sd_ready();
+    notify::ready();
     tracing::info!(
         boot_session,
         db = %paths.db.display(),
@@ -244,7 +245,7 @@ where
         WATCHDOG_PING_INTERVAL,
         WRITER_STALL_BUDGET,
         health,
-        sd_watchdog,
+        notify::watchdog,
     ));
 
     // Run until the stop trigger fires OR the writer exits on its own. The
@@ -272,7 +273,7 @@ where
     // Signal the writer before any teardown await so it cannot start a new
     // maintenance pass while the channel is draining toward the bounded join.
     stop.store(true, Ordering::SeqCst);
-    sd_stopping();
+    notify::stopping();
 
     // Signal every async component to stop up front (the sends are non-blocking),
     // then await their exit under one bound. The read surface holds no ingest
@@ -377,39 +378,12 @@ async fn join_writer(
 /// The `ados-logd` binary entry: run the daemon to completion. A fatal error
 /// is printed the same way a `main` returning `Err` prints it, with exit code 1.
 pub fn run() -> std::process::ExitCode {
-    match run_async() {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            std::process::ExitCode::FAILURE
-        }
-    }
-}
-
-fn init_logging() {
-    let filter = ados_protocol::log_filter::directives();
-
-    #[cfg(target_os = "linux")]
-    {
-        use tracing_subscriber::prelude::*;
-        use tracing_subscriber::EnvFilter;
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new(&filter))
-        .try_init();
+    ados_service::exit_code(run_async())
 }
 
 #[tokio::main]
 async fn run_async() -> Result<()> {
-    init_logging();
+    ados_service::logging::init_local();
 
     // The store is opt-in. It is ~96% of everything this box writes to its card
     // and the largest single lump of space it occupies, so it does not run
@@ -438,7 +412,7 @@ async fn run_async() -> Result<()> {
         // READY then exit is the correct handshake for "started successfully,
         // and there is nothing to do" — systemd records a clean start and a
         // clean stop, and exit 0 is the one status the unit does not restart.
-        crate::daemon::sd_ready();
+        notify::ready();
         return Ok(());
     }
 

@@ -28,7 +28,6 @@ use serde_json::Value;
 use tracing::{debug, info, warn};
 
 use crate::router::events::{DataCapState, UplinkEvent, UplinkEventBus, UplinkEventKind};
-use crate::sidecar;
 use crate::sidecar::json_object_to_fields;
 
 mod clock;

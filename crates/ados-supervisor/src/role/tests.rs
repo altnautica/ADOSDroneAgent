@@ -11,6 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use super::*;
 use crate::bind::orchestrator::BindOrchestrator;
 use crate::config::AgentConfig;
+use ados_link_model::roles::role_plane;
 
 /// The WFB planes that can drive the ground station's RTL adapter.
 const WFB_PLANES: [&str; 3] = ["ados-wfb-rx", "ados-wfb-relay", "ados-wfb-receiver"];

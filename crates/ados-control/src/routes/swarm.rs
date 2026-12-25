@@ -12,7 +12,7 @@
 //!
 //! Guaranteed 200. When the bus has published nothing — an absent socket, a profile
 //! that does not run it, a radio that has not come up — the body is the degraded
-//! shape from [`ados_swarmbus::publish::empty_payload`]: an empty neighbour array,
+//! shape from [`ados_link_model::swarm_feed::empty_payload`]: an empty neighbour array,
 //! zeroed counters, and `fleet_id`/`slot` as **null**. Null rather than the config
 //! defaults, because a reader cannot know the fleet identity of a service that is
 //! not running, and reporting `1`/`0` would make an unprovisioned node
@@ -38,8 +38,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ados_link_model::swarm_feed::normalise_payload;
 use ados_protocol::paths::swarm_cmd_sock;
-use ados_swarmbus::publish::normalise_payload;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -48,7 +48,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use ados_control_core::config::load_config_object;
 use ados_control_core::ipc::cmd;
 use ados_control_core::state::AppState;
 
@@ -198,13 +197,6 @@ fn epoch_floor() -> u32 {
         .unwrap_or(0)
 }
 
-/// Whether `mode` moves aircraft by their neighbours while this node's config keeps
-/// that locked. Every aircraft judges its own config again and holds when it is.
-fn motion_locked(mode: &str, config: &Value) -> bool {
-    matches!(mode, "flocking" | "formation")
-        && config.pointer("/swarm/experimental_motion") != Some(&Value::Bool(true))
-}
-
 /// Hand one order to the bus on `socket`.
 #[allow(clippy::result_large_err)]
 async fn issue(socket: &Path, mut request: Value) -> Result<Json<SwarmOrderIssued>, Response> {
@@ -252,17 +244,8 @@ pub async fn post_resume() -> Result<Json<SwarmOrderIssued>, Response> {
 /// it again.
 #[allow(clippy::result_large_err)]
 pub async fn post_directive(
-    State(state): State<AppState>,
     Json(directive): Json<SwarmDirectiveRequest>,
 ) -> Result<Json<SwarmOrderIssued>, Response> {
-    let config = load_config_object(&state.pairing_paths.config);
-    if motion_locked(&directive.mode, &config) {
-        return Err(refused(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "swarm_motion_locked",
-            "formation and flocking are locked: swarm.experimental_motion is off",
-        ));
-    }
     issue(
         &swarm_cmd_sock(),
         json!({"cmd": "directive", "directive": directive}),

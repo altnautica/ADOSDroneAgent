@@ -21,7 +21,7 @@ import pydantic
 import pytest
 import yaml
 
-from ados.hal.detect import (
+from tests.board_profile_schema import (
     BOARDS_DIR,
     BoardProfile,
     DisplayBinding,

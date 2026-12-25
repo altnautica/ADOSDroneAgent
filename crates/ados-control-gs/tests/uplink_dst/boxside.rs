@@ -23,6 +23,7 @@ use ados_groundlink::uplink::ops::{self, TakeContext};
 use ados_groundlink::uplink::watcher::{classify, GroundFrame};
 use ados_groundlink::uplink::{Uplink, UplinkState};
 use ados_groundlink::wfb_rx::TxStdout;
+use ados_protocol::commands::GroundlinkCommand;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -322,12 +323,8 @@ impl BoxSide {
                 ts: req.ts,
                 take,
             });
-            let line = phone_command(&body, &fingerprint, Some(peer)).to_string();
-            reply(
-                dispatch_on(&u, line.as_bytes(), direct)
-                    .await
-                    .unwrap_or(Value::Null),
-            );
+            let command = phone_command(&body, &fingerprint, Some(peer));
+            reply(dispatch_on(&u, command, direct).await);
         }));
     }
 
@@ -343,9 +340,7 @@ impl BoxSide {
             self.t0,
         );
         self.tasks.push(tokio::spawn(async move {
-            let status = dispatch_on(&u, br#"{"op":"uplink_status"}"#, direct)
-                .await
-                .unwrap_or(Value::Null);
+            let status = dispatch_on(&u, GroundlinkCommand::UplinkStatus {}, direct).await;
             let mut confirmed = false;
             if status["state"] == json!("standby") {
                 let url = status["yield_url"].as_str();
@@ -377,10 +372,8 @@ impl BoxSide {
                     });
                 }
             }
-            let line = take_back_command(&status, confirmed).to_string();
-            let reply = dispatch_on(&u, line.as_bytes(), direct)
-                .await
-                .unwrap_or(Value::Null);
+            let command = take_back_command(&status, confirmed);
+            let reply = dispatch_on(&u, command, direct).await;
             let _ = out.send(Out::TookBack {
                 confirmed,
                 changed: reply["error"] == json!("E_UPLINK_CHANGED"),

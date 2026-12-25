@@ -16,9 +16,9 @@
 
 use std::time::{Duration, Instant};
 
+use ados_link_model::link_quality::LinkStats;
 use ados_protocol::aux_mux::{self, AuxChannel};
 use ados_protocol::link_feedback::LinkFeedback;
-use ados_radio::link_quality::LinkStats;
 use tokio::net::UdpSocket;
 
 use crate::wfb_rx::SlotLinks;

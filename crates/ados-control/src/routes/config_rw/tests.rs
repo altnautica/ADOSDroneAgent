@@ -193,56 +193,14 @@ async fn battery_critical_ge_low_422() {
 }
 
 #[tokio::test]
-async fn a_swarm_motion_mode_is_refused_until_experimental_motion_is_on() {
+async fn every_swarm_mode_is_stored() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("config.yaml");
-    let change = |key: &str, value: Value| ConfigChange {
-        key: key.to_string(),
-        value,
-    };
-    for mode in ["flocking", "formation"] {
-        let batch = [
-            change("swarm.enabled", json!(true)),
-            change("swarm.mode", json!(mode)),
-        ];
-        for resp in [
-            put(&cfg, "swarm.mode", json!(mode)),
-            put_changes_at(&cfg, dir.path(), &batch, &no_run).into_response(),
-        ] {
-            let (status, body) = body_of(resp).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{mode}");
-            assert_eq!(body["error"], json!("swarm_motion_locked"));
-            assert_eq!(body["field"], json!("swarm.mode"));
-        }
+    for mode in ["flocking", "formation", "hold"] {
+        let (status, body) = body_of(put(&cfg, "swarm.mode", json!(mode))).await;
+        assert_eq!(status, StatusCode::OK, "{mode}: {body}");
+        assert_eq!(read_config_at(&cfg).unwrap()["swarm"]["mode"], json!(mode));
     }
-    assert!(!cfg.exists(), "nothing was written");
-    let read = read_config_at(&cfg).unwrap();
-    assert_eq!(read["swarm"]["experimental_motion"], json!(false));
-    let (status, _) = body_of(put(&cfg, "swarm.mode", json!("hold"))).await;
-    assert_eq!(status, StatusCode::OK);
-
-    // One write may turn the key on and name the mode.
-    let batch = [
-        change("swarm.mode", json!("formation")),
-        change("swarm.experimental_motion", json!(true)),
-    ];
-    let resp = put_changes_at(&cfg, dir.path(), &batch, &no_run).into_response();
-    let (status, body) = body_of(resp).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, _) = body_of(put(&cfg, "swarm.mode", json!("flocking"))).await;
-    assert_eq!(status, StatusCode::OK);
-
-    // Turning it off is never refused, nor is another key while the locked
-    // mode is still stored; naming the mode again is.
-    for (key, value) in [
-        ("swarm.experimental_motion", json!(false)),
-        ("swarm.enabled", json!(false)),
-    ] {
-        let (status, body) = body_of(put(&cfg, key, value)).await;
-        assert_eq!(status, StatusCode::OK, "{key}: {body}");
-    }
-    let (status, _) = body_of(put(&cfg, "swarm.mode", json!("flocking"))).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -421,7 +379,7 @@ async fn an_issued_slot_lands_as_the_whole_address_and_owes_a_radio_restart() {
     assert_eq!(owed["fleet_slot"], json!(3));
     assert_eq!(owed["unit"], json!("ados-wfb.service"));
     // The radio accepts what landed.
-    assert!(ados_radio::config::fleet_identity_error(1, 3, false).is_none());
+    assert!(ados_link_model::config::fleet_identity_error(1, 3, false).is_none());
 
     // The same slot restated (every reconciler restart does) owes nothing.
     std::fs::remove_file(

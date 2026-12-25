@@ -225,7 +225,7 @@ impl Step for Watchdog {
             tracing::info!("hardware watchdog drop-in already current");
             return StepOutcome::Ok;
         }
-        if let Err(e) = write_file(path, &body) {
+        if let Err(e) = ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644) {
             tracing::warn!(error = %e, "failed to write hardware watchdog drop-in");
             return StepOutcome::Failed(format!("could not write {CONF_PATH}: {e}"));
         }
@@ -243,16 +243,6 @@ impl Step for Watchdog {
         );
         StepOutcome::Ok
     }
-}
-
-/// Write `body` to `path` atomically (tmp + rename), creating the parent dir.
-fn write_file(path: &Path, body: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("conf.tmp");
-    std::fs::write(&tmp, body.as_bytes())?;
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

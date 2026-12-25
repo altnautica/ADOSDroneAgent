@@ -108,8 +108,12 @@ pub struct ApGuard {
 /// number / bool, or null when absent); an absent or unreadable sidecar reads
 /// as not standing down, reason `unknown`.
 pub(super) fn ap_guard_diagnostics() -> ApGuard {
-    let guard = ados_control_core::sidecar::read_object(&ados_protocol::paths::ap_guard_json())
-        .unwrap_or_default();
+    let guard = ados_control_core::sidecar::read_object(
+        &ados_protocol::paths::ap_guard_json(),
+        "ap-guard",
+        std::time::SystemTime::now(),
+    )
+    .unwrap_or_default();
     ApGuard {
         client_uplink_active: guard
             .get("client_uplink_active")

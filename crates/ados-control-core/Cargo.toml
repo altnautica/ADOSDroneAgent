@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Core of the agent's native HTTP front: the dual-listener serve loop and its LAN-edge auth, the native route table, the residual proxy, the shared app state with its IPC clients, and the route seams every domain crate builds on."
+description = "Core of the agent's native HTTP front: the dual-listener serve loop and its LAN-edge auth, the native route table, the forward to other local services, the shared app state with its IPC clients, and the route seams every domain crate builds on."
 
 [features]
 # Test seams the domain crates' tests drive: priming the IPC snapshot cells
@@ -47,8 +47,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
-# The serve loop and the residual reverse proxy: hyper's client-side connection
-# driver forwards un-migrated routes to the residual FastAPI over its internal
+# The serve loop and the local-service forward: hyper's client-side connection
+# driver carries media playback and plugin API requests over a loopback or
 # Unix socket.
 hyper = { workspace = true, features = ["client"] }
 axum = { workspace = true, features = ["ws"] }

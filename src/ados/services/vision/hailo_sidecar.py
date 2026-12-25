@@ -43,7 +43,7 @@ from ados.services.vision.rknn_sidecar import (
     DEFAULT_CONF_THRESHOLD,
     DEFAULT_NMS_IOU,
 )
-from ados.services.vision.sidecar_protocol import SidecarServer
+from ados.services.vision.sidecar_server import SidecarServer
 from ados.services.vision.yolo_decode import HeadShapeError, decode_yolo_detections
 
 log = get_logger("vision-hailo")

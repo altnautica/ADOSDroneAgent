@@ -4,8 +4,8 @@
 use super::*;
 use crate::backend::userspace::plane_proc::mesh::MESH_PORT;
 use crate::backend::userspace::planes::tx_msg;
-use crate::hop::caps::LinkPhy;
 use crate::process::PlaneControl;
+use ados_link_model::hop::caps::LinkPhy;
 use ados_radio_wire::TX_FLAG_PRIORITY;
 use ados_wfb_engine::frame::channel_id_of;
 

@@ -46,12 +46,13 @@
 
 use std::time::Duration;
 
+use ados_protocol::commands::HidCommand;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 
 use ados_proc::run::RunOutcome;
 
@@ -410,7 +411,7 @@ async fn clear_primary_if_matches_at(
     if primary.as_deref() != Some(device_id) {
         return;
     }
-    let request = json!({"op": "clear_primary"});
+    let request = HidCommand::ClearPrimary {};
     // Best-effort forward; a missing socket is fine (the persisted record is the
     // durable mirror, and the next daemon restart rehydrates from it).
     let _ = forward_hid_cmd_to(hid_sock, &request).await;
@@ -422,7 +423,7 @@ async fn clear_primary_if_matches_at(
 /// resolves `hid_cmd_sock()` once) so a test drives it against a tempdir.
 async fn forward_hid_cmd_to(
     sock: &std::path::Path,
-    request: &Value,
+    request: &(impl serde::Serialize + ?Sized),
 ) -> Result<(), ados_control_core::ipc::cmd::CmdFailure> {
     ados_control_core::ipc::cmd::roundtrip_line(sock, request, ados_control_core::ipc::cmd::QUICK)
         .await

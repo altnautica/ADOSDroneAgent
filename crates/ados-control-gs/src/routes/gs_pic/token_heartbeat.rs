@@ -19,7 +19,9 @@ pub async fn post_pic_confirm_token(
     State(_state): State<AppState>,
     Json(req): Json<PicConfirmTokenRequest>,
 ) -> crate::routes::wire::Reply<PicConfirmToken> {
-    let request = json!({"op": "confirm_token", "client_id": req.client_id});
+    let request = PicCommand::ConfirmToken {
+        client_id: Some(req.client_id),
+    };
     match pic_request(&request).await {
         PicReply::Obj(reply) => match reply.get("token").and_then(Value::as_str) {
             // The arbiter's confirm token lives two seconds.
@@ -74,7 +76,9 @@ pub async fn post_pic_heartbeat(
     State(state): State<AppState>,
     Json(req): Json<PicHeartbeatRequest>,
 ) -> crate::routes::wire::Reply<PicHeartbeat> {
-    let request = json!({"op": "heartbeat", "client_id": req.client_id});
+    let request = PicCommand::Heartbeat {
+        client_id: Some(req.client_id),
+    };
     match pic_request(&request).await {
         PicReply::Obj(reply) => heartbeat_response(&reply).map(|Json(mut body)| {
             body.injector_ticket = injector_ticket(&state, Some(&body.claimed_by));

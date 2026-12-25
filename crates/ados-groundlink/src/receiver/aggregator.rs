@@ -47,7 +47,7 @@ pub(super) fn spawn_aggregator(
     link_id: u32,
     epoch_floor: u64,
 ) -> std::io::Result<GroupChild> {
-    let rx_key = &ados_radio::paths::wfb_rx_key();
+    let rx_key = &ados_link_model::keys::wfb_rx_key();
     let args = aggregate_args(listen_port, rx_key, link_id, epoch_floor);
     crate::wfb_rx::spawn_wfb("wfb_rx", &args, StdoutMode::Piped, Some(AGGREGATOR_LOG))
 }

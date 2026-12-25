@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ados_groundlink::wfb_rx::SharedValidCounter;
-use ados_radio::hop::{derive_pair_key, parse_hop_announce};
+use ados_link_model::hop::{derive_pair_key, parse_hop_announce};
 use ados_radio::radio_cmd::ManualHopRequest;
 use tokio::sync::mpsc;
 use tokio::time::{Duration, Instant};

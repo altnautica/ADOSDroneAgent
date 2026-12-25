@@ -14,17 +14,11 @@ use serde_json::{json, Value};
 
 use ados_control_core::state::AppState;
 
-/// The mirror file the router writes under the runtime directory.
-pub const MIRROR_FILE: &str = "mission-mirror.json";
-
-/// The route body from the mirror file text and the state snapshot.
-pub fn mission_body(mirror: Option<&str>, snapshot: Option<&Value>) -> Value {
-    let mut body = mirror
-        .and_then(|t| serde_json::from_str::<Value>(t).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(
-            || json!({"rev": 0, "present": false, "count": 0, "home_slot": null, "items": []}),
-        );
+/// The route body from the mirror file and the state snapshot.
+pub fn mission_body(mirror: Option<Value>, snapshot: Option<&Value>) -> Value {
+    let mut body = mirror.filter(Value::is_object).unwrap_or_else(
+        || json!({"rev": 0, "present": false, "count": 0, "home_slot": null, "items": []}),
+    );
     let mission = snapshot
         .and_then(|s| s.get("mission"))
         .filter(|m| m.is_object());
@@ -49,13 +43,23 @@ pub fn mission_body(mirror: Option<&str>, snapshot: Option<&Value>) -> Value {
 
 /// `GET /api/v1/mission`.
 pub async fn get_mission(State(state): State<AppState>) -> Json<Value> {
-    let path = state.paths.run_dir.join(MIRROR_FILE);
-    let text = tokio::task::spawn_blocking(move || std::fs::read_to_string(path).ok())
-        .await
-        .ok()
-        .flatten();
+    let path = state
+        .paths
+        .run_dir
+        .join(ados_protocol::paths::MISSION_MIRROR_JSON);
+    let mirror = tokio::task::spawn_blocking(move || {
+        ados_protocol::sidecar::read_fresh_from(
+            &path,
+            "mission-mirror",
+            std::time::SystemTime::now(),
+        )
+        .fresh()
+    })
+    .await
+    .ok()
+    .flatten();
     let snapshot = state.state.snapshot();
-    Json(mission_body(text.as_deref(), snapshot.as_ref()))
+    Json(mission_body(mirror, snapshot.as_ref()))
 }
 
 #[cfg(test)]
@@ -64,10 +68,10 @@ mod tests {
 
     #[test]
     fn serves_the_mirror_with_the_live_state() {
-        let mirror = r#"{"rev":2,"present":true,"count":1,"home_slot":true,
+        let mirror = json!({"rev":2,"present":true,"count":1,"home_slot":true,
             "items":[{"param1":0.0,"param2":0.0,"param3":0.0,"param4":0.0,"x":470000000,
             "y":85000000,"z":30.0,"seq":0,"command":16,"frame":3,"current":0,
-            "autocontinue":1,"mission_type":0}]}"#;
+            "autocontinue":1,"mission_type":0}]});
         let snap = json!({"mission": {"state": "active", "seq": 1, "rev": 2, "uploads_seen": 3}});
         let b = mission_body(Some(mirror), Some(&snap));
         assert_eq!(b["rev"], 2);

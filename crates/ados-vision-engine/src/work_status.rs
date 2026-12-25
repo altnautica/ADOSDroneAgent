@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use ados_protocol::framebus::mono_ns;
 use ados_protocol::vision_status::{
-    SourceError, VisionStatus, SOURCE_SILENT_PREFIX, VISION_STATUS_FILE, VISION_STATUS_VERSION,
+    SourceError, VisionStatus, SOURCE_SILENT_PREFIX, VISION_STATUS_VERSION,
 };
 
 use crate::work_rate::{FrameClock, RateWindow};
@@ -189,16 +189,17 @@ pub fn note_source_recovered(work: &WorkStatus, last_error: &mut Option<String>,
 
 /// The sidecar path under the engine's socket directory.
 pub fn sidecar_path(socket_dir: &str) -> PathBuf {
-    Path::new(socket_dir).join(VISION_STATUS_FILE)
+    Path::new(socket_dir).join(ados_protocol::paths::VISION_STATUS_JSON)
 }
 
-/// Replace the sidecar with `status` through a temp file and a rename, so a
-/// reader never sees a torn file.
+/// Replace the sidecar with `status` atomically.
 pub async fn write_status(path: &Path, status: &VisionStatus) -> std::io::Result<()> {
-    let body = serde_json::to_vec(status).map_err(std::io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    tokio::fs::write(&tmp, body).await?;
-    tokio::fs::rename(&tmp, path).await
+    let (path, status) = (path.to_path_buf(), status.clone());
+    tokio::task::spawn_blocking(move || {
+        ados_protocol::sidecar::write_json_atomic(&path, &status, 0o644)
+    })
+    .await
+    .map_err(std::io::Error::other)?
 }
 
 /// Publish `status` to `path` every [`WRITE_INTERVAL`] until `cancel` fires,

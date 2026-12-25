@@ -3,13 +3,12 @@
 //! A LAN caller installs a 64-byte rx-side wfb-ng key on the ground station
 //! (`POST .../wfb/pair`) and removes it (`DELETE .../wfb/pair`). Both are
 //! relay-forbidden (`RELAY_FORBIDDEN_PATHS` in `auth/gates.rs`): a cloud
-//! relay can never rekey a station. These are
-//! the writes the sibling read module ([`crate::routes::gs_status::get_wfb`]) and
-//! the GS-wfb config write deliberately left on the residual surface until the
-//! data-plane service grew a command socket; that socket now carries the
-//! `pair_keypair` / `unpair` ops (it writes `/etc/ados/wfb/rx.key`, persists the
-//! pair-state config, drops the setup-complete sentinel, and restarts the receive
-//! unit), so the front can forward them.
+//! relay can never rekey a station. The reads are in
+//! [`crate::routes::gs_status::get_wfb`]. The data-plane service's command
+//! socket carries the `pair_keypair` / `unpair` ops (it writes
+//! `/etc/ados/wfb/rx.key`, persists the pair-state config, drops the
+//! setup-complete sentinel, and restarts the receive unit); the front forwards
+//! them.
 //!
 //! The station-wide factory reset, which also unpairs, is
 //! [`crate::routes::gs_factory_reset`].
@@ -42,6 +41,7 @@
 //! extends. `DELETE .../wfb/pair` forwards the `unpair` op and returns
 //! `{paired:false, role:"gs"}`.
 
+use ados_protocol::commands::GroundlinkCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -78,7 +78,7 @@ const WFB_KEY_FILE_BYTES: u64 = 64;
 /// The GS rx-side key file (`<wfb key dir>/rx.key`), honouring `ADOS_WFB_KEY_DIR`
 /// (the same override the pair-state writer uses).
 fn rx_key_path() -> std::path::PathBuf {
-    ados_radio::paths::wfb_rx_key()
+    ados_link_model::keys::wfb_rx_key()
 }
 
 // ---------------------------------------------------------------------------
@@ -178,20 +178,21 @@ pub(crate) fn served_video_slot(registry: &FleetRegistry) -> Option<u8> {
 }
 
 /// How old the relayed-status document may be before its identities are not
-/// served. The writer rewrites it every two seconds.
-const SLOT_IDS_DOC_STALE_AFTER_S: f64 = 20.0;
+/// served: its registered window. The writer rewrites it every two seconds.
+const SLOT_IDS_DOC_STALE_AFTER_S: f64 =
+    ados_protocol::paths::RELAYED_STATUS_MAX_AGE_MS as f64 / 1000.0;
 
 /// The per-slot flight-controller identities the receive chain publishes in
 /// the relayed-status sidecar, re-aged now. Absent or stale reads as empty.
 fn load_slot_system_ids() -> std::collections::BTreeMap<u8, SlotSystemId> {
     let path = ados_protocol::paths::relayed_status_json();
-    let Some(doc) = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    let read_at = std::time::SystemTime::now();
+    let Some(doc) =
+        ados_protocol::sidecar::read_fresh_from::<Value>(&path, "relayed-status", read_at).fresh()
     else {
         return Default::default();
     };
-    let now = std::time::SystemTime::now()
+    let now = read_at
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0);
@@ -212,7 +213,7 @@ fn load_slot_system_ids() -> std::collections::BTreeMap<u8, SlotSystemId> {
 /// not be removed, is a 500 `E_UNPAIR_FAILED`; an unreachable socket degrades
 /// to a 503.
 pub async fn delete_wfb_pair(State(_state): State<AppState>) -> Response {
-    let reply = match groundlink_cmd_roundtrip(&json!({"op": "unpair"})).await {
+    let reply = match groundlink_cmd_roundtrip(&GroundlinkCommand::Unpair {}).await {
         Some(r) => r,
         None => return socket_unavailable("E_UNPAIR_FAILED"),
     };

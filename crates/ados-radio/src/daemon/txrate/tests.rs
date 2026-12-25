@@ -39,13 +39,13 @@ fn tx_liveness_rate_clamps_counter_reset() {
 #[test]
 fn steady_uplink_reports_its_rate_every_tick() {
     let tx = TxLiveness::new();
-    let link = crate::link_quality::LinkStats {
+    let link = ados_link_model::link_quality::LinkStats {
         packets_received: 120,
         ..Default::default()
     };
     assert_eq!(TxRates::sample(&tx, &link).valid_rx_packets_per_s, 120.0);
     assert_eq!(TxRates::sample(&tx, &link).valid_rx_packets_per_s, 120.0);
     // Nothing decoded this interval is an honest zero.
-    let quiet = crate::link_quality::LinkStats::default();
+    let quiet = ados_link_model::link_quality::LinkStats::default();
     assert_eq!(TxRates::sample(&tx, &quiet).valid_rx_packets_per_s, 0.0);
 }

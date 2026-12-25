@@ -12,25 +12,24 @@
 
 use super::*;
 
-/// The router's mirror file, next to the state socket.
-pub(super) const MISSION_MIRROR_FILE: &str = "mission-mirror.json";
-
 impl RealHost {
     pub(super) fn serve_mission_read(&self, _plugin_id: &str) -> Result<HostResult, HostError> {
+        // The router writes its mirror next to the state socket.
         let path = self
             .vehicle_state_sock
-            .parent()
-            .map(|d| d.join(MISSION_MIRROR_FILE))
-            .unwrap_or_else(|| PathBuf::from(MISSION_MIRROR_FILE));
-        let body = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .filter(serde_json::Value::is_object)
-            .unwrap_or_else(|| {
-                serde_json::json!({
-                    "rev": 0, "present": false, "count": 0, "home_slot": null, "items": [],
-                })
-            });
+            .with_file_name(ados_protocol::paths::MISSION_MIRROR_JSON);
+        let body = ados_protocol::sidecar::read_fresh_from::<serde_json::Value>(
+            &path,
+            "mission-mirror",
+            std::time::SystemTime::now(),
+        )
+        .fresh()
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| {
+            serde_json::json!({
+                "rev": 0, "present": false, "count": 0, "home_slot": null, "items": [],
+            })
+        });
         Ok(json_to_mpv(&body))
     }
 }

@@ -17,34 +17,6 @@ use std::path::Path;
 use crate::config::{Startup, SwarmBusConfig};
 use tokio::sync::watch;
 
-fn init_tracing() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket alongside
-    // the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-swarmbus"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-swarmbus"))
-        .try_init();
-}
-
 /// The `ados-swarmbus` binary's entry point.
 pub fn run() -> std::process::ExitCode {
     serve();
@@ -53,11 +25,13 @@ pub fn run() -> std::process::ExitCode {
 
 #[tokio::main]
 async fn serve() {
-    init_tracing();
+    ados_service::logging::init("ados-swarmbus");
 
     let config_path = ados_protocol::paths::config_path();
-    let config =
-        SwarmBusConfig::load_from(&config_path, Path::new(ados_radio::config::PROFILE_CONF));
+    let config = SwarmBusConfig::load_from(
+        &config_path,
+        Path::new(ados_link_model::config::PROFILE_CONF),
+    );
     tracing::info!(
         fleet_id = config.fleet_id,
         fleet_slot = config.fleet_slot,
@@ -102,7 +76,7 @@ async fn serve() {
     tracing::info!(clock = clock.clock().source(), "ados-swarmbus clock");
 
     let (cancel, cancel_rx) = watch::channel(false);
-    notify_ready();
+    ados_service::notify::ready();
     tracing::info!("ados-swarmbus ready");
 
     let mut handle = tokio::spawn(crate::run(config, clock, cancel_rx));
@@ -112,7 +86,7 @@ async fn serve() {
     // with a non-zero exit so systemd's Restart=always recovers it rather than
     // leaving a running unit that carries no beacons.
     tokio::select! {
-        _ = wait_for_shutdown() => {
+        _ = ados_service::signals::stop_requested() => {
             tracing::info!("ados-swarmbus stopping");
             // Latched: the service stops even if it has not reached its own
             // await point yet.
@@ -123,38 +97,5 @@ async fn serve() {
             tracing::error!(result = ?res, "ados-swarmbus service loop exited unexpectedly");
             std::process::exit(1);
         }
-    }
-}
-
-/// Tell systemd the service is up, so `Type=notify` units downstream of it order
-/// correctly. A no-op off Linux and when the notify socket is absent.
-fn notify_ready() {
-    #[cfg(target_os = "linux")]
-    {
-        let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);
-    }
-}
-
-/// Resolve when the service receives SIGTERM or SIGINT.
-async fn wait_for_shutdown() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = match signal(SignalKind::terminate()) {
-            Ok(s) => s,
-            Err(_) => return,
-        };
-        let mut int = match signal(SignalKind::interrupt()) {
-            Ok(s) => s,
-            Err(_) => return,
-        };
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
     }
 }

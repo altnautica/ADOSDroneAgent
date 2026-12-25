@@ -1,7 +1,8 @@
 //! An EdgeTX/OpenTX radio in USB Joystick (Classic) mode as a ground-station
-//! controller: its identity, its 32 channels, the stick conditioning and the
-//! switch actions. The rules are `cockpit-spec/rc-transmitter.json`'s, tested
-//! against `cockpit-spec/rc-golden.json` like every other port.
+//! controller: its 32 channels, the stick conditioning and the switch actions
+//! ([`ados_link_model::rc_identity`] tells which pad is one). The rules are
+//! `cockpit-spec/rc-transmitter.json`'s, tested against
+//! `cockpit-spec/rc-golden.json` like every other port.
 
 mod switches;
 #[cfg(test)]
@@ -19,13 +20,6 @@ pub const RC_JSON: &str =
 
 /// CH1..CH32: eight axes, then 24 buttons.
 pub const RC_CHANNELS: usize = 32;
-
-/// The radio's USB identity.
-#[derive(Debug, Clone, Deserialize)]
-pub struct RcIdentity {
-    pub usb_vendor: u16,
-    pub usb_product: u16,
-}
 
 /// Which evdev codes carry the channels: `axes[i]` is CH(i+1), `buttons[j]` CH(9+j).
 #[derive(Debug, Clone, Deserialize)]
@@ -49,7 +43,6 @@ pub struct RcConditioning {
 /// The parts of `rc-transmitter.json` the ground station reads.
 #[derive(Debug, Clone, Deserialize)]
 pub struct RcSpec {
-    pub identity: RcIdentity,
     pub channels: RcChannelSources,
     pub conditioning: RcConditioning,
     pub switch_channel_min: u8,
@@ -64,25 +57,6 @@ pub fn rc_spec() -> &'static RcSpec {
 static SPEC: LazyLock<RcSpec> = LazyLock::new(|| {
     serde_json::from_str(RC_JSON).expect("cockpit-spec rc-transmitter.json parses")
 });
-
-/// Whether a USB vendor/product pair is the radio.
-pub fn is_rc_transmitter(vendor: u16, product: u16) -> bool {
-    let id = &rc_spec().identity;
-    vendor == id.usb_vendor && product == id.usb_product
-}
-
-/// Whether a gamepad device id (`usb:{vid:04x}:{pid:04x}:…`) is the radio.
-pub fn is_rc_transmitter_id(device_id: &str) -> bool {
-    let mut parts = device_id.split(':');
-    if parts.next() != Some("usb") {
-        return false;
-    }
-    let mut hex = || parts.next().and_then(|p| u16::from_str_radix(p, 16).ok());
-    match (hex(), hex()) {
-        (Some(vendor), Some(product)) => is_rc_transmitter(vendor, product),
-        _ => false,
-    }
-}
 
 /// The operator's channel setup: stick order, reversed functions, switch channels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

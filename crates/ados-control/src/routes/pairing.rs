@@ -211,17 +211,11 @@ pub async fn get_pairing_info(
 /// read by key with a missing field tolerated. Only six fields are emitted, each
 /// as JSON null when absent in the sentinel.
 fn read_bind_state(paths: &PairingPaths) -> Option<BindStateView> {
-    let text = std::fs::read_to_string(&paths.bind_state).ok()?;
-    let sess = serde_json::from_str::<Value>(&text).ok()?;
-    let obj = sess.as_object()?;
-    // Best-effort schema-drift signal (never reject): warn when the sentinel was
-    // written by an agent with a different schema version, then read anyway. The
-    // writer const lives in the supervisor crate, so compare against the shared
-    // registry.
-    let got = obj.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
-    if let Some(ours) = ados_protocol::contracts::sidecar_version("bind-state") {
-        ados_protocol::sidecar::check_sidecar_version("bind-state", got, ours);
-    }
+    let obj = ados_control_core::sidecar::read_versioned(
+        &paths.bind_state,
+        "bind-state",
+        std::time::SystemTime::now(),
+    )?;
     // Only fold when the sentinel's `state` is truthy.
     let state_truthy = obj
         .get("state")

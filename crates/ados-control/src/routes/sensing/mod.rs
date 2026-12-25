@@ -15,15 +15,12 @@ pub mod sensors;
 pub mod storage;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use ados_protocol::sidecar::{read_fresh_at, Reading};
+use ados_protocol::sidecar::read_fresh_from;
 use serde_json::{Map, Value};
 
 use ados_control_core::state::AppState;
-
-/// Freshness window of the 1 Hz sensing sidecars (mirrors `contracts.toml`).
-pub(crate) const FRESH: Duration = Duration::from_secs(5);
 
 /// Where the sensing sidecars and the rig live; injectable for tests.
 #[derive(Debug, Clone)]
@@ -47,6 +44,7 @@ impl SensingPaths {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn sidecar(&self, file: &str) -> PathBuf {
         self.run_dir.join(file)
     }
@@ -74,20 +72,16 @@ pub(crate) fn run_relative(id: &'static str) -> &'static str {
         .map_or(id, |p| p.trim_start_matches('/'))
 }
 
-/// A sidecar map when it parsed and was rewritten within `window` (`None` =
-/// no window), with its `version` key removed.
+/// The registered sidecar `id` as a map when it parsed and was rewritten within
+/// its window, with its `version` key removed.
 pub(crate) fn fresh_map(
-    path: &Path,
-    window: Option<Duration>,
+    paths: &SensingPaths,
+    id: &'static str,
     now: SystemTime,
 ) -> Option<Map<String, Value>> {
-    match read_fresh_at::<Map<String, Value>>(path, window, now) {
-        Reading::Fresh(mut m) => {
-            m.remove("version");
-            Some(m)
-        }
-        _ => None,
-    }
+    let mut m: Map<String, Value> = read_fresh_from(&paths.registered(id), id, now).fresh()?;
+    m.remove("version");
+    Some(m)
 }
 
 /// `{"present": present, ..rest}`.
@@ -111,28 +105,6 @@ pub(crate) fn profile(state: &AppState) -> String {
 /// The underscore form of a wire profile (`ground-station` → `ground_station`).
 pub(crate) fn unit_profile(wire: &str) -> String {
     wire.replace('-', "_")
-}
-
-/// Write `bytes` to `path` atomically (temp file + rename in the same dir).
-/// The temp name carries the pid and a per-process counter, so two writers
-/// racing on the same target never share (and truncate) one temp file.
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(
-        ".{}.{}.{}.tmp",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("rig"),
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    if let Err(e) = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -166,33 +138,5 @@ mod tests {
             p.registered("clock"),
             PathBuf::from("/tmp/run/sensing/clock.json")
         );
-    }
-
-    #[test]
-    fn concurrent_atomic_writes_never_share_a_temp_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("etc").join("rig.json");
-        let a = vec![b'a'; 64 * 1024];
-        let b = vec![b'b'; 64 * 1024];
-        std::thread::scope(|s| {
-            for body in [&a, &b] {
-                let target = &target;
-                s.spawn(move || {
-                    for _ in 0..50 {
-                        write_atomic(target, body).unwrap();
-                    }
-                });
-            }
-        });
-        // The survivor is one writer's complete body, never a mix, and no
-        // temp file is left behind.
-        let got = std::fs::read(&target).unwrap();
-        assert!(got == a || got == b);
-        let left: Vec<_> = std::fs::read_dir(target.parent().unwrap())
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name())
-            .collect();
-        assert_eq!(left, [std::ffi::OsString::from("rig.json")]);
     }
 }

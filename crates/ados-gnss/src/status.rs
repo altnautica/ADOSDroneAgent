@@ -150,10 +150,12 @@ pub fn linked_peer_count(path: &Path) -> u32 {
 /// [`linked_peer_count`] at wall time `now_unix` (seconds). An entry without
 /// a readable `last_seen_unix`, or one from the future, does not count.
 pub fn linked_peer_count_at(path: &Path, now_unix: f64) -> u32 {
-    let Some(doc) = std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-    else {
+    let Some(doc) = ados_protocol::sidecar::read_fresh_from::<serde_json::Value>(
+        path,
+        "linked-peers",
+        std::time::SystemTime::now(),
+    )
+    .fresh() else {
         return 0;
     };
     let Some(peers) = doc.get("peers").and_then(|p| p.as_array()) else {

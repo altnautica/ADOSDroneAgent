@@ -115,10 +115,13 @@ impl ModemConfig {
     /// Load the persisted modem config from `path`, falling back to defaults on
     /// any read/parse error (an absent sidecar is the no-modem-configured case).
     pub fn load(path: &std::path::Path) -> Self {
-        match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-            Err(_) => Self::default(),
-        }
+        ados_protocol::sidecar::read_fresh_from(
+            path,
+            "ground-station-modem",
+            std::time::SystemTime::now(),
+        )
+        .fresh()
+        .unwrap_or_default()
     }
 
     /// Whether the operator switched the modem on. An absent key is off.

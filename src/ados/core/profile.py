@@ -2,7 +2,7 @@
 
 The agent stores ``profile`` in the underscore form of
 ``ados.core._contracts_generated.PROFILES`` internally (set by
-``bootstrap/profile_detect.py`` and read from ``/etc/ados/profile.conf``).
+install and setup, and read from ``/etc/ados/profile.conf``).
 The GCS-facing wire contract uses the hyphenated form (``"ground-station"``;
 single-word profiles are identical in both forms). This module is the single
 place the two forms are bridged so the heartbeat, the pairing-info
@@ -41,9 +41,8 @@ def normalize_profile(raw: str | None) -> str:
 def _read_profile_conf_value() -> str | None:
     """Read the canonical ``profile:`` value out of /etc/ados/profile.conf.
 
-    install.sh and the wizard both persist the operator-facing profile
-    to this file; the bootstrap detector also writes here when run with
-    ``write_profile_conf``. Returns ``None`` on any error or unrecognized
+    install.sh, the setup wizard and the boot-time detection persist the
+    profile to this file. Returns ``None`` on any error or unrecognized
     value so the caller falls back to the safe default.
     """
     try:

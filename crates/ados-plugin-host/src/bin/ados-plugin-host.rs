@@ -9,6 +9,5 @@ fn main() -> ExitCode {
 
 #[cfg(not(unix))]
 fn main() -> ExitCode {
-    eprintln!("ados-plugin-host: runs only on Linux (the drone and ground-station service); this build is for development on other hosts");
-    ExitCode::from(2)
+    ados_service::linux_only("ados-plugin-host")
 }

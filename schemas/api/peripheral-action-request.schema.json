@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "action_id": {
+      "type": "string"
+    },
+    "body": {
+      "additionalProperties": true,
+      "default": {},
+      "description": "The action's own parameters. The one implemented action takes none.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "action_id"
+  ],
+  "title": "PeripheralActionRequest",
+  "type": "object"
+}

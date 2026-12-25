@@ -201,4 +201,4 @@ def test_committed_schema_carries_the_closed_sets_and_native_keys() -> None:
     # The retired cloud-relay blocks are gone from the schema.
     assert "server" not in schema["properties"]
     assert "ServerConfig" not in defs
-    assert "convex_url" not in defs["PairingConfig"]["properties"]
+    assert "PairingConfig" not in defs

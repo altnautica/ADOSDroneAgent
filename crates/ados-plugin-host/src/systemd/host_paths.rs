@@ -35,13 +35,18 @@ pub fn capture_root_in(run_dir: &Path, sticky: &Path) -> String {
     struct Root {
         capture_root: String,
     }
-    std::fs::read(ados_config::capture_storage::sidecar_path_in(run_dir))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Root>(&b).ok())
-        .map(|r| r.capture_root)
-        .filter(|r| !r.is_empty())
-        .or_else(|| ados_config::capture_storage::read_sticky(sticky).map(|s| s.root))
-        .unwrap_or_else(|| ados_config::capture_storage::FALLBACK_ROOT.to_string())
+    // Whatever its age: the root it names is where captures went, and a unit
+    // rendered while the janitor is down must keep binding that one.
+    ados_protocol::sidecar::read_fresh_from::<Root>(
+        &ados_config::capture_storage::sidecar_path_in(run_dir),
+        "capture-storage",
+        std::time::SystemTime::now(),
+    )
+    .last_written()
+    .map(|r| r.capture_root)
+    .filter(|r| !r.is_empty())
+    .or_else(|| ados_config::capture_storage::read_sticky(sticky).map(|s| s.root))
+    .unwrap_or_else(|| ados_config::capture_storage::FALLBACK_ROOT.to_string())
 }
 
 /// The FC port: the router's live device from the sidecar under `run_dir`

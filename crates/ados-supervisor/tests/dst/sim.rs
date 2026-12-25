@@ -6,8 +6,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ados_link_model::config::FleetIdentity;
 use ados_protocol::logd::emitter::EventEmitter;
-use ados_supervisor::bind::keys::{apply_pair_fields, FleetIdentity};
+use ados_supervisor::bind::keys::apply_pair_fields;
 use ados_supervisor::bind::orchestrator::{BindOrchestrator, BindStartError};
 use ados_supervisor::bind::{BindRole, UPSTREAM_DRONE_KEY, UPSTREAM_GS_KEY};
 use ados_supervisor::process_manager::ProcessManager;
@@ -182,7 +183,7 @@ async fn reconcile_pair(
 /// about half the seeds, another on the rest); a ground on another fleet hears
 /// it there through its provisional link.
 fn setup(w: &Shared, unissued: bool) -> [FleetIdentity; 2] {
-    use ados_radio::config::{DEFAULT_FLEET_ID, FIRST_DRONE_SLOT};
+    use ados_link_model::config::{DEFAULT_FLEET_ID, FIRST_DRONE_SLOT};
     let mut g = lock(w);
     let (ground_fleet, drone) = if unissued {
         let ground_fleet = if g.rng.next_u64().is_multiple_of(2) {

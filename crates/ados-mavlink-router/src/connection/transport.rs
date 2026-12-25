@@ -202,7 +202,7 @@ pub(crate) struct ParamPersister {
 
 impl ParamPersister {
     pub(crate) fn new() -> Self {
-        Self::with_writer(crate::param_cache::write_atomic)
+        Self::with_writer(ados_protocol::sidecar::write_durable)
     }
 
     fn with_writer(write: fn(&std::path::Path, &[u8]) -> std::io::Result<()>) -> Self {

@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The stored hardware fingerprint, shaped for the wizard's profile step.",
+  "properties": {
+    "air_score": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "confirmed": {
+      "description": "The operator set an explicit profile.",
+      "type": "boolean"
+    },
+    "detected": {
+      "description": "A profile the wizard offers and the detector picks from.",
+      "enum": [
+        "drone",
+        "ground_station",
+        "visor"
+      ],
+      "type": "string"
+    },
+    "detected_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ground_role_hint": {
+      "description": "A ground station's receive role.",
+      "enum": [
+        "direct",
+        "relay",
+        "receiver"
+      ],
+      "type": "string"
+    },
+    "ground_score": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "signals": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "type": "object"
+    },
+    "source": {
+      "description": "Which branch of the detection picked the profile.",
+      "oneOf": [
+        {
+          "enum": [
+            "detected",
+            "tiebreaker",
+            "default"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "override",
+          "description": "Part of the contract: a stored detection may carry it.",
+          "type": "string"
+        }
+      ]
+    },
+    "visor_score": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "detected",
+    "source",
+    "ground_role_hint",
+    "ground_score",
+    "air_score",
+    "visor_score",
+    "signals",
+    "confirmed",
+    "detected_at"
+  ],
+  "title": "ProfileSuggestion",
+  "type": "object"
+}

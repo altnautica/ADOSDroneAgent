@@ -55,7 +55,8 @@ reid = []
 
 [dependencies]
 ados-vision = { workspace = true }
-ados-protocol = { workspace = true, features = ["mavlink", "tracing-layer"] }
+ados-protocol = { workspace = true, features = ["mavlink"] }
+ados-service = { workspace = true }
 ados-config = { path = "../ados-config" }
 # Process-group ownership of the RTSP demux and decode pair.
 ados-proc = { path = "../ados-proc" }
@@ -72,7 +73,6 @@ rmpv = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 memmap2 = { workspace = true }
 # ONNX Runtime, gated behind the `onnx` feature. The `load-dynamic` feature
 # (enabled by the `onnx` feature) dlopens the shared library at start from
@@ -88,8 +88,6 @@ ort = { version = "2.0.0-rc.15", optional = true, default-features = false, feat
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-sd-notify = { workspace = true }
-tracing-journald = { workspace = true }
 nix = { workspace = true }
 # Decodes the MJPEG a UVC camera streams into the frame-bus format.
 zune-jpeg = "0.5"

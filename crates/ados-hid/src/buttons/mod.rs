@@ -23,8 +23,8 @@ pub mod board;
 use ados_hmi::press::PressClassifier;
 
 pub use board::{
-    board_button_pins, board_encoder_switch, board_pins_or_default, button_lines, encoder_lines,
-    ButtonLine, ButtonsSkip, EncoderLines, EncoderSkip, GpioNumbering, BUTTON_PINS,
+    board_encoder_switch, board_pins_or_default, button_lines, encoder_lines, ButtonLine,
+    ButtonsSkip, EncoderLines, EncoderSkip, GpioNumbering, BUTTON_PINS,
 };
 
 /// A classifier seeded with the default mapping of `profile`, labelling the

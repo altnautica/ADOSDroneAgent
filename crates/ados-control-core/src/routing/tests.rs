@@ -112,8 +112,14 @@ fn param_templates_match_a_single_non_empty_segment() {
 fn the_fallback_dispatch_sends_each_path_to_its_owner() {
     let t = table();
     assert_eq!(
-        t.classify(&Method::GET, "/api/v1/setup/state"),
-        RouteMode::Residual
+        t.classify(&Method::GET, "/api/v1/setup/nothing-here"),
+        RouteMode::Unrouted {
+            other_method: false
+        }
+    );
+    assert_eq!(
+        t.classify(&Method::GET, "/api/v1/setup/reboot"),
+        RouteMode::Unrouted { other_method: true }
     );
     assert_eq!(
         t.classify(&Method::GET, "/hls/main/index.m3u8"),
@@ -138,9 +144,9 @@ fn the_fallback_dispatch_sends_each_path_to_its_owner() {
 }
 
 /// WebRTC playback is served by the front itself: the offer, the teardown and
-/// the ICE restart are native, and nothing under `/whep` reaches Python.
+/// the ICE restart are native.
 #[test]
-fn whep_is_native_not_residual() {
+fn whep_is_native() {
     let t = table();
     assert_eq!(t.classify(&Method::POST, "/whep"), RouteMode::Native);
     assert_eq!(
@@ -151,45 +157,11 @@ fn whep_is_native_not_residual() {
         t.classify(&Method::PATCH, "/whep/abc-123"),
         RouteMode::Native
     );
-    assert!(!is_permanent_python_path("/whep"));
-    assert!(!is_permanent_python_path("/whep/abc-123"));
-    // An unserved method under /whep is a 405, never Python or the dashboard.
+    // An unserved method under /whep is a 405, never the dashboard.
     assert_eq!(
         t.classify(&Method::GET, "/whep"),
         RouteMode::Unrouted { other_method: true }
     );
-}
-
-/// The residual app is reached only for the permanent prefixes.
-#[test]
-fn nothing_outside_the_permanent_prefixes_reaches_python() {
-    let t = table();
-    for (method, path) in [
-        (Method::GET, "/api/video"),
-        (Method::GET, "/api/video/cameras"),
-        (Method::POST, "/api/video/config"),
-        (Method::GET, "/api/video/snapshot"),
-        (Method::GET, "/api/video/snapshot.jpg"),
-        (Method::POST, "/api/video/camera/switch"),
-        (Method::GET, "/api/v1/dashboard/snapshot"),
-        (Method::GET, "/api/v1/network/client/scan"),
-        (Method::POST, "/api/v1/ground-station/factory-reset"),
-        (Method::GET, "/api/v1/ground-station/captive-token"),
-        (Method::POST, "/whep"),
-        (Method::GET, "/hls/main/index.m3u8"),
-        (Method::GET, "/"),
-        (Method::GET, "/index.html"),
-        (Method::GET, "/cockpit"),
-        (Method::GET, "/cockpit/assets/app.js"),
-        (Method::GET, "/docs"),
-        (Method::GET, "/openapi.json"),
-    ] {
-        assert_ne!(
-            t.classify(&method, path),
-            RouteMode::Residual,
-            "{method} {path} must not be forwarded to the residual app"
-        );
-    }
 }
 
 #[test]
@@ -221,7 +193,7 @@ fn the_relay_proxy_lane_is_native_under_every_method_it_serves() {
 /// The plugin lifecycle is native, and the passthrough to a plugin's own API is
 /// native under each method it forwards.
 #[test]
-fn the_plugin_lifecycle_is_native_not_residual() {
+fn the_plugin_lifecycle_is_native() {
     let t = table();
     for (m, p) in [
         (Method::GET, "/api/plugins"),
@@ -240,10 +212,6 @@ fn the_plugin_lifecycle_is_native_not_residual() {
         (Method::GET, "/api/plugins/jobs/3f2a9c1e"),
     ] {
         assert!(t.is_native(&m, p), "{m} {p} must be native");
-        assert!(
-            !is_permanent_python_path(p),
-            "{p} must not read as residual"
-        );
     }
     let passthrough = "/api/plugins/com.example.web/x/api/live";
     for m in [
@@ -256,38 +224,4 @@ fn the_plugin_lifecycle_is_native_not_residual() {
         assert!(t.is_native(&m, passthrough), "{m} {passthrough}");
     }
     assert!(!t.is_native(&Method::GET, "/api/plugins/com.example.web/x"));
-}
-
-#[test]
-fn permanent_prefix_match_needs_a_segment_boundary() {
-    assert!(is_permanent_python_path("/api/v1/setup"));
-    assert!(is_permanent_python_path("/api/v1/setup/state"));
-    assert!(!is_permanent_python_path("/api/v1/setupwizard"));
-    assert!(!is_permanent_python_path("/api/peripheralsx"));
-    assert!(!is_permanent_python_path("/api/vision/models"));
-}
-
-#[test]
-fn permanent_prefixes_are_the_paths_python_actually_serves() {
-    // Each entry is a route the FastAPI app really mounts, as MOUNTED: every
-    // router sits under `/api` and several carry their own `/v1`. A prefix
-    // written as the feature is named matches nothing, and the headless profile
-    // then answers 404 for a feature that is simply absent from this build.
-    let t = table();
-    for path in [
-        "/api/v1/setup/state",
-        "/api/v1/setup/cloud",
-        "/api/v1/display/page",
-        "/api/v1/display/calibrate/start",
-        "/api/v1/setup/display/calibrate/start",
-        "/api/v1/peripherals",
-        "/api/peripherals/scan",
-    ] {
-        assert!(is_permanent_python_path(path), "{path} is not covered");
-        assert_eq!(
-            t.classify(&Method::GET, path),
-            RouteMode::Residual,
-            "{path} should be forwarded to the residual app"
-        );
-    }
 }

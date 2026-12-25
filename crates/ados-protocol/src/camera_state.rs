@@ -104,8 +104,7 @@ pub fn effective_state(doc: &serde_json::Value, now: f64, max_age_s: f64) -> Opt
 /// [`effective_state`] of the sidecar at `path`; `None` also when the file is
 /// absent or is not JSON.
 pub fn read_effective_state(path: &Path, now: f64, max_age_s: f64) -> Option<CameraState> {
-    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    effective_state(&doc, now, max_age_s)
+    effective_state(&read_doc(path)?, now, max_age_s)
 }
 
 /// Whether the sidecar says the pipeline is publishing the `main` stream now:
@@ -126,11 +125,12 @@ pub fn main_stream_live(doc: &serde_json::Value, now: f64, max_age_s: f64) -> bo
 /// [`main_stream_live`] of the sidecar at `path`; `false` also when the file is
 /// absent or is not JSON.
 pub fn read_main_stream_live(path: &Path, now: f64, max_age_s: f64) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    serde_json::from_str::<serde_json::Value>(&text)
-        .is_ok_and(|doc| main_stream_live(&doc, now, max_age_s))
+    read_doc(path).is_some_and(|doc| main_stream_live(&doc, now, max_age_s))
+}
+
+/// The sidecar at `path` while the video service still rewrites it.
+fn read_doc(path: &Path) -> Option<serde_json::Value> {
+    crate::sidecar::read_fresh_from(path, "camera-state", std::time::SystemTime::now()).fresh()
 }
 
 #[cfg(test)]

@@ -60,7 +60,7 @@ async fn perform_restart_emits_a_spawn_error_body_when_systemctl_is_absent() {
         // error-status shape. Skip the spawn-error assertion there.
         return;
     }
-    let body = serde_json::to_value(perform_restart("ados-api").await).unwrap();
+    let body = serde_json::to_value(perform_restart("ados-video").await).unwrap();
     assert_eq!(body["status"], json!("error"));
     assert!(body["message"].is_string());
 }

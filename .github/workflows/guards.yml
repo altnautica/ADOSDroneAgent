@@ -291,8 +291,7 @@ jobs:
     steps:
       # docs/api-surface.md is what every client call is checked against, so a
       # stale table checks the clients against routes that no longer exist. It
-      # is regenerated from the two producers (the native route table via cargo,
-      # the residual FastAPI app via its OpenAPI schema) and must come out
+      # is regenerated from the route table via cargo and must come out
       # byte-identical. The client check then scans Mission Control beside this
       # repo, the layout the two checkouts below reproduce.
       - uses: actions/checkout@v4
@@ -314,7 +313,7 @@ jobs:
         working-directory: ADOSDroneAgent
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,ground-station,vision]"
+          pip install -e ".[dev,vision]"
 
       - name: Regenerated table matches the committed one
         working-directory: ADOSDroneAgent
@@ -429,6 +428,26 @@ jobs:
       - name: Files on ADOS time keep off the wall clock
         run: python scripts/check-clock-seam.py
 
+  daemon-deps:
+    name: No crate depends on a daemon's crate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # A daemon that links another daemon's crate couples two processes that
+      # only meet over sockets and files. What they share is a library crate;
+      # the edges that stay are in scripts/daemon-deps-allow.txt with a reason.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Check catches a planted dependency
+        run: python scripts/check-daemon-deps.py --self-test
+
+      - name: Only the listed crates link a daemon
+        run: python scripts/check-daemon-deps.py
+
   ts-size:
     name: Web app sources stay within the size ratchet
     runs-on: ubuntu-latest
@@ -505,7 +524,7 @@ jobs:
       - name: Install the agent
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,ground-station,vision]"
+          pip install -e ".[dev,vision]"
 
       - name: Check mode catches planted drift
         run: |

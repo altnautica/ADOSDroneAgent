@@ -24,7 +24,7 @@ use table::RouteTable;
 pub use table::{Audience, EndpointCounters, EndpointId};
 
 /// The sidecar the route table is published to, under the run dir.
-pub const SIDECAR_NAME: &str = "mavlink-router.json";
+pub const SIDECAR_NAME: &str = ados_protocol::paths::MAVLINK_ROUTER_JSON;
 
 /// How often the sidecar is considered for a rewrite.
 pub const SIDECAR_INTERVAL: Duration = Duration::from_secs(2);

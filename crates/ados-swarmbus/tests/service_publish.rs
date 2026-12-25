@@ -21,8 +21,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ados_link_model::swarm_feed::{COUNTER_KEYS, PAYLOAD_KEYS};
 use ados_protocol::state::encode_v2;
-use ados_swarmbus::publish::{COUNTER_KEYS, PAYLOAD_KEYS};
 use ados_swarmbus::SwarmBusConfig;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};

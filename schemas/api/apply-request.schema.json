@@ -1,0 +1,276 @@
+{
+  "$defs": {
+    "AdvancedApplyRequest": {
+      "properties": {
+        "board_override": {
+          "default": null,
+          "description": "The board profile to use whatever is detected; empty detects again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "log_level": {
+          "default": null,
+          "description": "`debug`, `info`, `warning`, `error` or `critical`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DisplayInstallRequest": {
+      "properties": {
+        "display_id": {
+          "description": "A panel the board declares, or `none` to skip the step.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "display_id"
+      ],
+      "type": "object"
+    },
+    "NetworkApplyRequest": {
+      "properties": {
+        "hotspot_enabled": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "wifi_password": {
+          "default": null,
+          "description": "Never stored in the config and never answered back.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wifi_ssid": {
+          "default": null,
+          "description": "The Wi-Fi network to join, reported as its own `wifi` section.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ProfileChoiceRequest": {
+      "properties": {
+        "auto_restart": {
+          "default": false,
+          "description": "Apply a change to the running node at once.",
+          "type": "boolean"
+        },
+        "ground_role": {
+          "default": null,
+          "description": "The receive role of a ground station; `direct` when absent.",
+          "enum": [
+            "direct",
+            "relay",
+            "receiver",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "description": "A profile the wizard offers and the detector picks from.",
+          "enum": [
+            "drone",
+            "ground_station",
+            "visor"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "RegulatoryApplyRequest": {
+      "properties": {
+        "mode": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "const": "unrestricted",
+                  "description": "Transmit as the hardware allows; the operator answers for local rules.",
+                  "type": "string"
+                },
+                {
+                  "const": "region",
+                  "description": "Keep to one region's channels and power.",
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A `region` alone means to pin it."
+        },
+        "region": {
+          "default": null,
+          "description": "The ISO 3166-1 alpha-2 country code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "UiApplyRequest": {
+      "properties": {
+        "theme": {
+          "description": "The panel repaints in it at once.",
+          "enum": [
+            "dark",
+            "light",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "WfbApplyRequest": {
+      "description": "The radio settings to change; an absent one is left as it is.",
+      "properties": {
+        "channel": {
+          "default": null,
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mcs_index": {
+          "default": null,
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "topology": {
+          "enum": [
+            "host_vbus",
+            "powered_hub",
+            "external_5v",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tx_power_dbm": {
+          "default": null,
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The sections to apply; an absent one is not touched.",
+  "properties": {
+    "advanced": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AdvancedApplyRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "display": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DisplayInstallRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "force": {
+      "default": false,
+      "description": "Apply although the vehicle is armed.",
+      "type": "boolean"
+    },
+    "network": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NetworkApplyRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "profile": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProfileChoiceRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "regulatory": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RegulatoryApplyRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ui": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UiApplyRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "wfb": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WfbApplyRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "title": "ApplyRequest",
+  "type": "object"
+}

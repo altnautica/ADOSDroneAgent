@@ -67,6 +67,8 @@ These are the agent's services and the glue between them. None of them is publis
 | `ados-groundlink` | Ground-station data plane: radio receive, video fan-out and the local mesh |
 | `ados-net` | Ground-station uplink failover and reachability probing |
 | `ados-tailscale` | Tailscale on the node: status, install, login, HTTPS publish over the tailnet, logout, and the `tailscale-status` sidecar |
+| `ados-link-model` | Radio-link facts more than one service needs: link config, hopping, link quality, bitrate tiers, roles and the encoder contract |
+| `ados-service` | What every service's entry point does: logging, readiness and watchdog notify, stop and reload signals |
 | `ados-config` | Agent config loading that reports malformed files, and the node profile |
 | `ados-config-tunnel` | Reads and writes the drone's config over the radio through MAVLink TUNNEL |
 | `ados-crsf` | CRSF / ExpressLRS RC lane: serial transport, channel transmitter and lane state |

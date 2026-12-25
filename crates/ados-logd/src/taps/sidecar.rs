@@ -350,20 +350,13 @@ fn sample_fresh(
     if spec.scalars.is_empty() && spec.string_event.is_none() {
         return None;
     }
-    let body = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(_) => return None,
-    };
-    let json: Value = match serde_json::from_slice(&body) {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    // Best-effort schema-drift signal (never reject): if this sidecar is
-    // registered, warn when its on-disk `version` differs from the version this
-    // build expects, then sample anyway. Keyed on the shared registry (the file
-    // name minus `.json` is the sidecar id), so an unregistered snapshot with no
-    // version is silently skipped.
     let sidecar_id = spec.name.strip_suffix(".json").unwrap_or(spec.name);
+    let json: Value =
+        ados_protocol::sidecar::read_fresh_from(path, sidecar_id, std::time::SystemTime::now())
+            .last_written()?;
+    // Best-effort schema-drift signal (never reject): warn when
+    // the on-disk `version` differs from the one this build expects, then sample
+    // anyway.
     if let Some(ours) = ados_protocol::contracts::sidecar_version(sidecar_id) {
         let got = json.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
         ados_protocol::sidecar::check_sidecar_version(sidecar_id, got, ours);

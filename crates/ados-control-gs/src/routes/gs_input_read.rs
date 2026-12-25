@@ -127,7 +127,7 @@ fn enumerate_gamepad_records() -> Vec<GamepadRecord> {
             path: g.path,
             product: g.product,
             kind: "usb",
-            family: if ados_hid::pilot_input::rc::is_rc_transmitter(g.vendor, g.product) {
+            family: if ados_link_model::rc_identity::is_rc_transmitter(g.vendor, g.product) {
                 "rc_transmitter"
             } else {
                 "gamepad"
@@ -171,7 +171,7 @@ pub(crate) fn gs_input_json_path(state: &AppState) -> PathBuf {
         .pairing_paths
         .config
         .parent()
-        .map(|dir| dir.join("ground-station-input.json"))
+        .map(|dir| dir.join(ados_protocol::paths::GROUND_STATION_INPUT_JSON))
         .unwrap_or_else(|| PathBuf::from(ados_hid::sidecar::GS_INPUT_JSON))
 }
 

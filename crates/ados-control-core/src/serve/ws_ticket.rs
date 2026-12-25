@@ -2,33 +2,6 @@
 
 use super::*;
 
-/// True when a WebSocket-upgrade request to a proxied route carries an authentic,
-/// unexpired one-shot HMAC ticket in its `Sec-WebSocket-Protocol` list
-/// (`["ados-ws-ticket", "<token>"]`) minted for the scope bound to `path` (see
-/// [`edge_util::PROXIED_WS_SCOPES`]). A browser cannot set an `X-ADOS-Key`
-/// header on a WS handshake, so the ticket subprotocol is the only data-plane
-/// credential it can present for a proxied stream. A ticket for any other
-/// scope, or an upgrade to a path with no bound scope, is refused here rather
-/// than left to the residual route. Parallels [`native_ws_ticket_admits`].
-pub(super) fn ws_upgrade_ticket_admits(
-    headers: &http::HeaderMap,
-    pairing: &Pairing,
-    path: &str,
-) -> bool {
-    if !crate::proxy::is_websocket_upgrade(headers) {
-        return false;
-    }
-    let Pairing::Paired(key) = pairing else {
-        return false;
-    };
-    let (Some(scope), Some(token)) = (proxied_ws_scope(path), offered_ticket(headers)) else {
-        return false;
-    };
-    WsTicketIssuer::from_api_key(key)
-        .verify_once(&token, scope, now_unix())
-        .is_ok()
-}
-
 /// True when a WebSocket upgrade to a native `path` carries a ticket minted for
 /// the scope bound to that path (see
 /// [`crate::routes::ws_ticket::path_bound_scope`]). The route itself therefore

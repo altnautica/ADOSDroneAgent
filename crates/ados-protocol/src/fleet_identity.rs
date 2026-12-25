@@ -10,13 +10,11 @@ use serde::{Deserialize, Serialize};
 /// The ground station's slot. Drones take 1..=N.
 pub const SLOT_GROUND: u8 = 0;
 
-/// The run-directory record of a fleet address written to config that the
-/// radio has still to restart onto (ados-control's `radio_fleet_apply` writes
-/// it). The radio reads the address only when it comes up, so a delivered slot
-/// takes effect on a radio restart, which waits for the vehicle to disarm.
-pub const RADIO_FLEET_APPLY_JSON: &str = "radio-fleet-apply.json";
-
-/// The fleet-address restart as the status surfaces serve it (the full status
+/// A fleet address written to config that the radio has still to restart onto,
+/// from the `radio-fleet-apply` sidecar the control front writes. The radio
+/// reads the address only when it comes up, so a delivered slot takes effect on
+/// a radio restart, which waits for the vehicle to disarm. This is the shape
+/// the status surfaces serve (the full status
 /// `radioFleetApply`, the cloud heartbeat's `radio.fleet_apply`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -34,13 +32,12 @@ pub struct FleetApplyView {
 
 /// The record at `path`, `None` when absent, unreadable or without an outcome.
 pub fn fleet_apply_view_at(path: &std::path::Path) -> Option<FleetApplyView> {
-    let bytes = std::fs::read(path).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    crate::sidecar::read_fresh_from(path, "radio-fleet-apply", std::time::SystemTime::now()).fresh()
 }
 
 /// [`fleet_apply_view_at`] on `<run dir>/radio-fleet-apply.json`.
 pub fn fleet_apply_view() -> Option<FleetApplyView> {
-    fleet_apply_view_at(&crate::paths::run_dir().join(RADIO_FLEET_APPLY_JSON))
+    fleet_apply_view_at(&crate::paths::radio_fleet_apply_json())
 }
 
 #[cfg(test)]
@@ -50,7 +47,7 @@ mod tests {
     #[test]
     fn the_fleet_apply_record_reads_as_its_view() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(RADIO_FLEET_APPLY_JSON);
+        let path = dir.path().join(crate::paths::RADIO_FLEET_APPLY_JSON);
         assert_eq!(fleet_apply_view_at(&path), None);
         std::fs::write(
             &path,

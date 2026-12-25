@@ -1,5 +1,5 @@
 //! The filesystem paths the shared state carries: the pairing routes' files and
-//! the node's three resolved roots.
+//! the node's resolved roots.
 
 use std::path::PathBuf;
 
@@ -36,8 +36,8 @@ pub struct PairingPaths {
     pub relay_secret: PathBuf,
 }
 
-/// The node's three filesystem roots, resolved once (from `ADOS_CONFIG`,
-/// `ADOS_RUN_DIR` and `ADOS_ETC_DIR` through `ados_protocol::paths`) at daemon
+/// The node's filesystem roots, resolved once (from `ADOS_CONFIG`,
+/// `ADOS_RUN_DIR`, `ADOS_ETC_DIR` and `ADOS_VAR_DIR`) at daemon
 /// startup. Route handlers read these instead of the environment, so a test
 /// points every route at a tempdir through the state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +49,8 @@ pub struct NodePaths {
     pub run_dir: PathBuf,
     /// The persistent config directory (default `/etc/ados`).
     pub etc_dir: PathBuf,
+    /// Where the agent keeps its own state (default `/var/ados`).
+    pub var_dir: PathBuf,
 }
 
 impl NodePaths {
@@ -58,6 +60,24 @@ impl NodePaths {
             config: ados_protocol::paths::config_path(),
             run_dir: ados_protocol::paths::run_dir(),
             etc_dir: ados_protocol::paths::etc_dir(),
+            var_dir: agent_state_dir(),
         }
     }
+}
+
+/// The directory the agent keeps its own state in: `ADOS_VAR_DIR` when set, else
+/// `/var/ados`, else (macOS) `var` under the per-user install. The CLI reads the
+/// files here from the same place.
+pub fn agent_state_dir() -> PathBuf {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if let Some(dir) = set("ADOS_VAR_DIR") {
+        return PathBuf::from(dir);
+    }
+    if !cfg!(target_os = "macos") {
+        return PathBuf::from("/var/ados");
+    }
+    let home = set("ADOS_HOME").map(PathBuf::from);
+    home.or_else(|| set("HOME").map(|h| PathBuf::from(h).join(".ados")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("var")
 }

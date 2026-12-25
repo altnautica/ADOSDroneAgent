@@ -58,7 +58,7 @@ pub use sidecar::{persist_loop, slot_system_ids_from_sidecar};
 pub const AUX_PEERS_SIDECAR_VERSION: u16 = 1;
 
 /// The sidecar filename under the run dir.
-pub const AUX_PEERS_SIDECAR: &str = "relayed-status.json";
+pub const AUX_PEERS_SIDECAR: &str = ados_protocol::paths::RELAYED_STATUS_JSON;
 
 /// A status snapshot older than this is not served as a current reading.
 ///

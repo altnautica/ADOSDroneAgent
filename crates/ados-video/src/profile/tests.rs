@@ -1,4 +1,5 @@
 use super::*;
+use ados_link_model::encoder::read_state_from;
 
 fn cfg() -> CameraConfig {
     CameraConfig::default()
@@ -67,16 +68,6 @@ fn the_ceiling_never_touches_geometry_or_frame_rate() {
         (clamped.width, clamped.height, clamped.fps),
         (1280, 720, 30)
     );
-}
-
-#[test]
-fn profile_wire_strings_round_trip_and_reject_typos() {
-    for p in [VideoProfile::Hero, VideoProfile::Thumbnail] {
-        assert_eq!(VideoProfile::parse(p.as_str()), Some(p));
-    }
-    assert_eq!(VideoProfile::parse("Hero"), None);
-    assert_eq!(VideoProfile::parse("thumb"), None);
-    assert_eq!(VideoProfile::parse(""), None);
 }
 
 #[test]

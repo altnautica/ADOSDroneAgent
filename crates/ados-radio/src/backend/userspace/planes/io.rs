@@ -118,7 +118,7 @@ pub(super) async fn report_loop(
     let mut queued = 0;
     loop {
         iv.tick().await;
-        let now_iso = crate::link_quality::now_iso();
+        let now_iso = ados_link_model::link_quality::now_iso();
         for side in read(&rx) {
             let (stats, epoch) = {
                 let wfb = side.wfb.lock().unwrap_or_else(|e| e.into_inner());

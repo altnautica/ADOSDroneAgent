@@ -282,7 +282,7 @@ fn short_name_to_unit(name: &str) -> Option<&'static str> {
         "fc-connection" => "ados-mavlink",
         "video-pipeline" => "ados-video",
         "wfb-link" => "ados-wfb",
-        "rest-api" => "ados-api",
+        "rest-api" => "ados-control",
         _ => return None,
     };
     ados_protocol::units::find(stem).map(|u| u.name)

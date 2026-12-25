@@ -534,7 +534,7 @@ async fn two_journals_fan_with_bus_envelopes_intact() {
     // The frame the handler forwards is the journal line itself: the mesh
     // journal stamps `bus:"mesh"`, the pairing journal stamps `bus:"pair"`,
     // and both carry the `{bus,kind,timestamp_ms,payload}` envelope the
-    // residual `ws_mesh_events` sent. Tail both and assert each line
+    // clients are sent. Tail both and assert each line
     // round-trips with its bus marker.
     let dir = tempfile::tempdir().unwrap();
     let mesh_p = dir.path().join("mesh-events.jsonl");

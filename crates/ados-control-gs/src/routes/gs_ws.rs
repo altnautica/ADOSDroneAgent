@@ -6,8 +6,8 @@
 //! keepalive beat and bounded send.
 //!
 //! Every route is profile-gated: on a drone-profile node the handshake is
-//! accepted briefly so a JSON error reaches the client, then closed, matching
-//! the residual `1008` profile-mismatch posture.
+//! accepted briefly so a JSON error reaches the client, then closed with
+//! `1008`.
 //!
 //! ## `/ws/uplink`
 //!
@@ -53,8 +53,7 @@
 //! (`/run/ados/pair-events.jsonl`, mirrored by the field-pairing manager,
 //! stamped `bus:"pair"`). Each line already carries the
 //! `{bus, kind, timestamp_ms, payload}` envelope, so the handler follows both
-//! files and forwards each well-formed line verbatim, the same fan the residual
-//! `ws_mesh_events` did off the two in-process buses.
+//! files and forwards each well-formed line verbatim.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

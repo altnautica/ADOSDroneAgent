@@ -7,13 +7,13 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use ados_link_model::config::RadioAdaptersConfig;
+use ados_link_model::hop::caps::LocalCaps;
 use ados_radio::backend::userspace::backend::{
     daemon_adapters, detected, radiod_socket, scanned_record,
 };
 use ados_radio::backend::userspace::{RTL8812EU_PID, RTL8812EU_VID};
 use ados_radio::backend::BackendKind;
-use ados_radio::config::RadioAdaptersConfig;
-use ados_radio::hop::caps::LocalCaps;
 use ados_radio_wire::Msg;
 
 use super::{log_channel_set, BoxFuture, GroundRadio, IfaceBringUp, Program};

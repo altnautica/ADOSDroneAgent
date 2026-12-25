@@ -28,9 +28,10 @@ and ground nodes.
 └────────────────────────────────────────────────┘
 ```
 
-The REST API is served by `ados-api` on `:8080`. Route handlers read
-ground-station status, WFB-ng state, network state, and physical UI state
-through the API runtime facade rather than by depending on service internals.
+The REST API is served by `ados-control` on `:8080`. Route handlers read
+ground-station status, WFB-ng state, network state, and physical UI state from
+each service's state file or command socket rather than by depending on service
+internals.
 
 ## Data Flow
 
@@ -61,7 +62,7 @@ GROUND STATION:
 ## Boot Sequence
 
 1. Detect profile from config and hardware fingerprint
-2. Start `ados-api` with the ground-station route surface on `:8080`
+2. Start `ados-control` with the ground-station route surface on `:8080`
 3. Start `wfb_rx` (monitor mode, listen on configured channel)
 4. Start `mediamtx` (RTSP ingest from wfb_rx, WebRTC output)
 5. Start WiFi AP (`hostapd`, SSID: `ADOS-GS-XXXX`)

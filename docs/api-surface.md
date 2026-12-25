@@ -20,7 +20,9 @@ a plain HTTP request to it is not served.
 ## Native — `ados-control` on :8080
 
 The front answers these itself. They take its own auth lane: rate
-limiter, pairing gate, MCP-scope admission.
+limiter, pairing gate, MCP-scope admission. The `/api/v1/setup` routes
+take the setup lane instead: the setup token or the key, never an MCP
+token.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -55,6 +57,8 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/params` |  |
 | GET | `/api/params/{name}` |  |
 | POST | `/api/params/{name}` |  |
+| GET | `/api/peripherals` |  |
+| POST | `/api/peripherals/scan` |  |
 | GET | `/api/ping` | unauthenticated by design |
 | GET | `/api/plugins` |  |
 | POST | `/api/plugins/capability-token` | relay-forbidden |
@@ -112,6 +116,11 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/v1/clock` |  |
 | GET | `/api/v1/dashboard/snapshot` |  |
 | GET | `/api/v1/diagnostics` |  |
+| POST | `/api/v1/display/calibrate/start` |  |
+| GET | `/api/v1/display/calibrate/status` |  |
+| GET | `/api/v1/display/page` |  |
+| POST | `/api/v1/display/page` |  |
+| GET | `/api/v1/display/snapshot` |  |
 | GET | `/api/v1/fc-setup` |  |
 | POST | `/api/v1/fc-setup/revert` |  |
 | WS | `/api/v1/fc-setup/stream` | unauthenticated by design |
@@ -233,6 +242,10 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/v1/network/mac/adapters` |  |
 | POST | `/api/v1/network/mac/pin` |  |
 | DELETE | `/api/v1/network/mac/{iface}` |  |
+| GET | `/api/v1/peripherals` |  |
+| GET | `/api/v1/peripherals/{peripheral_id}` |  |
+| POST | `/api/v1/peripherals/{peripheral_id}/action` |  |
+| POST | `/api/v1/peripherals/{peripheral_id}/config` |  |
 | WS | `/api/v1/pilot/stream` | unauthenticated by design |
 | GET | `/api/v1/plugins/catalog` |  |
 | GET | `/api/v1/radio/adapters` |  |
@@ -242,6 +255,27 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/v1/sensors` |  |
 | PUT | `/api/v1/sensors/rig` |  |
 | POST | `/api/v1/sensors/rig/lidar` |  |
+| POST | `/api/v1/setup/apply` | relay-forbidden |
+| WS | `/api/v1/setup/cloudflare/logs` | unauthenticated by design |
+| GET | `/api/v1/setup/cloudflare/verify` |  |
+| POST | `/api/v1/setup/display/calibrate/start` |  |
+| POST | `/api/v1/setup/display/install` |  |
+| GET | `/api/v1/setup/display/job/{job_id}` |  |
+| GET | `/api/v1/setup/display/options` |  |
+| POST | `/api/v1/setup/finish` |  |
+| GET | `/api/v1/setup/hardware-check` |  |
+| POST | `/api/v1/setup/hardware-check/refresh` |  |
+| GET | `/api/v1/setup/nudges` |  |
+| POST | `/api/v1/setup/nudges/{nudge_id}/ack` |  |
+| POST | `/api/v1/setup/profile` | relay-forbidden |
+| POST | `/api/v1/setup/profile/redetect` | relay-forbidden |
+| POST | `/api/v1/setup/reboot` |  |
+| POST | `/api/v1/setup/remote-access/cloudflare` | relay-forbidden |
+| POST | `/api/v1/setup/reset` | relay-forbidden |
+| POST | `/api/v1/setup/shutdown` | relay-forbidden |
+| POST | `/api/v1/setup/skip` |  |
+| GET | `/api/v1/setup/status` |  |
+| POST | `/api/v1/setup/step/{step_id}/skip` |  |
 | GET | `/api/v1/storage` |  |
 | POST | `/api/v1/system/restart-supervisor` |  |
 | GET | `/api/v2/observability/{*upstream_path}` |  |
@@ -287,56 +321,12 @@ limiter, pairing gate, MCP-scope admission.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-262 native routes.
-
-## Residual — FastAPI behind the front's proxy, same :8080
-
-The front forwards only the `PERMANENT_PYTHON_PREFIXES` prefixes to the
-residual Python over its internal Unix socket, authenticating them on the
-proxied lane first. They answer `501` when the residual is absent (a
-known feature, not on this profile) rather than `404`.
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| GET | `/api/peripherals` |  |
-| POST | `/api/peripherals/scan` |  |
-| POST | `/api/v1/display/calibrate/start` |  |
-| GET | `/api/v1/display/calibrate/status` |  |
-| GET | `/api/v1/display/page` |  |
-| POST | `/api/v1/display/page` |  |
-| GET | `/api/v1/display/snapshot` |  |
-| GET | `/api/v1/peripherals` |  |
-| GET | `/api/v1/peripherals/{peripheral_id}` |  |
-| POST | `/api/v1/peripherals/{peripheral_id}/action` |  |
-| POST | `/api/v1/peripherals/{peripheral_id}/config` |  |
-| POST | `/api/v1/setup/apply` | relay-forbidden |
-| WS | `/api/v1/setup/cloudflare/logs` |  |
-| GET | `/api/v1/setup/cloudflare/verify` |  |
-| POST | `/api/v1/setup/display/calibrate/start` |  |
-| POST | `/api/v1/setup/display/install` |  |
-| GET | `/api/v1/setup/display/job/{job_id}` |  |
-| GET | `/api/v1/setup/display/options` |  |
-| POST | `/api/v1/setup/finish` |  |
-| GET | `/api/v1/setup/hardware-check` |  |
-| POST | `/api/v1/setup/hardware-check/refresh` |  |
-| GET | `/api/v1/setup/nudges` |  |
-| POST | `/api/v1/setup/nudges/{nudge_id}/ack` |  |
-| POST | `/api/v1/setup/profile` | relay-forbidden |
-| POST | `/api/v1/setup/profile/redetect` | relay-forbidden |
-| POST | `/api/v1/setup/reboot` |  |
-| POST | `/api/v1/setup/remote-access/cloudflare` | relay-forbidden |
-| POST | `/api/v1/setup/reset` | relay-forbidden |
-| POST | `/api/v1/setup/shutdown` | relay-forbidden |
-| POST | `/api/v1/setup/skip` |  |
-| GET | `/api/v1/setup/status` |  |
-| POST | `/api/v1/setup/step/{step_id}/skip` |  |
-
-32 residual routes.
+294 native routes.
 
 ## Front fallback — `ados-control` on :8080, outside the route table
 
-Answered by the front's fallback after the proxied-lane auth, never
-forwarded to Python. Any other path under `/api` is a `404`.
+Answered by the front's fallback after the posture check. Any other
+path under `/api` is a `404`.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -348,7 +338,7 @@ forwarded to Python. Any other path under `/api` is a `404`.
 
 A separate listener on its own port, dialled directly by Mission
 Control's `direct` log tier and by `ados logs`. Not reachable through
-either HTTP front.
+the front.
 
 | Method | Path | Notes |
 | --- | --- | --- |

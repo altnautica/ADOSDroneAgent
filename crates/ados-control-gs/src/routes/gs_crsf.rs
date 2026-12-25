@@ -38,28 +38,20 @@
 //! value) is the caller's error: `400` carrying the daemon's `E_*` code.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
+use ados_protocol::commands::CrsfCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::Value;
 
 use ados_protocol::paths;
-use ados_protocol::sidecar::{read_fresh_at, Reading};
 
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
-
-/// How stale the sidecar may be before a reader treats it as absent: the
-/// registry window for `crsf-stats`. The lane rewrites it ~1 Hz while
-/// transmitting and every 5 s while idling, so the window is two idle
-/// refreshes; beyond it the lane is no longer reporting. Every reader of the
-/// sidecar (this route and the consolidated status) uses this one window so the
-/// two surfaces never disagree about whether the lane is up.
-pub const CRSF_STATS_STALE: Duration = Duration::from_millis(paths::CRSF_STATS_MAX_AGE_MS);
 
 /// The lane daemon's state sidecar under a run dir.
 fn sidecar_path(run_dir: &Path) -> PathBuf {
@@ -91,9 +83,7 @@ pub async fn get_crsf_status(State(state): State<AppState>) -> Response {
 fn read_status(path: &Path, now: SystemTime) -> Response {
     // Absent, stale, future-dated (an unprovable age), unreadable, malformed,
     // or not an object all read as no status.
-    let Reading::Fresh(doc) =
-        read_fresh_at::<Map<String, Value>>(path, Some(CRSF_STATS_STALE), now)
-    else {
+    let Some(doc) = ados_control_core::sidecar::read_object(path, "crsf-stats", now) else {
         return status_not_found();
     };
     let doc = Value::Object(doc);
@@ -121,7 +111,7 @@ fn status_not_found() -> Response {
 /// only on a TRANSPORT failure (unreachable socket / unparseable reply) — a
 /// daemon-side `ok:false` rejection comes back as `Some(reply)` so the route
 /// can report the daemon's error code to the caller as a `400`, not a `503`.
-async fn crsf_cmd(socket: &Path, request: &Value) -> Option<Value> {
+async fn crsf_cmd(socket: &Path, request: &(impl serde::Serialize + ?Sized)) -> Option<Value> {
     ados_control_core::ipc::cmd::roundtrip(socket, request, ados_control_core::ipc::cmd::QUICK)
         .await
         .ok()
@@ -199,23 +189,19 @@ pub async fn post_crsf_channels(
 }
 
 /// The `set_channels` op for a channel-injection body.
-fn channels_request(body: CrsfChannelsBody) -> Value {
-    let mut request = json!({"op": "set_channels", "channels": body.channels});
-    if let Some(ttl_ms) = body.ttl_ms {
-        request["ttl_ms"] = json!(ttl_ms);
+fn channels_request(body: CrsfChannelsBody) -> CrsfCommand {
+    // The attestation rides alongside the name, never instead of it: the daemon
+    // logs the name and decides authority on the attestation.
+    let client_ticket = body
+        .client_ticket
+        .filter(|t| body.client_id.is_some() && !t.is_empty());
+    CrsfCommand::SetChannels {
+        channels: Some(body.channels),
+        ttl_ms: body.ttl_ms,
+        client_id: body.client_id,
+        client_ticket,
+        module: body.module,
     }
-    if let Some(client_id) = body.client_id {
-        // The attestation rides alongside the name, never instead of it: the
-        // daemon logs the name and decides authority on the attestation.
-        if let Some(ticket) = body.client_ticket.filter(|t| !t.is_empty()) {
-            request["client_ticket"] = json!(ticket);
-        }
-        request["client_id"] = json!(client_id);
-    }
-    if let Some(module) = body.module {
-        request["module"] = json!(module);
-    }
-    request
 }
 
 // ---------------------------------------------------------------------------
@@ -237,11 +223,10 @@ pub async fn post_crsf_param_write(
     State(state): State<AppState>,
     Json(body): Json<CrsfParamWriteBody>,
 ) -> Response {
-    let request = json!({
-        "op": "param_write",
-        "field_index": body.field_index,
-        "data": body.data,
-    });
+    let request = CrsfCommand::ParamWrite {
+        field_index: Some(body.field_index),
+        data: Some(body.data),
+    };
     command_response(crsf_cmd(&crsf_cmd_sock(&state.paths.run_dir), &request).await)
 }
 
@@ -249,8 +234,14 @@ pub async fn post_crsf_param_write(
 #[cfg(unix)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixListener;
+
+    /// The `set_channels` request as the lane daemon reads it.
+    fn wire(body: CrsfChannelsBody) -> Value {
+        serde_json::to_value(channels_request(body)).unwrap()
+    }
 
     async fn body_json(resp: Response) -> Value {
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
@@ -347,7 +338,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("crsf-stats.json");
         std::fs::write(&path, r#"{"v":1,"state":"link_ok","flyable":true}"#).unwrap();
-        let future = SystemTime::now() + CRSF_STATS_STALE + Duration::from_secs(5);
+        let future = SystemTime::now()
+            + paths::max_age("crsf-stats").unwrap()
+            + std::time::Duration::from_secs(5);
         let resp = read_status(&path, future);
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
@@ -422,7 +415,7 @@ mod tests {
     fn a_named_injector_is_forwarded_with_only_the_attestation_it_presented() {
         // Naming the current pilot must not be enough: nothing is minted for
         // the name, so a bare name stays unattested.
-        let bare = channels_request(CrsfChannelsBody {
+        let bare = wire(CrsfChannelsBody {
             channels: vec![992; 16],
             ttl_ms: None,
             client_id: Some("pilot".into()),
@@ -431,7 +424,7 @@ mod tests {
         });
         assert_eq!(bare["client_id"], "pilot");
         assert!(bare.get("client_ticket").is_none());
-        let attested = channels_request(CrsfChannelsBody {
+        let attested = wire(CrsfChannelsBody {
             channels: vec![992; 16],
             ttl_ms: None,
             client_id: Some("pilot".into()),
@@ -444,7 +437,7 @@ mod tests {
 
     #[test]
     fn a_target_module_is_forwarded() {
-        let req = channels_request(CrsfChannelsBody {
+        let req = wire(CrsfChannelsBody {
             channels: vec![992; 16],
             ttl_ms: None,
             client_id: None,

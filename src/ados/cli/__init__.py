@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import os
 
-# The GCS-facing LAN port is :8080 — the native Rust front, or FastAPI when the
-# front is disabled. :8082 is the native control surface's alternate plane, where
-# an install that did not finish the native-front cutover (or an operator running
-# the control binary alongside FastAPI) leaves it. Trying both means a CLI never
-# falsely reports "agent not running" just because it is on the other port.
+# The GCS-facing LAN port is :8080, the agent's HTTP front. :8082 is where the
+# front listens before the installer has bound it to the LAN port. Trying both
+# means a CLI never falsely reports "agent not running" just because it is on
+# the other port.
 _LOCAL_CONTROL_PORTS = (8080, 8082)
 
 

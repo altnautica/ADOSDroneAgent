@@ -30,7 +30,7 @@ fn the_block_is_read_verbatim() {
     let p = write(
         dir.path(),
         "swarm.yaml",
-        "swarm:\n  enabled: true\n  mode: formation\n  experimental_motion: true\n  default_formation: wedge\n  default_spacing: 15\n  flock:\n    cohesion: 25\n    alignment: 90\n    separation_gain: 200\n    radius_m: 45\n    neighbors: 3\n  separation:\n    radius_m: 12\n    hard_m: 5\n  tasks:\n    enabled: true\n",
+        "swarm:\n  enabled: true\n  mode: formation\n  default_formation: wedge\n  default_spacing: 15\n  flock:\n    cohesion: 25\n    alignment: 90\n    separation_gain: 200\n    radius_m: 45\n    neighbors: 3\n  separation:\n    radius_m: 12\n    hard_m: 5\n  tasks:\n    enabled: true\n",
     );
     let c = load_swarm_config(&p);
     assert!(c.enabled);

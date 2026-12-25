@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "auto_restart": {
+      "default": false,
+      "description": "Apply a change to the running node at once.",
+      "type": "boolean"
+    },
+    "ground_role": {
+      "default": null,
+      "description": "The receive role of a ground station; `direct` when absent.",
+      "enum": [
+        "direct",
+        "relay",
+        "receiver",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profile": {
+      "description": "A profile the wizard offers and the detector picks from.",
+      "enum": [
+        "drone",
+        "ground_station",
+        "visor"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile"
+  ],
+  "title": "ProfileChoiceRequest",
+  "type": "object"
+}

@@ -15,12 +15,12 @@ use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use ados_protocol::sidecar::{read_fresh_at, Reading};
+use ados_protocol::sidecar::{read_fresh_from, Reading};
 use ados_sensorbus::rig::{self, RigSummary};
 
 use super::clock::{clock_body, source_sigma};
 use super::health::{health_body, HealthInputs};
-use super::{fresh_map, with_present, SensingPaths, FRESH};
+use super::{fresh_map, with_present, SensingPaths};
 use ados_control_core::nav::{LidarView, NavKind};
 use ados_control_core::state::AppState;
 
@@ -107,12 +107,12 @@ pub(crate) fn sensors_body(
     fc: Option<FcView>,
     lidar: &LidarView,
 ) -> Value {
-    let Some(streams) = fresh_map(&paths.sidecar("sensors.json"), Some(FRESH), now) else {
+    let Some(streams) = fresh_map(paths, "sensors", now) else {
         return absent_body();
     };
     let clock = clock_body(paths, now);
-    let hub_side =
-        read_fresh_at::<Map<String, Value>>(&paths.sidecar("sensorhub.json"), Some(FRESH), now);
+    let hub_side: Reading<Map<String, Value>> =
+        read_fresh_from(&paths.registered("sensorhub"), "sensorhub", now);
     // The rates the hub was configured with, never the measured ones: the
     // measured rate is the stream's own `rate_hz`.
     let hub_rates = match &hub_side {
@@ -129,16 +129,12 @@ pub(crate) fn sensors_body(
     };
     // The per-stream rates the router asked the flight controller for, only
     // while its sidecar is inside the registry's freshness window.
-    let fc_rates = fresh_map(
-        &paths.sidecar("mavlink-router.json"),
-        ados_protocol::paths::max_age("mavlink-router"),
-        now,
-    )
-    .and_then(|mut m| m.remove("sensor_rates_hz"))
-    .and_then(|v| match v {
-        Value::Object(m) => Some(m),
-        _ => None,
-    });
+    let fc_rates = fresh_map(paths, "mavlink-router", now)
+        .and_then(|mut m| m.remove("sensor_rates_hz"))
+        .and_then(|v| match v {
+            Value::Object(m) => Some(m),
+            _ => None,
+        });
 
     let mut sensors: Vec<Value> = Vec::new();
     let empty = Vec::new();
@@ -275,7 +271,7 @@ fn hub_block(side: Reading<Map<String, Value>>) -> Option<Value> {
 
 /// The first receiver's fix summary, or null with no live GNSS.
 fn gnss_summary(paths: &SensingPaths, now: SystemTime) -> Value {
-    let Some(g) = fresh_map(&paths.sidecar("gnss.json"), Some(FRESH), now) else {
+    let Some(g) = fresh_map(paths, "gnss", now) else {
         return Value::Null;
     };
     match g

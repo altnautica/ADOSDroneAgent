@@ -9,7 +9,7 @@
 //! * [`gestures`] — tap/hold bindings with combos and conditions.
 //! * [`bindings`] — the binding document, its locked-action check, the native subset.
 //! * [`feedback`] — lightbar state and colour, rumble cues and the pulse queue.
-//! * [`status`] — control mode, the emergency latch, the runtime sidecar.
+//! * [`status`] — the control mode in force and the emergency latch.
 //! * [`rc`] — an EdgeTX/OpenTX radio's channels, sticks and switch actions.
 //! * [`wire`] — `pilot.v1` frames.
 //! * [`repeat`] — each action again until the drone echoes it.

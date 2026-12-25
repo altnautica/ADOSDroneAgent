@@ -159,7 +159,7 @@ pub enum MaterialError {
 
 /// The GS rx-side key file, honouring `ADOS_WFB_KEY_DIR` like the pair routes.
 fn rx_key_path() -> PathBuf {
-    ados_radio::paths::wfb_rx_key()
+    ados_link_model::keys::wfb_rx_key()
 }
 
 /// Read the live material: `rx.key`, the derived hop key, the fleet registry,
@@ -173,9 +173,10 @@ fn load_material(
     if rx_key.len() != 64 {
         return Err(MaterialError::NotPaired);
     }
-    let shared = ados_radio::paths::load_shared_key();
-    let hop_key = ados_radio::hop::pair_key_for(&shared).ok_or(MaterialError::HopKeyUnavailable)?;
-    let cfg = ados_radio::config::WfbConfig::load_from(&ados_protocol::paths::config_path());
+    let shared = ados_link_model::keys::load_shared_key();
+    let hop_key =
+        ados_link_model::hop::pair_key_for(&shared).ok_or(MaterialError::HopKeyUnavailable)?;
+    let cfg = ados_link_model::config::WfbConfig::load_from(&ados_protocol::paths::config_path());
     let registry = crate::routes::gs_wfb_pair::load_registry();
     let slots = registry
         .slots()
@@ -196,7 +197,7 @@ fn load_material(
             box_device_id: agent.device_id,
             box_name: agent.name,
             box_lan_address,
-            mcs_index: ados_radio::config::CONTROL_MCS,
+            mcs_index: ados_link_model::config::CONTROL_MCS,
             aux_tx_port: cfg.aux_tx_port,
             tx_power_dbm: cfg.tx_power_dbm,
             reg_domain: cfg.reg_domain.clone(),

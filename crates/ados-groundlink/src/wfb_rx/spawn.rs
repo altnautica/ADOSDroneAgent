@@ -11,8 +11,8 @@
 
 use std::path::Path;
 
+use ados_link_model::config::{link_id, CONTROL_MCS, SLOT_GROUND};
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
-use ados_radio::config::{link_id, CONTROL_MCS, SLOT_GROUND};
 use ados_radio::session_epoch::{KeyEpochs, PlaneEpochs};
 use tokio::process::ChildStdout;
 
@@ -138,8 +138,8 @@ impl WfbRxManager {
     /// registered drone's presence. No video receiver: nothing watches an
     /// unaddressed drone's video.
     ///
-    /// [`PROVISIONAL_AUX_RX_PORT`]: ados_radio::config::PROVISIONAL_AUX_RX_PORT
-    /// [`PROVISIONAL_CONTROL_RX_PORT`]: ados_radio::config::PROVISIONAL_CONTROL_RX_PORT
+    /// [`PROVISIONAL_AUX_RX_PORT`]: ados_link_model::config::PROVISIONAL_AUX_RX_PORT
+    /// [`PROVISIONAL_CONTROL_RX_PORT`]: ados_link_model::config::PROVISIONAL_CONTROL_RX_PORT
     pub(super) fn provisional_lanes(&self) -> Vec<RxLane> {
         let Some(links) = super::provisional_links(self.config.fleet_id) else {
             return Vec::new();
@@ -147,12 +147,12 @@ impl WfbRxManager {
         vec![
             RxLane::aux(
                 links.drone,
-                ados_radio::config::PROVISIONAL_AUX_RX_PORT,
+                ados_link_model::config::PROVISIONAL_AUX_RX_PORT,
                 "wfb-gs-provisional-aux-rx.log".to_owned(),
             ),
             RxLane::control(
                 links.drone,
-                ados_radio::config::PROVISIONAL_CONTROL_RX_PORT,
+                ados_link_model::config::PROVISIONAL_CONTROL_RX_PORT,
                 "wfb-gs-provisional-rx-control.log".to_owned(),
             ),
         ]
@@ -226,8 +226,12 @@ impl WfbRxManager {
             self.radio.tx_program(),
             gs_tx_control_args(iface, &rx_key, CONTROL_MCS, ground),
             aux(ground, self.config.aux_tx_port),
-            super::provisional_links(self.config.fleet_id)
-                .map(|links| aux(links.ground, ados_radio::config::PROVISIONAL_UPLINK_PORT)),
+            super::provisional_links(self.config.fleet_id).map(|links| {
+                aux(
+                    links.ground,
+                    ados_link_model::config::PROVISIONAL_UPLINK_PORT,
+                )
+            }),
             ground_epochs(),
         )
     }

@@ -9,9 +9,9 @@ use super::*;
 ///
 /// Public-exempt routes (the pairing handshake, `/healthz`, the dashboard-PIN
 /// status/verify/set) never reach the MCP branch (the edge admits them before
-/// auth), and proxied routes (under the permanent-Python prefixes) are gated by
-/// the residual surface, so this map covers only the native
-/// gated routes an MCP token can present against.
+/// auth), and neither do the setup routes (the posture lane decides them and
+/// takes no MCP token), so this map covers only the gated routes an MCP token
+/// can present against.
 pub fn route_scope(method: &Method, path: &str) -> Option<ScopeClass> {
     use ScopeClass::*;
     // The ground station's relay-proxy carries a request to a linked drone,

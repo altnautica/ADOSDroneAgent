@@ -1,12 +1,10 @@
-"""System-level service configuration (vision, logging, pairing, discovery, swarm, UI)."""
+"""System-level service configuration (vision, logging, discovery, swarm, UI)."""
 
 from __future__ import annotations
 
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
-
-from ados.core.paths import PAIRING_JSON
 
 from ._bounds import I64_MAX, I64_MIN, U8_MAX, U32_MAX
 
@@ -189,10 +187,6 @@ class LoggingConfig(BaseModel):
     store: LogStoreConfig = LogStoreConfig()
 
 
-class PairingConfig(BaseModel):
-    state_path: str = PAIRING_JSON.as_posix()
-
-
 class DiscoveryConfig(BaseModel):
     mdns_enabled: bool = True
 
@@ -282,20 +276,12 @@ class SwarmConfig(BaseModel):
     # direct command are precedence LEVELS the runtime arbitrates into,
     # not modes anyone commands, so neither is a value here.
     mode: Literal["hold", "flocking", "formation"] = "hold"
-    # Lets flocking and formation move the vehicle. While off, both modes hold
-    # and the config route refuses to set them.
-    experimental_motion: bool = False
     flock: SwarmFlockConfig = SwarmFlockConfig()
     separation: SwarmSeparationConfig = SwarmSeparationConfig()
     return_heights: SwarmReturnHeightsConfig = SwarmReturnHeightsConfig()
     tasks: SwarmTasksConfig = SwarmTasksConfig()
 
 
-# Mirrors `ados.setup.models.UiConfig` shape so the persisted YAML
-# round-trips through both the setup-facade payload model and the
-# top-level config model. Defined inline (not imported from setup) so
-# `ados.core.config` stays free of inbound dependencies on the setup
-# package and the import graph remains a tree, not a cycle.
 class UiConfig(BaseModel):
     """UI presentation settings persisted on disk.
 

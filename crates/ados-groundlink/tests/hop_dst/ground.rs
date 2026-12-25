@@ -23,7 +23,7 @@ use ados_groundlink::watchdog::{
     Clock, LockedChannelHint, PresenceCache, RxProcess, ValidPacketWatchdog,
 };
 use ados_groundlink::wfb_rx::SharedValidCounter;
-use ados_radio::hop::{build_presence_beacon, parse_presence_beacon};
+use ados_link_model::hop::{build_presence_beacon, parse_presence_beacon};
 use std::future::Future;
 use std::pin::Pin;
 use tokio::sync::mpsc;

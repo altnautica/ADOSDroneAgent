@@ -31,26 +31,23 @@
 //! With no target it can name, the route refuses with `400`.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
+use ados_protocol::commands::TunnelCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use ados_protocol::paths;
-use ados_protocol::sidecar::{read_fresh_at, Reading};
 
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
 
 /// The channel's state sidecar filename under the run dir.
 const SIDECAR_FILE: &str = paths::TUNNEL_CONFIG_JSON;
-/// How stale the sidecar may be before it reads as absent: the registry window
-/// for `tunnel-config` (the service rewrites it ~1 Hz running / ~5 s idling).
-const STALE_AFTER: Duration = Duration::from_millis(paths::TUNNEL_CONFIG_MAX_AGE_MS);
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/ground-station/relayed/config
@@ -63,8 +60,7 @@ pub async fn get_relayed_config_status(State(state): State<AppState>) -> Respons
 /// Absent, stale, future-dated (an unprovable age), unreadable, malformed, or
 /// not an object all read as a channel that is not running.
 fn read_status(path: &Path, now: SystemTime) -> Response {
-    let Reading::Fresh(doc) = read_fresh_at::<Map<String, Value>>(path, Some(STALE_AFTER), now)
-    else {
+    let Some(doc) = ados_control_core::sidecar::read_object(path, "tunnel-config", now) else {
         return status_not_found();
     };
     let doc = Value::Object(doc);
@@ -128,13 +124,10 @@ pub async fn post_relayed_config(
             .into_response();
     };
     request["ticket"] = json!(ticket);
-    let mut forward = json!({
-        "op": "config_request",
-        "request": request,
-    });
-    if let Some(ms) = body.timeout_ms {
-        forward["timeout_ms"] = json!(ms);
-    }
+    let forward = TunnelCommand::ConfigRequest {
+        request: Some(request),
+        timeout_ms: body.timeout_ms,
+    };
     match cmd_roundtrip(&forward).await {
         Some(reply) => map_cmd_reply(&reply),
         // The injector is not serving its socket: the channel is opt-in and
@@ -201,7 +194,7 @@ fn map_cmd_reply(reply: &Value) -> Response {
 /// Send one newline-JSON request to the injector's command socket and read one
 /// newline-JSON reply. `None` on any transport failure so the caller takes its
 /// 503 no-link posture.
-async fn cmd_roundtrip(request: &Value) -> Option<Value> {
+async fn cmd_roundtrip(request: &(impl serde::Serialize + ?Sized)) -> Option<Value> {
     /// The injector bounds the radio round trip at 30 s at most, then replies;
     /// the front waits a little longer so it hears that reply.
     const TUNNEL_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(35);
@@ -268,7 +261,9 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
         // Present but stale.
         std::fs::write(&path, br#"{"v":1,"state":"injector"}"#).unwrap();
-        let future = SystemTime::now() + STALE_AFTER + Duration::from_secs(5);
+        let future = SystemTime::now()
+            + paths::max_age("tunnel-config").unwrap()
+            + std::time::Duration::from_secs(5);
         assert_eq!(read_status(&path, future).status(), StatusCode::NOT_FOUND);
         // Fresh.
         assert_eq!(

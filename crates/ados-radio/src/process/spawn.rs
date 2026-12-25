@@ -13,11 +13,12 @@ impl RadioProcesses {
         iface: &str,
         cfg: &WfbConfig,
         key_path: &Path,
-        link: std::sync::Arc<tokio::sync::Mutex<crate::link_quality::LinkStats>>,
+        link: std::sync::Arc<tokio::sync::Mutex<ados_link_model::link_quality::LinkStats>>,
         video_queue: &VideoQueue,
     ) -> std::io::Result<Self> {
-        let own_link_id = crate::config::link_id(cfg.fleet_id, cfg.fleet_slot);
-        let uplink_link_id = crate::config::link_id(cfg.fleet_id, crate::config::SLOT_GROUND);
+        let own_link_id = ados_link_model::config::link_id(cfg.fleet_id, cfg.fleet_slot);
+        let uplink_link_id =
+            ados_link_model::config::link_id(cfg.fleet_id, ados_link_model::config::SLOT_GROUND);
         let data_stats = Arc::new(TxPlaneCounters::default());
         let control_stats = Arc::new(TxPlaneCounters::default());
         let rx_stats_lines = Arc::new(AtomicU64::new(0));
@@ -102,7 +103,7 @@ impl RadioProcesses {
             Some(out) => Some(tokio::spawn(stats_reader_loop(
                 out,
                 uplink,
-                crate::link_quality::UplinkPlane::Control,
+                ados_link_model::link_quality::UplinkPlane::Control,
                 epochs,
                 Some(rx_stats_lines),
             ))),

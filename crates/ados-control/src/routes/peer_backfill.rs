@@ -43,7 +43,7 @@ use ados_config::store::{section, section_path, update_config};
 
 /// The sidecar `ados-radio`'s hop supervisor writes on a newly-learned peer:
 /// `{"peer_device_id": "<id>"}`.
-const PEER_BACKFILL_SIDECAR: &str = "peer-backfill.json";
+const PEER_BACKFILL_SIDECAR: &str = ados_protocol::paths::PEER_BACKFILL_JSON;
 
 /// How often the front restates the back-fill.
 ///
@@ -58,8 +58,12 @@ const BACKFILL_INTERVAL: Duration = Duration::from_secs(30);
 /// An empty-string id is treated as absent: the hop supervisor only writes a
 /// verified beacon's id, but a truncated write must not blank a good config value.
 fn latched_peer_device_id(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let doc: Value = serde_json::from_str(&text).ok()?;
+    let doc: Value = ados_protocol::sidecar::read_fresh_from(
+        path,
+        "peer-backfill",
+        std::time::SystemTime::now(),
+    )
+    .fresh()?;
     let id = doc.get("peer_device_id")?.as_str()?.trim();
     if id.is_empty() {
         return None;

@@ -47,7 +47,11 @@ _LEGACY_CONFIG = {
     "server": {"mode": "cloud", "mqtt_username": "ados"},
     "discovery": {"mdns_enabled": False, "service_type": "_ados._tcp.local."},
     "swarm": {"role": "leader", "default_spacing": 12},
-    "pairing": {"convex_url": "https://backend.example.com", "beacon_interval": 30},
+    "pairing": {
+        "convex_url": "https://backend.example.com",
+        "beacon_interval": 30,
+        "state_path": "/etc/ados/pairing.json",
+    },
     "security": {
         "tls": {"enabled": False},
         "wireguard": {"enabled": False, "config_path": "/etc/wireguard/ados.conf"},
@@ -181,9 +185,9 @@ def test_load_config_still_applies_every_migration_in_memory(
     assert conf.mavlink.ws_proxy_enforce_auth is False
     # and the operator's own value is untouched
     assert conf.mavlink.system_id == 42
-    # The retired cloud-relay keys are gone and the node still loads.
+    # The retired cloud-relay and pairing keys are gone and the node still loads.
     assert not hasattr(conf, "server")
-    assert not hasattr(conf.pairing, "convex_url")
+    assert not hasattr(conf, "pairing")
 
 
 def test_load_config_reads_the_already_migrated_shape_without_the_side_file(

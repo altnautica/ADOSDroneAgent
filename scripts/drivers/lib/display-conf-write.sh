@@ -92,9 +92,8 @@ write_display_conf() {
     esac
     fi
 
-    # Preserve an operator-set rotation from a prior run. The Python
-    # helper ados.services.ui.display_conf.write_rotation() and the LCD
-    # Settings page both mutate this key without touching the rest of
+    # Preserve an operator-set rotation from a prior run. The LCD
+    # Settings page changes this key without touching the rest of
     # the file. Earlier revisions of this installer unconditionally
     # wrote DEFAULT_ROTATION on every --upgrade, which silently reset
     # the operator's choice. The preserve logic lives in a sourceable
@@ -125,16 +124,15 @@ write_display_conf() {
     fi
 
     # Note: /etc/ados/touch.calib is owned by the calibration wizard
-    # (src/ados/services/ui/touch/transform.py) and survives every
-    # installer run because we never touch that path. Keep it that way.
+    # and survives every installer run because we never touch that path.
+    # Keep it that way.
     cat > "${DISPLAY_CONF}" <<EOF
 # Written by scripts/drivers/install-display-overlay.sh. The on-board
-# UI service (ados-oled.service) and the cloud heartbeat assembler
+# UI service (ados-oled.service) and the setup API
 # read this file at runtime to decide whether to attach a framebuffer
 # renderer and what to advertise to Mission Control.
 #
-# The rotation key is operator-mutable via the Python helper
-# ados.services.ui.display_conf.write_rotation() and via the LCD
+# The rotation key is operator-mutable via the LCD
 # Settings page. The installer preserves an operator-set value on
 # --upgrade and only falls back to the board default on a fresh
 # install where the file did not exist.

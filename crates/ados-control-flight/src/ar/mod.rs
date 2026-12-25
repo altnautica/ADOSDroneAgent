@@ -441,7 +441,7 @@ impl Runner {
         };
         let pilot = fresh(NavKind::Pilot);
         let follow = fresh(NavKind::Follow);
-        let route = self.route.follow(now, snapshot).await;
+        let route = self.route.follow(now, snapshot);
         let scene = scene_from(
             snapshot,
             route,

@@ -9,9 +9,9 @@
 //!   fsync, rename).
 
 use std::path::Path;
+use std::time::SystemTime;
 
-use ados_protocol::sidecar::write_atomic;
-
+use ados_protocol::sidecar::{read_fresh_from, write_atomic};
 use serde::{Deserialize, Serialize};
 
 use ados_display_driver::fb_writer::WriterStats;
@@ -79,8 +79,7 @@ pub struct LcdState {
 impl LcdState {
     /// Read the persisted active page id. `None` on missing/malformed file.
     pub fn load(path: &Path) -> Option<LcdState> {
-        let text = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&text).ok()
+        read_fresh_from(path, "lcd-state", SystemTime::now()).fresh()
     }
 }
 
@@ -99,9 +98,8 @@ pub fn take_page_request(path: &Path) -> Option<String> {
     if !path.exists() {
         return None;
     }
-    let parsed = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<LcdPageRequest>(&t).ok());
+    let parsed =
+        read_fresh_from::<LcdPageRequest>(path, "lcd-page-request", SystemTime::now()).fresh();
     // Always unlink, whether the payload parsed or not.
     let _ = std::fs::remove_file(path);
     let page = parsed.and_then(|r| r.page)?;
@@ -182,17 +180,11 @@ impl LcdPluginPage {
     /// malformed file, so the reserved page falls back to its placeholder
     /// rather than failing. Rows, zones and text past their caps are dropped.
     pub fn load(path: &Path) -> Option<LcdPluginPage> {
-        use std::io::Read;
-        let mut text = String::new();
-        std::fs::File::open(path)
-            .ok()?
-            .take(PLUGIN_PAGE_MAX_BYTES + 1)
-            .read_to_string(&mut text)
-            .ok()?;
-        if text.len() as u64 > PLUGIN_PAGE_MAX_BYTES {
+        if std::fs::metadata(path).ok()?.len() > PLUGIN_PAGE_MAX_BYTES {
             return None;
         }
-        let mut page: LcdPluginPage = serde_json::from_str(&text).ok()?;
+        let mut page: LcdPluginPage =
+            read_fresh_from(path, "lcd-plugin-page", SystemTime::now()).fresh()?;
         page.rows.truncate(PLUGIN_PAGE_MAX_ROWS);
         page.zones.truncate(PLUGIN_PAGE_MAX_ZONES);
         cap_text(&mut page.title);

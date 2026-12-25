@@ -15,12 +15,12 @@ use crate::backend::{
     RadioError, RadioInfo, Selected,
 };
 use crate::cmdsock::TxPowerState;
-use crate::config::WfbConfig;
-use crate::hop::caps::{LinkPhy, LocalCaps};
-use crate::link_quality::LinkStats;
-use crate::paths::wfb_tx_key;
 use crate::process::{plane_handle, PlaneHandle};
 use crate::reg_gate::Posture;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::hop::caps::{LinkPhy, LocalCaps};
+use ados_link_model::keys::wfb_tx_key;
+use ados_link_model::link_quality::LinkStats;
 
 /// The daemon's socket: the registry path under the run directory on Unix,
 /// the daemon's named pipe on Windows.

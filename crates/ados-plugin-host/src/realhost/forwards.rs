@@ -1,6 +1,8 @@
 //! Command-socket forwards to the GPIO, radio aux-stream and video services, and
 //! the shared aux-subscribe reader.
 
+use ados_protocol::commands::{AuxCommand, GpioCommand, VideoSourceCommand};
+
 use super::*;
 
 // ---------------------------------------------------------------------
@@ -30,7 +32,7 @@ pub(super) const VIDEO_FORWARD_TIMEOUT: Duration = Duration::from_secs(40);
 #[cfg(unix)]
 pub(super) async fn command_socket_roundtrip(
     sock_path: &std::path::Path,
-    request: &serde_json::Value,
+    request: &(impl serde::Serialize + ?Sized),
     budget: Duration,
 ) -> std::io::Result<serde_json::Value> {
     let exchange = async {
@@ -63,7 +65,7 @@ pub(super) async fn command_socket_roundtrip(
 #[cfg(not(unix))]
 pub(super) async fn command_socket_roundtrip(
     _sock_path: &std::path::Path,
-    _request: &serde_json::Value,
+    _request: &(impl serde::Serialize + ?Sized),
     _budget: Duration,
 ) -> std::io::Result<serde_json::Value> {
     Err(std::io::Error::new(
@@ -80,7 +82,7 @@ pub(super) async fn command_socket_roundtrip(
 async fn forward_to(
     service: &str,
     sock_path: &std::path::Path,
-    request: &serde_json::Value,
+    request: &(impl serde::Serialize + ?Sized),
     budget: Duration,
     method: &str,
 ) -> Result<serde_json::Value, HostResult> {
@@ -175,11 +177,7 @@ impl RealHost {
     /// `not_available` shape rather than erroring, matching the `mavlink.send`
     /// and `process.spawn` not-available paths — the GPIO service may simply not
     /// be up on this board.
-    pub(super) async fn forward_gpio(
-        &self,
-        request: serde_json::Value,
-        method: &str,
-    ) -> HostResult {
+    pub(super) async fn forward_gpio(&self, request: GpioCommand, method: &str) -> HostResult {
         match forward_to(
             "gpio",
             &self.gpio_cmd_path,
@@ -205,7 +203,7 @@ impl RealHost {
     /// window or a profile with no video pipeline).
     pub(super) async fn forward_video(
         &self,
-        request: serde_json::Value,
+        request: VideoSourceCommand,
         method: &str,
     ) -> HostResult {
         match forward_to(
@@ -234,7 +232,7 @@ impl RealHost {
     /// with no adapter).
     pub(super) async fn forward_radio_aux(
         &self,
-        request: serde_json::Value,
+        request: AuxCommand,
         method: &str,
     ) -> (HostResult, bool) {
         match forward_to(

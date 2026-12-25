@@ -25,10 +25,10 @@
 
 use std::path::Path;
 
+use ados_protocol::commands::{self, ButtonsCommand};
 use ados_protocol::ipc::bind_command_socket;
 use ados_protocol::ipc::supervise::serve_supervised;
 use ados_protocol::shutdown::Shutdown;
-use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -47,27 +47,6 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 /// — the virtual ground panel uses it so a clicked button travels the same path a
 /// real GPIO press would — so it stays behind an explicit opt-in.
 pub const INJECT_ENABLE_ENV: &str = "ADOS_BUTTONS_ALLOW_INJECT";
-
-/// `op` selects the request; `subscribe` reads no more, `inject` reads the rest.
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-}
-
-/// The `inject` op body: one synthetic edge for the shared classifier.
-#[derive(Debug, Deserialize)]
-struct InjectRequest {
-    /// BCM pin of the button being driven.
-    pin: u32,
-    /// `"press"` (falling) or `"release"` (rising).
-    edge: String,
-    /// Monotonic-millisecond timestamp of the edge. The classifier measures
-    /// short vs long from the press→release delta, so the caller must supply a
-    /// real clock here — a press and release at the same ts would always read
-    /// short.
-    #[serde(default)]
-    ts_ms: u64,
-}
 
 /// Serve the button fanout socket until `shutdown` fires, streaming events to
 /// each subscriber. Run as its own task. A failed bind is retried until it
@@ -135,45 +114,27 @@ async fn handle_conn(
         None => &buf[..],
     };
 
-    match op_of(line).as_deref() {
-        Some("subscribe") => stream_button_events(stream, buttons).await,
-        Some("inject") => handle_inject(stream, line, buttons, inject).await,
-        other => {
-            let mut body = serde_json::to_vec(&json!({
-                "ok": false,
-                "error": format!("E_UNKNOWN_OP: {}", other.unwrap_or("")),
-            }))
-            .unwrap_or_default();
-            body.push(b'\n');
-            stream.write_all(&body).await?;
-            stream.flush().await?;
-            Ok(())
+    let reply = match commands::parse(line) {
+        Ok(ButtonsCommand::Subscribe {}) => return stream_button_events(stream, buttons).await,
+        Ok(ButtonsCommand::Inject { pin, edge, ts_ms }) => {
+            classify_injected(pin, edge, ts_ms, &buttons, inject.as_deref())
         }
-    }
-}
-
-/// Serve one `inject` request: feed the edge to the shared classifier and
-/// publish any resulting press. Refuses when injection is disabled (the default)
-/// or unwired, so a production node cannot be driven through this op.
-async fn handle_inject(
-    mut stream: UnixStream,
-    line: &[u8],
-    buttons: ButtonEventBus,
-    inject: Option<Arc<Mutex<PressClassifier>>>,
-) -> std::io::Result<()> {
-    let reply = classify_injected(line, &buttons, inject.as_deref());
+        Err(e) => e.reply(),
+    };
     let mut body = serde_json::to_vec(&reply).unwrap_or_default();
     body.push(b'\n');
     stream.write_all(&body).await?;
-    stream.flush().await?;
-    Ok(())
+    stream.flush().await
 }
 
-/// The pure core of an inject: parse, gate, feed the classifier, publish. Split
-/// out with no I/O so the gate and the classify→publish path are unit-tested
+/// The pure core of an inject: gate, feed the shared classifier, publish.
+/// Refuses when injection is disabled (the default) or unwired, so a production
+/// node cannot be driven through this op. Split out with no I/O so the gate and the classify→publish path are unit-tested
 /// against the real classifier rather than through a socket.
 fn classify_injected(
-    line: &[u8],
+    pin: Option<u32>,
+    edge: Option<String>,
+    ts_ms: Option<u64>,
     buttons: &ButtonEventBus,
     inject: Option<&Mutex<PressClassifier>>,
 ) -> serde_json::Value {
@@ -183,11 +144,10 @@ fn classify_injected(
     let Some(classifier) = inject else {
         return json!({"ok": false, "error": "E_INJECT_UNAVAILABLE"});
     };
-    let req: InjectRequest = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => return json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}),
+    let (Some(pin), Some(edge)) = (pin, edge) else {
+        return json!({"ok": false, "error": "E_BAD_REQUEST: inject needs pin and edge"});
     };
-    let edge = match req.edge.as_str() {
+    let edge = match edge.as_str() {
         "press" => Edge::Falling,
         "release" => Edge::Rising,
         other => return json!({"ok": false, "error": format!("E_BAD_EDGE: {other}")}),
@@ -202,7 +162,7 @@ fn classify_injected(
         // corrupts (a stale press timestamp at worst yields one mis-timed press).
         let mut guard = classifier.lock().unwrap_or_else(|e| e.into_inner());
         guard
-            .on_edge(req.pin, edge, req.ts_ms)
+            .on_edge(pin, edge, ts_ms.unwrap_or(0))
             .map(|ev| (guard.label(ev.pin), ev))
     };
     match event {
@@ -218,11 +178,6 @@ fn classify_injected(
         }
         None => json!({"ok": true, "published": false}),
     }
-}
-
-/// The `op` field of a request line, if it parses.
-fn op_of(line: &[u8]) -> Option<String> {
-    serde_json::from_slice::<Request>(line).ok().map(|r| r.op)
 }
 
 /// Stream front-panel button presses to a subscriber as newline-JSON until the
@@ -277,8 +232,17 @@ mod tests {
     /// process, so one test's env would otherwise leak into another's gate.
     static INJECT_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    fn line(s: &str) -> Vec<u8> {
-        s.as_bytes().to_vec()
+    fn inject(
+        line: &str,
+        buttons: &ButtonEventBus,
+        classifier: Option<&Mutex<PressClassifier>>,
+    ) -> Value {
+        match commands::parse(line.as_bytes()) {
+            Ok(ButtonsCommand::Inject { pin, edge, ts_ms }) => {
+                classify_injected(pin, edge, ts_ms, buttons, classifier)
+            }
+            other => panic!("not an inject: {other:?}"),
+        }
     }
 
     fn short_mapping() -> Arc<Mutex<PressClassifier>> {
@@ -302,8 +266,8 @@ mod tests {
         let classifier = short_mapping();
 
         // Press at t=1000: no event yet (the classifier emits on release).
-        let r1 = classify_injected(
-            &line(r#"{"op":"inject","pin":5,"edge":"press","ts_ms":1000}"#),
+        let r1 = inject(
+            r#"{"op":"inject","pin":5,"edge":"press","ts_ms":1000}"#,
             &bus,
             Some(&classifier),
         );
@@ -312,8 +276,8 @@ mod tests {
 
         // Release at t=1200: a short press, published to the bus with the
         // mapped action — proof the real classifier ran, not a re-implementation.
-        let r2 = classify_injected(
-            &line(r#"{"op":"inject","pin":5,"edge":"release","ts_ms":1200}"#),
+        let r2 = inject(
+            r#"{"op":"inject","pin":5,"edge":"release","ts_ms":1200}"#,
             &bus,
             Some(&classifier),
         );
@@ -335,8 +299,8 @@ mod tests {
         std::env::remove_var(INJECT_ENABLE_ENV);
         let bus = ButtonEventBus::new();
         let classifier = short_mapping();
-        let r = classify_injected(
-            &line(r#"{"op":"inject","pin":5,"edge":"press","ts_ms":1}"#),
+        let r = inject(
+            r#"{"op":"inject","pin":5,"edge":"press","ts_ms":1}"#,
             &bus,
             Some(&classifier),
         );
@@ -349,8 +313,8 @@ mod tests {
         let _guard = INJECT_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var(INJECT_ENABLE_ENV, "1");
         let bus = ButtonEventBus::new();
-        let r = classify_injected(
-            &line(r#"{"op":"inject","pin":5,"edge":"press","ts_ms":1}"#),
+        let r = inject(
+            r#"{"op":"inject","pin":5,"edge":"press","ts_ms":1}"#,
             &bus,
             None,
         );
@@ -364,8 +328,8 @@ mod tests {
         std::env::set_var(INJECT_ENABLE_ENV, "1");
         let bus = ButtonEventBus::new();
         let classifier = short_mapping();
-        let r = classify_injected(
-            &line(r#"{"op":"inject","pin":5,"edge":"sideways","ts_ms":1}"#),
+        let r = inject(
+            r#"{"op":"inject","pin":5,"edge":"sideways","ts_ms":1}"#,
             &bus,
             Some(&classifier),
         );
@@ -488,7 +452,7 @@ mod tests {
         );
         for (edge, ts) in [("press", 1000), ("release", 1100)] {
             let req = format!(r#"{{"op":"inject","pin":140,"edge":"{edge}","ts_ms":{ts}}}"#);
-            classify_injected(&line(&req), &bus, Some(&classifier));
+            inject(&req, &bus, Some(&classifier));
         }
         let ev = rx.try_recv().expect("the switch press was published");
         assert_eq!(ev.button, 140);

@@ -134,7 +134,7 @@ impl AirtimeBudget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ados_radio::config::FLEET_MAX_SLOTS;
+    use ados_link_model::config::FLEET_MAX_SLOTS;
 
     /// The frame size the airtime arithmetic assumes must be the frame size the
     /// codec actually produces. If the beacon or the seal grows, this fails and the

@@ -53,7 +53,7 @@ ENTRY_MAX_BYTES = 25 * 1024 * 1024
 # Cap on the sum of every entry's decompressed bytes. A zip can declare a
 # small uncompressed size per entry yet inflate to far more, and many small
 # entries can each stay under the per-entry cap while their sum exhausts
-# memory -- the install path runs inside ados-api under MemoryMax, so the
+# memory, so the
 # running total is bounded independently of the per-entry limit. Mirrors
 # TOTAL_DECOMPRESSED_MAX in the Rust reader (crates/ados-plugin-host).
 TOTAL_DECOMPRESSED_MAX = 100 * 1024 * 1024

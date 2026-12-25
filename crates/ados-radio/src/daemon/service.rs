@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ados_protocol::logd::emitter::{EventEmitter, IngestEmitter};
-use ados_protocol::service_notify::LoopWatchdog;
 use ados_protocol::wfb_status::{LinkState, RegPosture};
+use ados_service::notify::LoopWatchdog;
 #[cfg(unix)]
 use tokio::sync::broadcast;
 use tokio::sync::watch;
@@ -16,11 +16,11 @@ use tokio::sync::watch;
 use crate::backend::{select_backend, DynBackend};
 use crate::bitrate::{new_snapshot, LadderState, SnapshotHandle};
 use crate::cmdsock::TxPowerState;
-use crate::config::WfbConfig;
-use crate::hop::HopState;
-use crate::link_quality::LinkStats;
 use crate::reg_gate::Posture;
 use crate::watchdog::WatchdogFired;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::hop::HopState;
+use ados_link_model::link_quality::LinkStats;
 
 use super::bringup::{bring_up_group, Park};
 use super::sidecar::{write_stats_sidecar, ChannelTruth, RegSnapshot};

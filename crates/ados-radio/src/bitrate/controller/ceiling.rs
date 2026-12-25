@@ -1,7 +1,7 @@
 //! The encoder ceiling: its size, its publish and its retry.
 
 use super::*;
-use crate::hop::caps::LinkPhy;
+use ados_link_model::hop::caps::LinkPhy;
 
 /// The share of the live PHY rate the video, FEC parity included, may take. The
 /// rest is framing, the control and aux lanes, and what the channel is busy with.
@@ -17,7 +17,7 @@ pub(super) fn carried_ceiling_kbps(
     phy: &LinkPhy,
     (fec_k, fec_n): (u8, u8),
 ) -> u32 {
-    let Some(phy_mbps) = mcs_ladder::phy_mbps(mcs, phy) else {
+    let Some(phy_mbps) = mcs::phy_mbps(mcs, phy) else {
         return tier_kbps;
     };
     let carried =
@@ -143,7 +143,7 @@ impl BitrateController {
         if !self.ceiling_retry.should_attempt(want, now) {
             return;
         }
-        match ados_video::profile::set_bitrate_ceiling_at(&self.encoder_sock, want).await {
+        match ados_link_model::encoder::set_bitrate_ceiling_at(&self.encoder_sock, want).await {
             Ok(state) => {
                 self.asserted_ceiling_kbps = want;
                 let recovered_from = self.ceiling_retry.record_success(want);

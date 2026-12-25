@@ -3,10 +3,10 @@
 //! receive adapters to the width both ends agreed. Silent on a radio that does
 //! not advertise (the kernel path) and while no pair key reads cleanly.
 
-use ados_radio::hop::caps::{
+use ados_link_model::hop::caps::{
     build_radio_caps, is_narrowband, slot_clock_us_at, RadioCaps, CAPS_INTERVAL,
 };
-use ados_radio::hop::width_switch::WidthFollower;
+use ados_link_model::hop::width_switch::WidthFollower;
 
 use super::*;
 use crate::wfb_rx::GroundRadio;

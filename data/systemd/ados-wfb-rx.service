@@ -20,7 +20,7 @@ Slice=ados.slice
 # that still exists and still schedules tasks while the receive plane, the
 # channel acquirer and the hop follower have all stopped is exactly the failure
 # that previously needed a power cycle or SSH on site. Kept in lock-step with
-# ados_supervisor::sdnotify::WATCHDOG_SEC, which sets the ping cadence.
+# ados_service::progress::WATCHDOG_SEC, which sets the ping cadence.
 Type=notify
 WatchdogSec=30
 User=root

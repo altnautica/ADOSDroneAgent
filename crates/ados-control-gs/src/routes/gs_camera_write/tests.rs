@@ -135,7 +135,7 @@ async fn the_503_body_is_the_ipc_unavailable_error_object() {
 // ── the relayed drone's camera count ─────────────────────────────────────
 
 /// A relayed-status document with one peer reporting `legs` video legs.
-fn sidecar_with_legs(legs: u64, now: f64) -> String {
+fn sidecar_with_legs(legs: u64, now: f64) -> Value {
     json!({
         "version": 1,
         "wall_time_unix": now,
@@ -145,7 +145,11 @@ fn sidecar_with_legs(legs: u64, now: f64) -> String {
             "status": {"camera_state": "ready", "video_stream_count": legs},
         }],
     })
-    .to_string()
+}
+
+/// The count from `doc` as a file its writer still rewrites.
+fn count_from(doc: Value, now: f64) -> CameraCount {
+    camera_count_from_sidecar(Reading::Fresh(doc), now)
 }
 
 #[test]
@@ -154,7 +158,7 @@ fn a_two_leg_drone_is_reported_as_multi_camera() {
     // a pod with two concurrent legs was told its cameras did not exist and
     // the switch route answered 501 to every request ever made to it.
     assert_eq!(
-        camera_count_from_sidecar(&sidecar_with_legs(2, 1000.0), 1000.0),
+        count_from(sidecar_with_legs(2, 1000.0), 1000.0),
         CameraCount::Known(2)
     );
 }
@@ -162,7 +166,7 @@ fn a_two_leg_drone_is_reported_as_multi_camera() {
 #[test]
 fn a_single_leg_drone_is_a_real_answer_not_a_default() {
     assert_eq!(
-        camera_count_from_sidecar(&sidecar_with_legs(1, 1000.0), 1000.0),
+        count_from(sidecar_with_legs(1, 1000.0), 1000.0),
         CameraCount::Known(1)
     );
 }
@@ -171,10 +175,10 @@ fn a_single_leg_drone_is_a_real_answer_not_a_default() {
 fn an_unknown_count_is_never_reported_as_one_camera() {
     // The three ways the count is genuinely unknown. Each must say so —
     // collapsing them into "this drone has one camera" is the fabrication.
-    let unreadable = camera_count_from_sidecar("{not json", 1000.0);
-    let stale = camera_count_from_sidecar(&sidecar_with_legs(2, 100.0), 1000.0);
-    let silent = camera_count_from_sidecar(
-        &json!({"wall_time_unix": 1000.0, "peers": [{"device_id": "a", "status": {}}]}).to_string(),
+    let unreadable = camera_count_from_sidecar(Reading::Malformed("not JSON".into()), 1000.0);
+    let stale = count_from(sidecar_with_legs(2, 100.0), 1000.0);
+    let silent = count_from(
+        json!({"wall_time_unix": 1000.0, "peers": [{"device_id": "a", "status": {}}]}),
         1000.0,
     );
     for got in [&unreadable, &stale, &silent] {
@@ -192,11 +196,8 @@ fn an_unknown_count_is_never_reported_as_one_camera() {
 
 #[test]
 fn no_relayed_peer_is_unknown_not_single_camera() {
-    let empty = json!({"wall_time_unix": 1000.0, "peers": []}).to_string();
-    assert!(matches!(
-        camera_count_from_sidecar(&empty, 1000.0),
-        CameraCount::Unknown(_)
-    ));
+    let empty = json!({"wall_time_unix": 1000.0, "peers": []});
+    assert!(matches!(count_from(empty, 1000.0), CameraCount::Unknown(_)));
 }
 
 #[test]
@@ -209,12 +210,8 @@ fn a_quiet_second_drone_still_blocks_the_guess() {
             {"device_id": "a", "status": {"video_stream_count": 2}},
             {"device_id": "b", "status_fresh": false},
         ],
-    })
-    .to_string();
-    assert!(matches!(
-        camera_count_from_sidecar(&two, 1000.0),
-        CameraCount::Unknown(_)
-    ));
+    });
+    assert!(matches!(count_from(two, 1000.0), CameraCount::Unknown(_)));
 }
 
 #[test]
@@ -227,9 +224,8 @@ fn several_relayed_drones_refuse_rather_than_guess_which_one() {
             {"device_id": "a", "status": {"video_stream_count": 2}},
             {"device_id": "b", "status": {"video_stream_count": 3}},
         ],
-    })
-    .to_string();
-    match camera_count_from_sidecar(&two, 1000.0) {
+    });
+    match count_from(two, 1000.0) {
         CameraCount::Unknown(why) => assert!(why.contains("more than one drone")),
         CameraCount::Known(n) => panic!("guessed {n} cameras across two drones"),
     }

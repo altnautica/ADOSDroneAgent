@@ -28,26 +28,17 @@ userspace-usb = ["dep:ados-radio-wire", "dep:ados-wfb-engine", "dep:bytes", "dep
 bench-adapters = []
 
 [dependencies]
-# The producer-side log-shipping layer (feature-gated in ados-protocol) feeds
-# the logging daemon's ingest socket alongside journald; never on the hot path.
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
-# The adaptive ladder publishes its rung's bitrate to the video encoder as a
-# ceiling, so a degrading link emits FEWER on-air bytes rather than more. Only
-# `ados_video::profile`'s command-socket client is used. No cycle: ados-video
-# depends on ados-protocol / ados-config / ados-hal-probe and never on this crate.
-ados-video = { path = "../ados-video" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_norway = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
-hmac = { workspace = true }
 sha2 = { workspace = true }
-time = { version = "0.3", features = ["std", "formatting"] }
 # Object-safe async methods on the RadioBackend trait (the radio-backend seam).
 async-trait = { workspace = true }
 ados-radio-wire = { workspace = true, optional = true }
@@ -63,7 +54,6 @@ base64 = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { workspace = true }
-tracing-journald = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

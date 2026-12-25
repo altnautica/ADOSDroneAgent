@@ -81,8 +81,8 @@ impl PathRejection {
 /// proxied API-key decision — used to call `request.uri().path()` for itself.
 /// That string is the RAW target from the request line, so `%61pi` is six
 /// characters that match no literal in any of those lists. The request then
-/// misses `is_native`, falls through to the reverse proxy, and the residual
-/// FastAPI — which decodes before routing, as every WSGI/ASGI server does —
+/// misses every gate, and anything behind this edge that decodes before
+/// routing (a router, a service it forwards to)
 /// serves `/api/v1/setup/reboot` to a caller who presented no credential.
 /// `//api/...` and `/api/%2e%2e/...` are the same bug wearing different hats.
 ///

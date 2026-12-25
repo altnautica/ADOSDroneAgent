@@ -89,8 +89,8 @@ The agent is a hybrid Rust/Python systemd-managed process supervisor with
 modular services. Long-running and safety-critical services (process
 supervision, MAVLink routing, video pipeline, the HTTP front on `:8080`,
 networking, remote access, radio/WFB, display/HID) run as native Rust services.
-Python handles AI/ML inference, the HAL bootstrap glue, the plugin runtime, the
-SDK and the residual HTTP surface behind the native front.
+Python handles AI/ML inference, the board profiles, the plugin runtime and the
+SDK.
 
 Rust, under `crates/` (members listed in `crates/Cargo.toml`; the publishable
 library crates are listed in `crates/README.md`). The flight-critical path:
@@ -98,7 +98,8 @@ library crates are listed in `crates/README.md`). The flight-critical path:
 - Service supervision: `crates/ados-supervisor/`
 - MAVLink routing: `crates/ados-mavlink-router/`
 - Video pipeline: `crates/ados-video/`
-- Radio and link control: `crates/ados-radio/`
+- Radio and link control: `crates/ados-radio/`; the link facts other services
+  need are `crates/ados-link-model/`
 - HTTP control surface, the native front on `:8080`: `crates/ados-control/`
 - Logging and telemetry store: `crates/ados-logd/`
 - Networking: `crates/ados-net/`, `crates/ados-macpin/`
@@ -122,6 +123,9 @@ library crates are listed in `crates/README.md`). The flight-critical path:
   `crates/ados-planning/`
 - Service time: `crates/ados-time/` (a service's clock from the node config and
   the simulation clock feed)
+- Service entry points: `crates/ados-service/` (logging, readiness and watchdog
+  notify, stop signals). No crate depends on a daemon's crate; the exceptions
+  are listed with a reason in `scripts/daemon-deps-allow.txt`
 - Process and terminal primitives: `crates/ados-proc/` (process-group child
   ownership and the bounded command runner every subprocess wrapper uses),
   `crates/ados-term/` (terminal UI toolkit for the installer)
@@ -151,20 +155,18 @@ library crates are listed in `crates/README.md`). The flight-critical path:
 Python, under `src/ados/`:
 
 - CLI: `src/ados/cli/`
-- Residual HTTP surface behind the native front: `src/ados/api/`
-- Core runtime: `src/ados/core/` (config writer, IPC, paths)
+- Core runtime: `src/ados/core/` (config writer, paths)
 - Services: `src/ados/services/`; ground-station services:
   `src/ados/services/ground_station/`
-- HAL and board profiles: `src/ados/hal/`
+- Board profiles: `src/ados/hal/boards/` (their schema is
+  `tests/board_profile_schema/`)
 - Built-in plugins and runner: `src/ados/plugins/`
 - SDK and test helpers: `src/ados/sdk/`
 - Dashboard and cockpit SPAs: source in `dashboard/`, `cockpit/` and
   `web-shared/` (the `@ados/web-shared` package both import; one npm
   workspace, `npm install` at the repo root); committed bundles in
   `src/ados/{dashboard,cockpit}/static/`
-- Bootstrap and profile detection: `src/ados/bootstrap/`
 - Data files (plugin catalog, param metadata): `src/ados/data/`
-- Setup facade and terminal status data: `src/ados/setup/`
 - Tests: `tests/`
 
 Each service runs as a systemd unit. Plugins extend functionality via Python or

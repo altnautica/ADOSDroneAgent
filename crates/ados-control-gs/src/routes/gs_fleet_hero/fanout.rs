@@ -10,7 +10,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use ados_groundlink::FleetSlot;
-use ados_video::profile::VideoProfile;
+use ados_link_model::encoder::VideoProfile;
 use tokio::sync::mpsc;
 
 /// What one hero selection asks of one drone.

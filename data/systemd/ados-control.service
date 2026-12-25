@@ -13,8 +13,7 @@ ConditionFileIsExecutable=/opt/ados/bin/ados-control
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are observable.
 Slice=ados.slice
 # The native control surface is the LAN front on every node. Its installer
-# drop-in sets ADOS_CONTROL_PORT=8080, so this unit owns :8080 while the
-# residual Python API sits behind it on an internal socket; it also binds
+# drop-in sets ADOS_CONTROL_PORT=8080, so this unit owns :8080; it also binds
 # /run/ados/control.sock. Restart forever on any exit: a node without its front
 # is unreachable on the LAN.
 #
@@ -44,6 +43,9 @@ EnvironmentFile=-/etc/ados/env
 # /var/ados/plugins and writes the plugin's units plus the shared slice under
 # /etc/systemd/system, and a remove deletes the plugin's logs under
 # /var/log/ados/plugins.
+#
+# The panel driver install and a profile switch leave this sandbox by design:
+# each runs through `systemd-run` as a transient unit of its own.
 #
 # A model download or upload lands under /opt/ados/models.
 NoNewPrivileges=yes

@@ -184,13 +184,9 @@ pub fn write_token_credential(
         socket = socket_path.display(),
         data_dir = data_dir.display(),
     );
-    // Written beside the target and renamed over it, so systemd never loads a
-    // half-written credential at a unit start that races a rotation.
-    let tmp = temp_sibling(&path);
-    write_owner_only(&tmp, body.as_bytes())?;
-    std::fs::rename(&tmp, &path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })?;
+    // Atomically, so systemd never loads a half-written credential at a unit
+    // start that races a rotation.
+    ados_protocol::sidecar::write_atomic(&path, body.as_bytes(), 0o600)?;
     Ok(token)
 }
 

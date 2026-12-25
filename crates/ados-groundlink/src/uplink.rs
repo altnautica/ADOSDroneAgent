@@ -25,8 +25,9 @@
 //! still spawning cannot answer for the take.
 
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use ados_protocol::sidecar::read_fresh_from;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 // The runtime's clock: the monotonic clock in the service, a paused virtual
@@ -41,7 +42,7 @@ mod tests;
 
 /// How long the box stands by without a beacon from the holder before it
 /// transmits again: the drone's own peer-stale threshold
-/// (`ados_radio::hop::PEER_STALE_SECS`), so box and drone give up on a silent
+/// (`ados_link_model::hop::PEER_STALE_SECS`), so box and drone give up on a silent
 /// phone at the same moment.
 pub const HOLDER_STALE: Duration = Duration::from_secs(25);
 
@@ -187,7 +188,7 @@ pub fn uplink() -> &'static Uplink {
 
 /// Wall-clock unix milliseconds.
 pub fn now_ms() -> u64 {
-    std::time::SystemTime::now()
+    SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
@@ -441,9 +442,10 @@ impl Uplink {
     /// settles on the next write.
     pub fn publish(&self) {
         let path = &self.sidecar;
-        let mut doc = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        // Whatever its age: the patch keeps the other fields of the document this
+        // same process writes.
+        let mut doc = read_fresh_from::<Value>(path, "wfb-stats", SystemTime::now())
+            .last_written()
             .filter(Value::is_object)
             .unwrap_or_else(|| json!({}));
         if let Some(obj) = doc.as_object_mut() {

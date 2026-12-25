@@ -47,38 +47,13 @@ impl InstallResult {
         s
     }
 
-    /// Write the contract atomically: render to `<path>.tmp`, then rename over
-    /// `path`, then set mode 0644. The rename is the commit point so a reader
-    /// never observes a half-written file. On a non-Linux dev host the mode
-    /// chmod is skipped (the contract is still written for inspection/tests).
+    /// Write the contract to `path` atomically at 0644, so a reader never
+    /// observes a half-written file.
     pub fn write_atomic(&self, path: &Path) -> anyhow::Result<()> {
-        let tmp = tmp_path(path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&tmp, self.to_contract_json())?;
-        set_mode_0644(&tmp);
-        std::fs::rename(&tmp, path)?;
-        set_mode_0644(path);
+        ados_protocol::sidecar::write_atomic(path, self.to_contract_json().as_bytes(), 0o644)?;
         Ok(())
     }
 }
-
-/// `<path>.tmp` sibling for the atomic write staging file.
-fn tmp_path(path: &Path) -> std::path::PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(".tmp");
-    std::path::PathBuf::from(s)
-}
-
-#[cfg(target_os = "linux")]
-fn set_mode_0644(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644));
-}
-
-#[cfg(not(target_os = "linux"))]
-fn set_mode_0644(_path: &Path) {}
 
 /// Accumulates step failures across a graph run, then classifies the overall
 /// install status. `record(step, required)` is called once per failed step;
@@ -193,7 +168,10 @@ mod tests {
         let on_disk = std::fs::read_to_string(&path).unwrap();
         assert_eq!(on_disk, GOLDEN);
         // The staging tmp must not linger after the rename commit.
-        assert!(!path.with_extension("json.tmp").exists());
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1
+        );
     }
 
     #[test]

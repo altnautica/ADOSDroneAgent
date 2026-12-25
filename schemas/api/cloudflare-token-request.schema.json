@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "token_or_script": {
+      "description": "The tunnel token, or the install command Cloudflare shows with it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "token_or_script"
+  ],
+  "title": "CloudflareTokenRequest",
+  "type": "object"
+}

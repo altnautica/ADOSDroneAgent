@@ -28,7 +28,7 @@
 //! The PIC arbiter is in-process state with a single owner: the `ados-pic`
 //! daemon, which holds the one `PicArbiter` instance and serves it over the
 //! control socket at `/run/ados/pic.sock`. The daemon also fans PIC transition
-//! events to subscribers (the residual `/pic/events` WebSocket, the display
+//! events to subscribers (the `/pic/events` WebSocket, the display
 //! layer) over that same socket and mirrors each transition to the
 //! `/run/ados/pic-state.json` sidecar. So this front MUST NOT spin its own
 //! arbiter (that would split-brain the state the WS + display read) — it forwards
@@ -54,6 +54,7 @@
 //! being a ground station and returns
 //! `404 {"detail":{"error":{"code":"E_PROFILE_MISMATCH"}}}` on a drone.
 
+use ados_protocol::commands::PicCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -102,14 +103,17 @@ enum PicReply {
 /// unparseable or non-object reply all yield [`PicReply::Unavailable`] so the
 /// caller can take the front's no-arbiter `500` posture. The read is bounded so a
 /// runaway reply cannot exhaust memory.
-async fn pic_request(request: &Value) -> PicReply {
+async fn pic_request(request: &(impl serde::Serialize + ?Sized)) -> PicReply {
     pic_request_at(&pic_sock(), request).await
 }
 
 /// The path-injectable core of [`pic_request`]: round-trip against an explicit
 /// control-socket path. Threaded so a test drives the socket seam against a
 /// tempdir without mutating the process-global `ADOS_RUN_DIR`.
-async fn pic_request_at(sock: &std::path::Path, request: &Value) -> PicReply {
+async fn pic_request_at(
+    sock: &std::path::Path,
+    request: &(impl serde::Serialize + ?Sized),
+) -> PicReply {
     match ados_control_core::ipc::cmd::roundtrip_object(
         sock,
         request,
@@ -167,7 +171,7 @@ const PIC_STATE_FIELDS: [&str; 5] = [
 /// conflict, which is why an unreadable arbiter degrades to a 503 the GCS can
 /// render as unknown rather than to a value that reads as safe.
 pub async fn get_pic_state(State(_state): State<AppState>) -> crate::routes::wire::Reply<PicState> {
-    match pic_request(&json!({"op": "get_state"})).await {
+    match pic_request(&PicCommand::GetState {}).await {
         PicReply::Obj(reply) => Ok(Json(pic_state_body(&reply))),
         PicReply::Unavailable => Err(ados_control_core::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -231,12 +235,11 @@ pub async fn post_pic_claim(
     State(state): State<AppState>,
     Json(req): Json<PicClaimRequest>,
 ) -> crate::routes::wire::Reply<PicClaim> {
-    let request = json!({
-        "op": "claim",
-        "client_id": req.client_id,
-        "confirm_token": req.confirm_token,
-        "force": req.force.unwrap_or(false),
-    });
+    let request = PicCommand::Claim {
+        client_id: Some(req.client_id),
+        confirm_token: req.confirm_token,
+        force: Some(req.force.unwrap_or(false)),
+    };
     match pic_request(&request).await {
         PicReply::Obj(reply) if has_outcome(&reply, "claimed") => {
             let mut body = claim_body(&reply);
@@ -383,7 +386,9 @@ pub async fn post_pic_release(
     State(_state): State<AppState>,
     Json(req): Json<PicReleaseRequest>,
 ) -> crate::routes::wire::Reply<PicRelease> {
-    let request = json!({"op": "release", "client_id": req.client_id});
+    let request = PicCommand::Release {
+        client_id: Some(req.client_id),
+    };
     match pic_request(&request).await {
         PicReply::Obj(reply) if has_outcome(&reply, "released") => Ok(Json(release_body(&reply))),
         PicReply::Obj(_) => Err(ados_control_core::routes::error::coded(

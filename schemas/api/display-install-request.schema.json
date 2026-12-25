@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "display_id": {
+      "description": "A panel the board declares, or `none` to skip the step.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "display_id"
+  ],
+  "title": "DisplayInstallRequest",
+  "type": "object"
+}

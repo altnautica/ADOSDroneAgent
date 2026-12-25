@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_groundlink::FleetSlot;
-use ados_video::profile::VideoProfile;
+use ados_link_model::encoder::VideoProfile;
 use tokio::task::JoinError;
 
 use super::fanout::{issue_plan, HeroPlan, HeroTarget, SlotOutcome};

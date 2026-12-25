@@ -262,7 +262,7 @@ fn a_fleet_stop_brakes_the_aircraft_and_then_silences_the_layer() {
 #[test]
 fn a_directive_off_the_bus_decides_what_the_node_takes_part_in() {
     let mut live = live(
-        "swarm:\n  enabled: true\n  experimental_motion: true\n\
+        "swarm:\n  enabled: true\n\
              video:\n  wfb:\n    fleet_slot: 1\n",
     );
     let directed = |slots: &'static [u8]| {
@@ -349,7 +349,7 @@ fn standing_down_clears_the_advertised_level() {
 #[test]
 fn a_fresh_operator_claim_stands_the_layer_down() {
     use super::super::link_state::pic_refuses_swarm;
-    use ados_hid::pic_view::PicView;
+    use ados_link_model::pic_view::PicView;
     let held = PicView {
         claimed: true,
         holder: Some("op-a".into()),

@@ -2,7 +2,7 @@ use super::listen::{
     write_listener_health_to, LISTEN_RETRY_INTERVAL, PRESENCE_LISTENER_SIDECAR_NAME,
 };
 use super::*;
-use ados_radio::hop::derive_pair_key;
+use ados_link_model::hop::derive_pair_key;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -26,16 +26,19 @@ fn presence_ports_are_asymmetric() {
     // the GS would self-pair with its own device-id over loopback, so the
     // whole per-slot range must stay clear of it.
     assert_eq!(PRESENCE_EMIT_PORT, 5810);
-    for slot in 0..=ados_radio::config::FLEET_MAX_SLOTS {
+    for slot in 0..=ados_link_model::config::FLEET_MAX_SLOTS {
         assert_ne!(PRESENCE_EMIT_PORT, presence_listen_port(slot));
         assert_ne!(HOP_ACK_ECHO_PORT, presence_listen_port(slot));
     }
     // Distinct per slot: two slots sharing a listen port would collide on
     // the bind and leave one drone's control lane unheard.
-    let ports: std::collections::BTreeSet<u16> = (1..=ados_radio::config::FLEET_MAX_SLOTS)
+    let ports: std::collections::BTreeSet<u16> = (1..=ados_link_model::config::FLEET_MAX_SLOTS)
         .map(presence_listen_port)
         .collect();
-    assert_eq!(ports.len(), ados_radio::config::FLEET_MAX_SLOTS as usize);
+    assert_eq!(
+        ports.len(),
+        ados_link_model::config::FLEET_MAX_SLOTS as usize
+    );
 }
 
 #[test]
@@ -44,7 +47,7 @@ fn cold_start_pair_key_matches_radio_crate() {
     // key the radio crate derives, so a pre-bind beacon round-trips.
     let (resolved, status) = resolve_pair_key();
     // On a dev host /etc/drone.key is absent, so this is the cold path.
-    if ados_radio::paths::load_shared_key() == ados_radio::paths::SharedKey::Absent {
+    if ados_link_model::keys::load_shared_key() == ados_link_model::keys::SharedKey::Absent {
         assert_eq!(resolved, Some(derive_pair_key(None)));
         assert_eq!(status, "cold_start");
     }
@@ -303,7 +306,7 @@ fn record_hop_announce_same_channel_is_a_noop() {
 
 #[tokio::test]
 async fn hop_announce_decodes_and_echoes_verbatim_hop_ack() {
-    use ados_radio::hop::{build_hop_announce, HopTrigger};
+    use ados_link_model::hop::{build_hop_announce, HopTrigger};
 
     let cache = GsPresenceCache::new();
     let pair_key = test_key();
@@ -391,7 +394,7 @@ async fn acked(
 async fn a_fleet_station_neither_acks_nor_follows_one_drone_s_hop() {
     // One receive radio serves every slot. Following drone A's hop would
     // strand drones B..N on the old channel.
-    use ados_radio::hop::{build_hop_announce, HopTrigger};
+    use ados_link_model::hop::{build_hop_announce, HopTrigger};
     let cache = GsPresenceCache::new();
     cache.record_peer("drone-a".into(), "drone".into(), 149, -50, 1);
     let setter = RecordingSetter::ok();
@@ -424,7 +427,7 @@ async fn a_fleet_station_neither_acks_nor_follows_one_drone_s_hop() {
 async fn a_station_that_cannot_retune_does_not_ack() {
     // An ack commits the drone. With no receive interface resolved there is
     // nothing to retune, so acking would split the pair.
-    use ados_radio::hop::{build_hop_announce, HopTrigger};
+    use ados_link_model::hop::{build_hop_announce, HopTrigger};
     let cache = GsPresenceCache::new();
     let follower = HopFollower::new(
         RecordingSetter::ok(),
@@ -743,7 +746,7 @@ async fn hop_announce_drives_the_coordinated_follow() {
     // End-to-end through the dispatch: a verified HopAnnounce echoes the ack,
     // records the channel into the cache (the watchdog's hint), AND drives the
     // follower to retune the receive iface to the announced channel.
-    use ados_radio::hop::{build_hop_announce, HopTrigger};
+    use ados_link_model::hop::{build_hop_announce, HopTrigger};
     let cache = GsPresenceCache::new();
     let pair_key = test_key();
 
@@ -893,15 +896,15 @@ impl HopFollower {
 
 #[test]
 fn a_beacon_on_the_provisional_lane_never_counts_as_the_linked_drone_s_presence() {
-    use ados_radio::hop::{build_hop_announce, HopTrigger};
+    use ados_link_model::hop::{build_hop_announce, HopTrigger};
     let pair_key = test_key();
     let cache = GsPresenceCache::new();
 
     // Its own port, never a slot's control port.
-    for slot in 0..=ados_radio::config::FLEET_MAX_SLOTS {
+    for slot in 0..=ados_link_model::config::FLEET_MAX_SLOTS {
         assert_ne!(
             presence_listen_port(slot),
-            ados_radio::config::PROVISIONAL_CONTROL_RX_PORT
+            ados_link_model::config::PROVISIONAL_CONTROL_RX_PORT
         );
     }
 
@@ -947,7 +950,7 @@ fn a_beacon_on_the_provisional_lane_never_counts_as_the_linked_drone_s_presence(
 
 #[tokio::test]
 async fn a_drone_radio_caps_frame_is_recorded_and_a_forged_one_is_not() {
-    use ados_radio::hop::caps::{build_radio_caps, device_id_hash, LocalCaps, RadioCaps};
+    use ados_link_model::hop::caps::{build_radio_caps, device_id_hash, LocalCaps, RadioCaps};
 
     let cache = GsPresenceCache::new();
     let pair_key = test_key();

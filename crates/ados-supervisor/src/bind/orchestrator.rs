@@ -30,7 +30,6 @@ mod state;
 mod upstream;
 
 pub use host::{BindHost, SocatFailure, SystemHost};
-pub use state::read_sentinel_active;
 
 /// A recoverable bind failure. `phase` names the [`BindState`](super::fsm::BindState)
 /// the failure surfaced in so the GCS/LCD renders the right badge. `reason`, when

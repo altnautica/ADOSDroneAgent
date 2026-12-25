@@ -225,8 +225,11 @@ pub fn list_wireless() -> Vec<WirelessIface> {
 /// authority here: classification can be wrong, but the radio knows what it
 /// opened.
 pub fn radio_interface_from(path: &Path) -> Option<String> {
-    let txt = std::fs::read_to_string(path).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
+    // Whatever its age: the adapter the radio took stays the radio's while the
+    // service restarts, and a guess in that gap could hand it to the access point.
+    let v: serde_json::Value =
+        crate::sidecar::read_fresh_from(path, "wfb-stats", std::time::SystemTime::now())
+            .last_written()?;
     let iface = v.get("interface")?.as_str()?.trim().to_string();
     (!iface.is_empty()).then_some(iface)
 }

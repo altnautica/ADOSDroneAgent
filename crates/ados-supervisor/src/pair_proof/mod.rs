@@ -432,27 +432,21 @@ pub fn emit_rearm(events: &EventEmitter, event: &RearmEvent, role: &str, fingerp
 /// sidecar every ~1 s, so an older file means the writer stopped and its flags
 /// are frozen. A frozen `rf_unverified` describes a radio that is not running,
 /// and arming on it would re-bind a rig whose radio is merely stopped.
-pub async fn read_signals(
-    role: BindRole,
-    path: &Path,
-    fresh_ceiling: Duration,
-) -> Option<RearmSignals> {
-    let age = tokio::fs::metadata(path)
-        .await
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| std::time::SystemTime::now().duration_since(t).ok());
-    if age.map(|a| a > fresh_ceiling).unwrap_or(true) {
+pub fn read_signals(role: BindRole, path: &Path, fresh_ceiling: Duration) -> Option<RearmSignals> {
+    use ados_protocol::sidecar::{file_age, read_fresh_from};
+    // The operator sets this reader's window (`stats_fresh_ceiling_s`), so it
+    // stands in for the registered one.
+    let now = std::time::SystemTime::now();
+    if file_age(path, now).is_none_or(|age| age > fresh_ceiling) {
         return None;
     }
-    let text = tokio::fs::read_to_string(path).await.ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let value: serde_json::Value = read_fresh_from(path, "wfb-stats", now).last_written()?;
     parse_signals(role, &value)
 }
 
 /// Read the radio's fresh verdict from the canonical sidecar path.
-pub async fn read_signals_default(role: BindRole, fresh_ceiling: Duration) -> Option<RearmSignals> {
-    read_signals(role, &ados_protocol::paths::wfb_stats_json(), fresh_ceiling).await
+pub fn read_signals_default(role: BindRole, fresh_ceiling: Duration) -> Option<RearmSignals> {
+    read_signals(role, &ados_protocol::paths::wfb_stats_json(), fresh_ceiling)
 }
 
 /// Derive the signals from a parsed `wfb-stats.json` body. `None` when the

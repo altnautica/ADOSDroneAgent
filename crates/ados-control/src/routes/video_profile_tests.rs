@@ -1,6 +1,6 @@
 use super::*;
-use ados_video::profile::lease::LeaseView;
-use ados_video::profile::EncoderSettings;
+use ados_link_model::encoder::EncoderSettings;
+use ados_link_model::encoder::LeaseView;
 use axum::body::Body;
 use axum::http::Request;
 use serde_json::json;

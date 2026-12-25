@@ -4,6 +4,9 @@
 
 use std::process::ExitCode;
 
+use ados_service::notify;
+use ados_service::progress::spawn_watchdog_pinger;
+
 use super::*;
 use crate::{mesh, receiver, relay};
 
@@ -81,34 +84,6 @@ pub(super) fn sentinel_admits(unit_role: Role, sentinel: &str) -> bool {
     Role::from_token(sentinel) == Some(unit_role)
 }
 
-pub(super) fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-groundlink"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-groundlink"))
-        .try_init();
-}
-
 /// Whether this process runs the ground media server (`--ground-video`, the
 /// `ados-mediamtx-gs` unit) instead of a receive-plane role.
 pub(super) fn wants_ground_video(args: &[String]) -> bool {
@@ -136,25 +111,19 @@ pub async fn run() -> ExitCode {
     if let Some(mode) = services::service_mode(&args) {
         return services::run(mode).await;
     }
-    match run_service().await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            ExitCode::FAILURE
-        }
-    }
+    ados_service::exit_code(run_service().await)
 }
 
 async fn run_service() -> Result<()> {
     // The ground media server is its own unit and carries no role.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if wants_ground_video(&args) {
-        init_logging();
+        ados_service::logging::init("ados-groundlink");
         tracing::info!("ground media server starting");
         return run_ground_video().await;
     }
 
-    init_logging();
+    ados_service::logging::init("ados-groundlink");
     // Resolved before readiness: a unit started without a usable role must fail
     // its start, never report ready and run a guessed role on the adapter.
     let role = match resolve_role() {
@@ -171,7 +140,7 @@ async fn run_service() -> Result<()> {
     let sentinel = mesh::get_current_role();
     if !sentinel_admits(role, &sentinel) {
         tracing::info!(?role, sentinel = %sentinel, "role unit does not match the node role; exiting");
-        ados_supervisor::sdnotify::ready();
+        notify::ready();
         return Ok(());
     }
 
@@ -182,13 +151,13 @@ async fn run_service() -> Result<()> {
     crate::GroundStationConfig::publish_config_status(&ados_protocol::paths::config_path());
 
     // Tell systemd we are up (reuses the orchestrator's notify shim).
-    ados_supervisor::sdnotify::ready();
+    notify::ready();
 
     // The systemd watchdog keep-alive, fed only while the running role loop
     // keeps stamping progress. Each role marks it at its own stage boundaries;
     // see [`PROGRESS_INTERVAL`] for why the ping is coupled rather than free.
-    let progress = ados_supervisor::sdnotify::MonitorProgress::new();
-    ados_supervisor::sdnotify::spawn_watchdog_pinger(progress.clone(), PROGRESS_INTERVAL);
+    let progress = MonitorProgress::new();
+    spawn_watchdog_pinger(progress.clone(), PROGRESS_INTERVAL);
 
     let mut stop = StopSignals::new()?;
 
@@ -245,11 +214,7 @@ async fn run_service() -> Result<()> {
 /// Run the relay (`is_relay`) or receiver loop until a shutdown signal. The
 /// chosen loop owns its own adapter detect + monitor-mode + mDNS + state file;
 /// a SIGTERM/SIGINT fires the shared latching `Shutdown` so the loop tears down cleanly.
-async fn run_relay_or_receiver(
-    is_relay: bool,
-    progress: ados_supervisor::sdnotify::MonitorProgress,
-    stop: &mut StopSignals,
-) {
+async fn run_relay_or_receiver(is_relay: bool, progress: MonitorProgress, stop: &mut StopSignals) {
     let shutdown = Shutdown::new();
 
     // Telemetry emitter for the relay/receiver branch: ships the mesh snapshot

@@ -18,7 +18,7 @@
 //! airtime at MCS 1; a control-only drone costs 2.4%. Twenty-four heroes is a
 //! physical impossibility, so attention is rationed. The full arithmetic — and
 //! the fact that 24 drones do NOT fit even with thumbnails until the adaptive
-//! MCS ladder lands — is documented on `ados_video::profile`.
+//! MCS ladder lands — is documented on `ados_link_model::encoder`.
 //!
 //! ## Partial success is reported, not hidden
 //!
@@ -71,9 +71,9 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use ados_groundlink::FleetSlot;
+use ados_link_model::encoder::VideoProfile;
 use ados_protocol::aux_rpc::RpcMethod;
 use ados_protocol::aux_rpc_proxy::{AuxRpcProxy, RPC_DEFAULT_TIMEOUT};
-use ados_video::profile::VideoProfile;
 
 use crate::routes::gs_fleet_slot::{mint_ticket, registered_slots};
 use ados_control_core::routes::detail;

@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::ipc::IpcBroadcast;
-use ados_protocol::service_notify::LoopWatchdog;
 use ados_protocol::shutdown::Shutdown;
 use ados_protocol::state::encode_v2;
+use ados_service::notify::LoopWatchdog;
 use tokio::sync::Mutex;
 
 use super::super::extras;

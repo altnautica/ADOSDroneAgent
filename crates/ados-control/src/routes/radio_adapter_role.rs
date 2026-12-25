@@ -132,7 +132,7 @@ fn set_role(radio: &mut Mapping, key: &str, value: &str, role: AdapterRole) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ados_radio::config::RadioAdaptersConfig;
+    use ados_link_model::config::RadioAdaptersConfig;
 
     #[allow(clippy::result_large_err)]
     fn put(cfg: &Path, body: serde_json::Value) -> Result<Json<AdapterRoleWritten>, Response> {

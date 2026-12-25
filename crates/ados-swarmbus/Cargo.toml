@@ -18,17 +18,11 @@ path = "src/bin/ados-swarmbus.rs"
 
 [dependencies]
 ados-swarm = { workspace = true }
-# `tracing-layer` pulls in the LogdLayer so the daemon's logs reach the durable
-# ados-logd Black Box store, not just journald. `ipc` + `state` carry
-# the swarm.sock broadcast server and the state.sock reader the own-beacon body
+# The swarm.sock broadcast server and the state.sock reader the own-beacon body
 # is filled from.
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
-# The single source of truth for fleet addressing: FLEET_MAX_SLOTS, SLOT_GROUND,
-# the fleet-identity validator, and the WfbConfig defaults this service reads the
-# same three fields out of. Depended on for CONSTANTS, never for its config
-# loader â€” `WfbConfig::load_from` publishes the *radio* service's config-status
-# sidecar, and a second writer would clobber it.
-ados-radio = { path = "../ados-radio" }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 # ADOS time: the beacon, publish and neighbour-prune timers follow the
 # simulator's clock on a node configured for `simulation.clock: sim`.
 ados-config = { path = "../ados-config" }
@@ -43,14 +37,13 @@ serde_norway = { workspace = true }
 parking_lot = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 # ChaCha20-Poly1305 AEAD over the beacon payload, keyed by the fleet's shared
 # secret. Pure-Rust (RustCrypto), no `ring` â€” the same primitive and crate
 # version the mesh invite bundle uses.
 chacha20poly1305 = "0.11"
 # SHA-256 for the domain-separated fleet-key derivation off /etc/drone.key,
-# matching `ados_radio::hop::derive_pair_key`'s construction.
+# matching `ados_link_model::hop::derive_pair_key`'s construction.
 sha2 = { workspace = true }
 # Nonce prefixes and the per-transmission beacon jitter. The jitter *policy* is a
 # pure function of a supplied random word so it is unit-testable off-target; this
@@ -58,14 +51,11 @@ sha2 = { workspace = true }
 getrandom = { workspace = true }
 
 # Linux-only edges: the AF_PACKET raw socket the beacon is injected on and
-# received from (with the in-kernel BPF attached), systemd journald, and systemd
-# readiness notify. Confined to a target section so the frame codec, the cipher,
+# received from (with the in-kernel BPF attached). Confined to a target section so the frame codec, the cipher,
 # the neighbour table, the dead-reckoning and the jitter schedule all still build
 # and `cargo test` on a non-Linux dev host.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-sd-notify = { workspace = true }
-tracing-journald = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

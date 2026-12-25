@@ -14,7 +14,7 @@
 //! requires the pairing key when paired (the same posture as `/api/command`).
 
 use ados_protocol::framebus::{ModelInfo, ModelKind};
-use ados_protocol::vision_status::{VisionStatus, VISION_STATUS_FILE};
+use ados_protocol::vision_status::VisionStatus;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -149,7 +149,7 @@ pub async fn engine_status(
         Ok(resp) => {
             let models =
                 decode_models(&resp).map_err(|msg| detail(StatusCode::BAD_GATEWAY, msg))?;
-            let sidecar = read_vision_status(&vision_status_path()).await;
+            let sidecar = read_vision_status(&vision_status_path());
             Ok(Json(status_body(&resp, models, npu_util, sidecar.as_ref())))
         }
         Err(e) => Err(detail(
@@ -161,14 +161,15 @@ pub async fn engine_status(
 
 /// The engine's work sidecar (`vision-status.json` under the run directory).
 fn vision_status_path() -> std::path::PathBuf {
-    ados_protocol::paths::run_dir().join(VISION_STATUS_FILE)
+    ados_protocol::paths::vision_status_json()
 }
 
-/// Read the engine's work sidecar. `None` when it is absent or unreadable: the
-/// per-camera source state is then unknown, never an error for the route.
-async fn read_vision_status(path: &std::path::Path) -> Option<VisionStatus> {
-    let text = tokio::fs::read_to_string(path).await.ok()?;
-    serde_json::from_str(&text).ok()
+/// Read the engine's work sidecar. `None` when it is absent, stale or
+/// unreadable: the per-camera source state is then unknown, never an error for
+/// the route.
+fn read_vision_status(path: &std::path::Path) -> Option<VisionStatus> {
+    ados_protocol::sidecar::read_fresh_from(path, "vision-status", std::time::SystemTime::now())
+        .fresh()
 }
 
 /// A sidecar entry as the JSON value the route serves it (sorted keys).
@@ -521,14 +522,14 @@ mod tests {
         assert!(body["tracker_enabled"].is_null());
     }
 
-    #[tokio::test]
-    async fn a_camera_source_error_in_the_sidecar_reaches_the_status_body() {
+    #[test]
+    fn a_camera_source_error_in_the_sidecar_reaches_the_status_body() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(VISION_STATUS_FILE);
+        let path = dir.path().join(ados_protocol::paths::VISION_STATUS_JSON);
         let sidecar = r#"{"version":1,"frames_consumed":7,"live_inputs":0,
             "source_errors":[{"camera":"cam_fr","error":"delivered no frame for 10 s"}]}"#;
         std::fs::write(&path, sidecar).unwrap();
-        let status = read_vision_status(&path).await;
+        let status = read_vision_status(&path);
         let body = status_body(&Value::Map(vec![]), Vec::new(), None, status.as_ref());
         assert_eq!(body["source_errors"][0]["camera"], "cam_fr");
         assert_eq!(
@@ -538,10 +539,10 @@ mod tests {
         assert_eq!(body["live_inputs"], 0);
     }
 
-    #[tokio::test]
-    async fn a_missing_sidecar_reads_as_no_source_errors() {
+    #[test]
+    fn a_missing_sidecar_reads_as_no_source_errors() {
         let dir = tempfile::tempdir().unwrap();
-        let status = read_vision_status(&dir.path().join(VISION_STATUS_FILE)).await;
+        let status = read_vision_status(&dir.path().join(ados_protocol::paths::VISION_STATUS_JSON));
         assert!(status.is_none());
         let body = status_body(&Value::Map(vec![]), Vec::new(), None, status.as_ref());
         assert_eq!(body["source_errors"], serde_json::json!([]));
@@ -549,16 +550,16 @@ mod tests {
         assert!(body["detection"].is_null());
     }
 
-    #[tokio::test]
-    async fn the_sidecars_detection_block_reaches_the_status_body() {
+    #[test]
+    fn the_sidecars_detection_block_reaches_the_status_body() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(VISION_STATUS_FILE);
+        let path = dir.path().join(ados_protocol::paths::VISION_STATUS_JSON);
         let sidecar = r#"{"version":1,"frames_consumed":7,"live_inputs":2,
             "detection":{"mode":"on_demand","cameras":{
               "main":{"detecting":false,"leases":[]},
               "belly":{"detecting":true,"leases":[{"owner":"operator","remaining_ms":4200}]}}}}"#;
         std::fs::write(&path, sidecar).unwrap();
-        let status = read_vision_status(&path).await;
+        let status = read_vision_status(&path);
         let body = status_body(&Value::Map(vec![]), Vec::new(), None, status.as_ref());
         let det = &body["detection"];
         assert_eq!(det["mode"], "on_demand");

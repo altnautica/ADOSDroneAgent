@@ -25,8 +25,6 @@ pub(super) async fn run_page_ui(
 ) -> Result<()> {
     use std::time::{Duration, Instant};
 
-    use tokio::signal::unix::{signal, SignalKind};
-
     use crate::calibration::{
         recalibrate_flag_path, take_recalibrate_flag, CalibrationController, CalibrationOutcome,
         TOUCH_CALIB_SKIPPED_PATH,
@@ -45,6 +43,7 @@ pub(super) async fn run_page_ui(
     use crate::touch_input::{TouchTransformHandle, TOUCH_CALIB_PATH};
     use crate::widgets::draw_ack_line;
     use ados_hmi::touch::GestureKind;
+    use ados_service::signals::{reload_requests, StopSignals};
 
     // State poll cadence — matches the Python service's POLL_PERIOD_SECONDS.
     const STATE_POLL_PERIOD: Duration = Duration::from_secs(5);
@@ -186,13 +185,12 @@ pub(super) async fn run_page_ui(
         button_layout,
     );
 
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
+    let mut stop = StopSignals::new()?;
     // SIGHUP is the in-place config-reload signal. The agent's REST handlers
     // SIGHUP this unit after persisting a UI config change; without a handler
     // the default disposition would terminate the daemon. The theme and the
     // panel page set reload on it.
-    let mut sighup = signal(SignalKind::hangup())?;
+    let reload = reload_requests();
 
     let mut tick = tokio::time::interval(TICK_GRANULARITY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -318,7 +316,7 @@ pub(super) async fn run_page_ui(
                     }
                     last_latency_write = now;
                     if writer_watch.healthy(stats, now) {
-                        sd_watchdog();
+                        ados_service::notify::watchdog();
                     } else {
                         tracing::warn!("framebuffer writer is stuck; withholding the watchdog");
                     }
@@ -472,7 +470,7 @@ pub(super) async fn run_page_ui(
                     tracing::warn!("state poller ended; panel keeps the last context");
                 }
             }
-            _ = sighup.recv() => {
+            _ = reload.notified() => {
                 // Re-read the display config and rebuild the palette in place,
                 // then the panel page set (the tab list) from the agent config.
                 // Force a render next tick so both paint immediately.
@@ -483,12 +481,8 @@ pub(super) async fn run_page_ui(
                 last_render = None;
                 tracing::info!(tabs = ?navigator.tabs(), "received SIGHUP; reloaded display config");
             }
-            _ = sigterm.recv() => {
-                tracing::info!("received SIGTERM");
-                break;
-            }
-            _ = sigint.recv() => {
-                tracing::info!("received SIGINT");
+            signal = stop.recv() => {
+                tracing::info!(signal, "stop signal received");
                 break;
             }
         }

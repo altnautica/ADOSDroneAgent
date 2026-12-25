@@ -1,3 +1,0 @@
-ioctl: VIDIOC_ENUM_FMT
-	Type: Video Capture Multiplanar
-

@@ -29,9 +29,7 @@
 //! [`replace_config`] puts back a saved copy.
 
 use std::fs::File;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_norway::{Mapping, Value as Yaml};
@@ -272,56 +270,9 @@ fn acquire_lock(lock_path: &Path, timeout: Duration) -> Result<File, ConfigWrite
     }
 }
 
-/// Replace `path` with `body`, owner-only: a `create_new` temp sibling at
-/// [`CONFIG_MODE`], fsynced, renamed over the target, then the directory fsynced
-/// so the rename itself is durable.
+/// Replace `path` with `body` atomically and durably, at [`CONFIG_MODE`].
 fn write_owner_only(path: &Path, body: &[u8]) -> Result<(), ConfigWriteError> {
-    replace_file(path, body).map_err(|e| write_error(path, &e))
-}
-
-fn replace_file(path: &Path, body: &[u8]) -> std::io::Result<()> {
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "config".to_string());
-    let tmp = dir.join(format!(
-        ".{name}.{}.{}.tmp",
-        std::process::id(),
-        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-
-    let written = (|| -> std::io::Result<()> {
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.mode(CONFIG_MODE);
-        }
-        let mut f = opts.open(&tmp)?;
-        // The create mode is filtered by the umask; set it outright.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            f.set_permissions(std::fs::Permissions::from_mode(CONFIG_MODE))?;
-        }
-        f.write_all(body)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    // A directory cannot be opened as a file off Unix; there is nothing to sync.
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
-    Ok(())
+    ados_protocol::sidecar::write_atomic(path, body, CONFIG_MODE).map_err(|e| write_error(path, &e))
 }
 
 /// Get (creating) the mapping at `key` under `parent`. A value there that is not

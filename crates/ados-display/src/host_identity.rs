@@ -21,10 +21,6 @@ const ARPHRD_ETHER: u32 = 1;
 /// `RTF_UP` in the routing table's flags column.
 const RTF_UP: u32 = 0x1;
 
-/// Largest board sidecar read. The file is a small dict; the cap keeps a
-/// corrupt one from ballooning memory on the render loop.
-const MAX_SIDECAR_BYTES: u64 = 64 * 1024;
-
 /// Where the identity reads come from. The defaults are the live system paths;
 /// tests point them at a fixture tree.
 #[derive(Debug, Clone)]
@@ -73,14 +69,9 @@ impl HostIdentity {
 
 /// The friendly board name (`name`) from the HAL board sidecar.
 pub fn board_name(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_SIDECAR_BYTES)
-        .read_to_string(&mut text)
-        .ok()?;
-    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let v: serde_json::Value =
+        ados_protocol::sidecar::read_fresh_from(path, "board", std::time::SystemTime::now())
+            .fresh()?;
     let name = v.get("name")?.as_str()?.trim();
     (!name.is_empty()).then(|| name.to_string())
 }

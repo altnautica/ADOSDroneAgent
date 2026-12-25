@@ -157,7 +157,7 @@ fn receiver_is_stale(last_seen_ms: i64, was_up: bool, now_ms: i64) -> bool {
 pub async fn run(
     shutdown: Shutdown,
     ingest: Option<ados_protocol::logd::emitter::IngestEmitter>,
-    progress: ados_supervisor::sdnotify::MonitorProgress,
+    progress: ados_service::progress::MonitorProgress,
 ) {
     let cfg = GroundStationConfig::load_from(&ados_protocol::paths::config_path());
     let mesh_iface = cfg.mesh.bat_iface.clone();

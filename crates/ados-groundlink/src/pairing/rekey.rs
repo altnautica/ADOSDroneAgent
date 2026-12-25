@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use ados_protocol::sidecar::write_atomic;
 use serde::{Deserialize, Serialize};
 
 use super::crypto::{encrypt_invite, generate_keypair};
@@ -59,7 +60,7 @@ pub fn load_paired_relays(mesh_dir: &Path) -> Vec<PairedRelay> {
 /// Persist the relay list atomically, owner-only (it holds window codes).
 pub fn save_paired_relays(mesh_dir: &Path, relays: &[PairedRelay]) -> std::io::Result<()> {
     let body = serde_json::to_vec(relays).map_err(std::io::Error::other)?;
-    atomic_write(&mesh_dir.join(PAIRED_RELAYS_FILE), &body, 0o600)
+    write_atomic(&mesh_dir.join(PAIRED_RELAYS_FILE), &body, 0o600)
 }
 
 /// Add or replace (by device id) one approved relay.
@@ -90,11 +91,11 @@ pub fn arp_mac(arp_table: &Path, ip: &str, iface: &str) -> Option<String> {
 pub fn rotate_identity(psk_path: &Path, mesh_id_path: &Path) -> std::io::Result<String> {
     let mut psk = [0u8; 32];
     getrandom::fill(&mut psk).map_err(std::io::Error::other)?;
-    atomic_write(psk_path, &psk, 0o600)?;
+    write_atomic(psk_path, &psk, 0o600)?;
     let mut tag = [0u8; 4];
     getrandom::fill(&mut tag).map_err(std::io::Error::other)?;
     let mesh_id = format!("ados-{}", hex::encode(tag));
-    atomic_write(mesh_id_path, format!("{mesh_id}\n").as_bytes(), 0o644)?;
+    write_atomic(mesh_id_path, format!("{mesh_id}\n").as_bytes(), 0o644)?;
     tracing::info!(mesh_id = %mesh_id, "mesh_identity_rotated");
     Ok(mesh_id)
 }
@@ -229,49 +230,4 @@ async fn rekey_mesh(env: &PairingEnv, remaining: &[PairedRelay]) {
         None => tracing::error!("mesh_reseal_skipped_no_bundle"),
     }
     restart_batman(&env.systemctl).await;
-}
-
-/// Write `data` to `path` through a tmp file and a rename, with `mode` set
-/// before the rename so the file never exists more open.
-#[cfg(unix)]
-pub fn atomic_write(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = std::path::PathBuf::from(tmp);
-    {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(mode)
-            .open(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-    }
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
-    std::fs::rename(&tmp, path)
-}
-
-/// Non-unix hosts have no mode bits: the same tmp-and-rename write, keeping
-/// the ACL the file inherits.
-#[cfg(not(unix))]
-pub fn atomic_write(path: &Path, data: &[u8], _mode: u32) -> std::io::Result<()> {
-    use std::io::Write;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = std::path::PathBuf::from(tmp);
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)
 }

@@ -8,11 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_link_model::roles::VALID_ROLES;
 use serde::{Deserialize, Serialize};
-
-/// The ground-station mesh roles, in advertised order. The one definition every
-/// role consumer reads (the transition, the boot apply, the REST role routes).
-pub const VALID_ROLES: [&str; 3] = ["direct", "relay", "receiver"];
 
 /// Only the fields the supervisor reads, as a slice of the effective config
 /// (schema defaults overlaid with `config.yaml`). serde ignores everything else,

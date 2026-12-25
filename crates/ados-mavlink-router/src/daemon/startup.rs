@@ -1,4 +1,4 @@
-//! Process setup: logging, the bind ports and the proxy posture.
+//! Process setup: the bind ports and the proxy posture.
 
 use ados_config::aux_ports::AuxPorts;
 use serde_json::{json, Map, Value};
@@ -6,22 +6,6 @@ use std::time::Duration;
 
 use crate::config::MavlinkConfig;
 use crate::proxies::{proxy_bind_addr, ws_bind_addr, ListenFlag};
-
-/// Install the fmt sink plus the logd layer.
-pub(super) fn init_tracing() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-
-    // fmt as the primary sink (this binary has no journald layer) plus the logd
-    // layer that ships records to the logging daemon's ingest socket; the logd
-    // layer is best-effort and never blocks the service.
-    let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
-    let _ = tracing_subscriber::registry()
-        .with(filter)
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-mavlink-router"))
-        .try_init();
-}
 
 pub(super) const MAVLINK_QUEUE_DEPTH: usize = 256;
 pub(super) const STATE_QUEUE_DEPTH: usize = 32;

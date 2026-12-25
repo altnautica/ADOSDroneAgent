@@ -20,7 +20,7 @@ Slice=ados.slice
 # a crashed one. The keep-alive ping is coupled to the loop's progress marker
 # (one stamp per mDNS-resolve/forwarder-reconcile pass), so a process that still
 # exists while its work has stopped is no longer reported as healthy. Kept in
-# lock-step with ados_supervisor::sdnotify::WATCHDOG_SEC, the ping cadence.
+# lock-step with ados_service::progress::WATCHDOG_SEC, the ping cadence.
 Type=notify
 WatchdogSec=30
 User=root

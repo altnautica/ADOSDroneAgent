@@ -29,8 +29,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_groundlink::FleetSlot;
+use ados_link_model::encoder::VideoProfile;
 use ados_protocol::aux_rpc_proxy::AuxRpcProxy;
-use ados_video::profile::VideoProfile;
 use serde_json::Value;
 
 use super::fanout::{apply_plan, plan_hero, sole_slot_hero, HeroPlan, HeroTarget};

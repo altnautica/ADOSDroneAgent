@@ -32,9 +32,10 @@ test = false
 dst = []
 
 [dependencies]
-ados-protocol = { workspace = true, features = ["mavlink", "tracing-layer"] }
+ados-protocol = { workspace = true, features = ["mavlink"] }
 ados-planning = { path = "../ados-planning" }
 ados-config = { path = "../ados-config" }
+ados-service = { path = "../ados-service" }
 ados-swarm = { workspace = true }
 ados-time = { workspace = true }
 base64 = { workspace = true }
@@ -46,11 +47,11 @@ serde_json = { workspace = true }
 serde_norway = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
 # The crate itself with `dst`, so `cargo test -p ados-pilot` builds the
 # integration tests' simulation support without a feature flag.
 ados-pilot = { path = ".", features = ["dst"] }

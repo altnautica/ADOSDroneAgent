@@ -20,7 +20,7 @@ use crate::routes::video_streams::StreamLeg;
 
 /// A drone on a pinned region whose transmitter is proven.
 const DRONE_WFB_STATS: &str = r#"{
-    "version": 3, "state": "connected", "link_state": "connected", "profile": "drone",
+    "version": 4, "state": "connected", "link_state": "connected", "profile": "drone",
     "interface": "wlan1", "actual_channel": 149, "rendezvous_channel": 149,
     "operating_channel": 149, "reg_domain": "US", "reg_verified": true,
     "enabled_channels": [149, 153, 157, 161, 165],
@@ -48,7 +48,7 @@ const DRONE_WFB_STATS: &str = r#"{
 
 /// A ground station decoding that drone with three receive adapters.
 const GROUND_WFB_STATS: &str = r#"{
-    "version": 3, "state": "connected", "link_state": "connected", "profile": "ground_station",
+    "version": 4, "state": "connected", "link_state": "connected", "profile": "ground_station",
     "interface": "wlan1", "actual_channel": 149, "rendezvous_channel": 149,
     "operating_channel": 149, "reg_domain": "US", "reg_verified": true,
     "enabled_channels": [149, 153, 157, 161, 165],

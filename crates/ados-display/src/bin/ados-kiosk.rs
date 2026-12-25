@@ -1,34 +1,8 @@
 //! `ados-kiosk`: the HDMI kiosk (`ados-kiosk.service`). The service body lives
 //! in the library (`ados_display::kiosk::run`).
 
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-kiosk"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-kiosk"))
-        .try_init();
-}
-
 fn main() -> std::process::ExitCode {
-    init_logging();
+    ados_service::logging::init("ados-kiosk");
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

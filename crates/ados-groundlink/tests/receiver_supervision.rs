@@ -24,10 +24,10 @@ use ados_groundlink::wfb_rx::{
     SharedRxHealth, SharedValidCounter, SlotLinks, StatsContext, SystemClock, WfbRxManager,
 };
 use ados_groundlink::AuxCounters;
+use ados_link_model::config::{link_id, RadioAdaptersConfig, WfbConfig};
 use ados_protocol::logd::emitter::IngestEmitter;
 use ados_radio::adapter::{resolve_roles, AdapterPlan, DetectedAdapter};
 use ados_radio::backend::BackendKind;
-use ados_radio::config::{link_id, RadioAdaptersConfig, WfbConfig};
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

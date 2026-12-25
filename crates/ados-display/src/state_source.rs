@@ -27,8 +27,9 @@
 //! a route change asks for a refresh.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use ados_protocol::sidecar::read_fresh_from;
 use serde_json::Value;
 
 use crate::host_identity::{HostIdentity, HostPaths};
@@ -62,11 +63,6 @@ const REQUEST_TIMEOUT: Duration = Duration::from_millis(900);
 /// battery). The pages render the last 60 samples; the source keeps exactly
 /// that many, oldest first.
 const HISTORY_LEN: usize = 60;
-
-/// How old `hop-supervisor.json` may be and still describe a running
-/// supervisor. Its writer refreshes it every 5 s, so three missed writes mean
-/// the supervisor is not running and its last history is not current.
-const HOP_SIDECAR_FRESH: Duration = Duration::from_secs(15);
 
 /// The hop-supervisor sidecar the surfaces read directly.
 fn hop_supervisor_path() -> PathBuf {
@@ -199,8 +195,8 @@ impl StateSource {
     pub fn build_context(&mut self, advance_history: bool) -> PageContext {
         let status = self.get_json("/api/v1/ground-station/status");
         let setup = self.get_json("/api/v1/setup/status");
-        let hop = read_run_json(&self.hop_path)
-            .filter(|_| file_age(&self.hop_path).is_some_and(|age| age <= HOP_SIDECAR_FRESH));
+        let hop: Option<Value> =
+            read_fresh_from(&self.hop_path, "hop-supervisor", SystemTime::now()).fresh();
         // Best-effort schema-drift signal (never reject): warn when the
         // hop-supervisor sidecar was written by an agent with a different schema
         // version, then render anyway. The writer const lives in the radio crate,
@@ -375,25 +371,6 @@ pub(crate) fn load_api_key(path: &Path) -> Option<String> {
         .and_then(Value::as_str)
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty())
-}
-
-/// Read a `/run/ados` JSON sidecar into a `Value`. `None` on a missing,
-/// unreadable, or non-JSON file — the surface that reads it then falls back to
-/// its empty state, mirroring the Python `_read_run_json` best-effort drain.
-fn read_run_json(path: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
-/// How long ago `path` was last modified. `None` when it cannot be read or its
-/// time is in the future.
-fn file_age(path: &Path) -> Option<Duration> {
-    std::fs::metadata(path)
-        .ok()?
-        .modified()
-        .ok()?
-        .elapsed()
-        .ok()
 }
 
 /// Read a small one-line breadcrumb file (device-id, build stamp), trimmed.

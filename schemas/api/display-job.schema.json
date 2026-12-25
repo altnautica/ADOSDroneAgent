@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One install run, as the wizard polls it.",
+  "properties": {
+    "display_id": {
+      "type": "string"
+    },
+    "exit_code": {
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "finished_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "job_id": {
+      "type": "string"
+    },
+    "log_tail": {
+      "description": "The last lines the installer printed.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "queued",
+        "running",
+        "done",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "job_id",
+    "status",
+    "display_id",
+    "started_at",
+    "finished_at",
+    "exit_code",
+    "log_tail"
+  ],
+  "title": "DisplayJob",
+  "type": "object"
+}

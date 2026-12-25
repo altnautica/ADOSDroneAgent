@@ -1,6 +1,7 @@
 //! What one model request resolves against: the vision config and the board.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -67,10 +68,10 @@ pub struct ModelEnv {
 impl ModelEnv {
     /// Resolve from the config file, the board sidecar and the etc dir.
     pub fn load(config: &Path, board_json: &Path, etc_dir: &Path) -> Self {
-        let board: Value = std::fs::read(board_json)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Value::Null);
+        let board: Value =
+            ados_protocol::sidecar::read_fresh_from(board_json, "board", SystemTime::now())
+                .fresh()
+                .unwrap_or(Value::Null);
         Self::for_board(config, &board, etc_dir)
     }
 

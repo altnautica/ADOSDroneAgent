@@ -36,7 +36,7 @@ from typing import Any
 
 from ados.core.logging import get_logger
 from ados.services.vision import sidecar_protocol as proto
-from ados.services.vision.sidecar_protocol import SidecarServer
+from ados.services.vision.sidecar_server import SidecarServer
 from ados.services.vision.yolo_decode import (
     HeadShapeError,
     Letterbox,

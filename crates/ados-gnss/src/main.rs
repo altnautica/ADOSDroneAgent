@@ -7,6 +7,5 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(unix))]
 fn main() -> std::process::ExitCode {
-    eprintln!("ados-gnss: runs only on Linux (the drone and ground-station service); this build is for development on other hosts");
-    std::process::ExitCode::from(2)
+    ados_service::linux_only("ados-gnss")
 }

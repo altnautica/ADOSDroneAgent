@@ -46,9 +46,10 @@
 # When a contract's on-wire shape changes, bump both the constant and this file
 # in the same change, and regenerate. Do not edit the generated files by hand.
 #
-# Every sidecar a crate names by literal (`run_dir().join("x.json")` or
-# "/run/ados/x.json") must have a row here; the ados-protocol
-# `sidecar_registry_scan` test enforces it.
+# Every sidecar and socket a crate names by literal ("x.json" under the run
+# directory, any "x.sock") must have a row here; the ados-protocol
+# `sidecar_registry_scan` test enforces it. A socket another program binds
+# (chrony's reference clock) has none.
 
 # ===========================================================================
 # PROFILES — the canonical agent profile list
@@ -132,9 +133,9 @@ version = 7
 wire = "msgpack"
 transport = "unix-stream"
 status = "active"
-# EXACT-MATCH / STRICT LOCKSTEP. Both readers compare `version != <this>` and
-# skip the frame on ANY mismatch (Rust `state::decode_v2`, Python
-# `ados.core.ipc._decode_state_v2_body`); neither tolerates an unknown key. So
+# EXACT-MATCH / STRICT LOCKSTEP. The reader compares `version != <this>` and
+# skips the frame on ANY mismatch (`state::decode_v2`), and it does not
+# tolerate an unknown key. So
 # EVERY change to the body shape MUST bump this integer, including a purely
 # additive one. Adding a field without bumping produces two different payload
 # shapes wearing the same version number, which is worse than the restart-window
@@ -205,7 +206,7 @@ version = 1
 wire = "binary"
 transport = "udp"
 status = "active"
-rust_const = "ados_radio::hop::caps::RADIO_CAPS_VERSION"
+rust_const = "ados_link_model::hop::caps::RADIO_CAPS_VERSION"
 description = "The userspace radio's capability advertisement on control port 1 (46 bytes, magic ADRC): u8 version, u8 flags (bit0 width switch pending, bit1 keyed hopper running, bit2 holds a fresh keyed advertisement of the peer), u8 widths (bit 0..4 = 5/10/20/40/80 MHz), u8 ldpc, u8 stbc, u8 max_nss, u32 hop_us, 8-byte device id hash, u64 sender slot clock in microseconds, all big-endian, then the first 16 bytes of an HMAC-SHA256 under the hop pair key. Sent every second (every 100 ms while a data-plane width switch is pending or echoed, or while keyed hopping is enabled and has not started) by nodes on the userspace radio backend; kernel-path nodes drop it by length. Keyed hopping starts only once both ends have set bit2. A feature is used toward a peer only while its advertisement is under 5 s old."
 
 [[contract]]
@@ -320,7 +321,7 @@ description = "Drone perception offload-link state: a paired reachable workstati
 
 [[sidecar]]
 id = "wfb-stats"
-version = 3
+version = 4
 path = "/run/ados/wfb-stats.json"
 max_age_ms = 10000
 writer = "ados-radio, ados-groundlink"
@@ -478,7 +479,7 @@ id = "linked-peers"
 version = 1
 path = "/run/ados/linked-peers.json"
 writer = "ados-groundlink"
-rust_const = "ados_groundlink::paths::LINKED_PEERS_JSON"
+rust_const = "ados_protocol::paths::LINKED_PEERS_JSON"
 description = "The drones a ground station currently links, one entry per peer with its own last-seen time; each entry carries its own freshness, so the file has no single window."
 
 [[sidecar]]
@@ -487,7 +488,7 @@ version = 1
 path = "/run/ados/mesh-state.json"
 max_age_ms = 10000
 writer = "ados-groundlink"
-rust_const = "ados_groundlink::paths::MESH_STATE_JSON"
+rust_const = "ados_protocol::paths::MESH_STATE_JSON"
 description = "Mesh role and membership state."
 
 [[sidecar]]
@@ -496,7 +497,7 @@ version = 1
 path = "/run/ados/wfb-relay.json"
 max_age_ms = 10000
 writer = "ados-groundlink"
-rust_const = "ados_groundlink::paths::WFB_RELAY_JSON"
+rust_const = "ados_protocol::paths::WFB_RELAY_JSON"
 description = "Relay-role fragment counters a relay ground station forwards to its receiver."
 
 [[sidecar]]
@@ -505,7 +506,7 @@ version = 1
 path = "/run/ados/wfb-receiver.json"
 max_age_ms = 10000
 writer = "ados-groundlink"
-rust_const = "ados_groundlink::paths::WFB_RECEIVER_JSON"
+rust_const = "ados_protocol::paths::WFB_RECEIVER_JSON"
 description = "Receiver-role per-relay counters and the combined FEC output statistics."
 
 [[sidecar]]
@@ -513,7 +514,7 @@ id = "fleet-hero"
 version = 1
 path = "/run/ados/fleet-hero.json"
 writer = "ados-control"
-rust_const = "ados_groundlink::fleet_hero::FLEET_HERO_JSON"
+rust_const = "ados_protocol::paths::FLEET_HERO_JSON"
 description = "The fleet hero a ground station shows: the selected drone, stamped on every decision and read back by the video fan-out on a slow poll."
 
 [[sidecar]]
@@ -567,9 +568,10 @@ description = "Disk-janitor state: the agent's footprint per category against it
 id = "pic-state"
 version = 1
 path = "/run/ados/pic-state.json"
+max_age_ms = 20000
 writer = "ados-hid"
-rust_const = "ados_hid::paths::PIC_STATE_JSON"
-description = "Pilot-in-command arbiter state."
+rust_const = "ados_protocol::paths::PIC_STATE_JSON"
+description = "Pilot-in-command arbiter state. Rewritten by the arbiter's watchdog while idle, so an old file means the arbiter stopped."
 
 [[sidecar]]
 id = "ground-station-input"
@@ -662,7 +664,7 @@ version = 1
 path = "/run/ados/lcd-fb-stats.json"
 max_age_ms = 10000
 writer = "ados-display"
-rust_const = "ados_display::sidecar::LCD_FB_STATS_PATH"
+rust_const = "ados_protocol::paths::LCD_FB_STATS_JSON"
 description = "The LCD framebuffer writer's counters (writes, drops, skipped duplicates, last write time), written at 1 Hz."
 
 [[sidecar]]
@@ -670,15 +672,15 @@ id = "lcd-state"
 version = 1
 path = "/run/ados/lcd-state.json"
 writer = "ados-display"
-rust_const = "ados_display::sidecar::LCD_STATE_PATH"
+rust_const = "ados_protocol::paths::LCD_STATE_JSON"
 description = "The LCD's active page id, restored on a display restart."
 
 [[sidecar]]
 id = "lcd-page-request"
 version = 1
 path = "/run/ados/lcd-page-request.json"
-writer = "ados-api"
-rust_const = "ados_display::sidecar::LCD_PAGE_REQUEST_PATH"
+writer = "ados-control"
+rust_const = "ados_protocol::paths::LCD_PAGE_REQUEST_JSON"
 description = "A pending remote LCD page switch; the display reads it then unlinks it."
 
 [[sidecar]]
@@ -686,7 +688,7 @@ id = "lcd-plugin-page"
 version = 1
 path = "/run/ados/lcd-plugin-page.json"
 writer = "ados-plugin-host"
-rust_const = "ados_display::sidecar::LCD_PLUGIN_PAGE_PATH"
+rust_const = "ados_protocol::paths::LCD_PLUGIN_PAGE_JSON"
 description = "Plugin-contributed content for the LCD's reserved plugin page: title, rows, and touch zones."
 
 [[sidecar]]
@@ -694,7 +696,7 @@ id = "lcd-plugin-tap"
 version = 1
 path = "/run/ados/lcd-plugin-tap.json"
 writer = "ados-display"
-rust_const = "ados_display::sidecar::LCD_PLUGIN_TAP_PATH"
+rust_const = "ados_protocol::paths::LCD_PLUGIN_TAP_JSON"
 description = "A pending plugin display action fired by a touch zone or button, for the plugin host to deliver."
 
 # In the sensing directory with the sensor bus socket: plugins granted
@@ -741,19 +743,83 @@ max_age_ms = 30000
 writer = "ados-supervisor"
 description = "The capture storage root, its volume, capture usage against the budget and free-space floor, session counts, and the admission state (ok, near_full, full) a new capture session is checked against."
 
+[[sidecar]]
+id = "vision-status"
+version = 1
+path = "/run/ados/vision-status.json"
+max_age_ms = 10000
+writer = "ados-vision"
+rust_const = "ados_protocol::vision_status::VISION_STATUS_VERSION"
+description = "The vision engine's work state, rewritten about once a second: frames consumed, inputs delivering now, per-camera rates and source errors, and the detector and depth demand state."
+
+[[sidecar]]
+id = "mission-mirror"
+version = 1
+path = "/run/ados/mission-mirror.json"
+writer = "ados-mavlink-router"
+description = "The mission the flight controller holds, in MISSION_ITEM_INT field order with its revision. Rewritten when the revision changes."
+
+[[sidecar]]
+id = "peer-backfill"
+version = 1
+path = "/run/ados/peer-backfill.json"
+writer = "ados-radio"
+description = "The device id of the radio peer the presence beacon last verified, for the control front to record in the config. Written when a peer is learned."
+
+[[sidecar]]
+id = "ground-presence-listener"
+version = 1
+path = "/run/ados/ground-presence-listener.json"
+writer = "ados-groundlink"
+description = "The ground presence listener's health: whether it runs, its restart count and the last fault. Written on each restart."
+
+[[sidecar]]
+id = "radio-fleet-apply"
+version = 1
+path = "/run/ados/radio-fleet-apply.json"
+writer = "ados-control"
+rust_const = "ados_control::routes::radio_fleet_apply::SIDECAR_VERSION"
+description = "A fleet address written to config that the radio has still to restart onto: outcome, address, unit, and when it was written and last judged. Written on change."
+
+[[sidecar]]
+id = "gs-input-state"
+version = 1
+path = "/run/ados/gs-input-state.json"
+max_age_ms = 3000
+writer = "ados-hid"
+description = "The native controller lane's live state on a ground station: the connected controller, the control mode and its source, and whether sticks are streaming. Rewritten once a second."
+
+[[sidecar]]
+id = "ground-station-uplink"
+version = 1
+path = "/etc/ados/ground-station-uplink.json"
+writer = "ados-net, ados-control"
+description = "The ground station's uplink priority list. Persistent, so it lives beside the agent config."
+
+[[sidecar]]
+id = "ground-station-modem"
+version = 1
+path = "/etc/ados/ground-station-modem.json"
+writer = "ados-net"
+description = "The ground station's cellular modem settings: APN, data cap and whether it is enabled. Persistent, so it lives beside the agent config."
+
+[[sidecar]]
+id = "ground-station-wifi-client"
+version = 1
+path = "/etc/ados/ground-station-wifi-client.json"
+writer = "ados-net"
+description = "The ground station's Wi-Fi client settings: whether it joins at boot and the last network. Persistent, so it lives beside the agent config."
+
+[[sidecar]]
+id = "profile-detect"
+version = 1
+path = "/run/ados/profile-detect.json"
+writer = "ados-control"
+description = "The node profile the hardware probes suggest, with the signals behind it. Written on every probe run, so its age does not matter."
+
 # ===========================================================================
 # SOCKETS — Unix sockets under the run directory
 # ===========================================================================
-
-[[socket]]
-id = "api-internal"
-path = "/run/ados/api-internal.sock"
-owner = "ados-api"
-
-[[socket]]
-id = "aux-cmd"
-path = "/run/ados/aux-cmd.sock"
-owner = "ados-radio"
 
 [[socket]]
 id = "aux-rpc-responses"
@@ -913,3 +979,80 @@ owner = "ados-net"
 id = "plugin-events"
 path = "/run/ados/plugin-host/_events.sock"
 owner = "ados-plugin-host"
+
+[[socket]]
+id = "plugin-control"
+path = "/run/ados/plugin-host/_control.sock"
+owner = "ados-plugin-host"
+
+[[socket]]
+id = "control"
+path = "/run/ados/control.sock"
+owner = "ados-control"
+
+[[socket]]
+id = "vision-detections"
+path = "/run/ados/vision-detections.sock"
+owner = "ados-vision"
+slow_client = "evict"
+
+[[socket]]
+id = "vision-frames"
+path = "/run/ados/vision-frames.sock"
+owner = "ados-vision"
+slow_client = "evict"
+
+[[socket]]
+id = "vision-depth"
+path = "/run/ados/vision-depth.sock"
+owner = "ados-vision"
+slow_client = "evict"
+
+[[socket]]
+id = "vision-depth-frames"
+path = "/run/ados/vision-depth-frames.sock"
+owner = "ados-vision"
+slow_client = "evict"
+
+[[socket]]
+id = "vision-subject"
+path = "/run/ados/vision-subject.sock"
+owner = "ados-vision"
+slow_client = "evict"
+
+[[socket]]
+id = "vision-rknn"
+path = "/run/ados/vision-rknn.sock"
+owner = "ados-vision-rknn"
+
+[[socket]]
+id = "vision-hailo"
+path = "/run/ados/vision-hailo.sock"
+owner = "ados-vision-hailo"
+
+[[socket]]
+id = "vision-tap-main"
+path = "/run/ados/vision-tap-main.sock"
+owner = "ados-video"
+
+[[socket]]
+id = "simclock-relay"
+path = "/run/ados/simclock/relay.sock"
+owner = "ados-clock"
+
+[[socket]]
+id = "simclock-participants"
+path = "/run/ados/simclock/participants.sock"
+owner = "ados-clock"
+
+# One per enabled plugin: the plugin's session with the host.
+[[socket]]
+id = "plugin-session"
+path = "/run/ados/plugins/<plugin_id>/host.sock"
+owner = "ados-plugin-host"
+
+# One per plugin that serves HTTP; the plugin itself binds it.
+[[socket]]
+id = "plugin-http"
+path = "/run/ados/plugin-http/<plugin_id>/http.sock"
+owner = "plugin"

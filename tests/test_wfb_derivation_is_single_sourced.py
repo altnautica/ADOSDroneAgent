@@ -37,7 +37,6 @@ SINGLE_SOURCED = (
     "wfb_base_block",
     "finalize_wfb_status",
     "build_radio_block",
-    "radio_absent_block",
     "regulatory_domain",
     "read_regulatory_domain",
     "refresh_regulatory_domain",

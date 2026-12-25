@@ -10,7 +10,7 @@
 //! a profile that does not run the bus), so the reader logs at debug, retries on a
 //! backoff, and the routes degrade rather than fail. It only ever reads.
 //!
-//! The payload is served through `ados_swarmbus::publish::normalise_payload` rather
+//! The payload is served through `ados_link_model::swarm_feed::normalise_payload` rather
 //! than re-projected here. That crate owns the published shape and tests it; a
 //! second projection on this side is exactly how a producer and a consumer in one
 //! build come to disagree about a contract.

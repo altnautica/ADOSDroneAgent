@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::camera::{
     bounded_keyframe_interval, default_bitrate_kbps, default_codec, default_encoder, default_flip,
     default_fps, default_height, default_keyframe_interval, default_rotation, default_source,
-    default_width, CameraConfig, CameraProfile,
+    default_width, CameraConfig,
 };
 
 fn default_id() -> String {
@@ -266,7 +266,7 @@ impl ResolvedLeg {
             height: self.height,
             fps: self.fps,
             bitrate_kbps: self.bitrate_kbps,
-            thumbnail: CameraProfile::default(),
+            thumbnail: ados_link_model::encoder::EncoderSettings::default(),
             rotation: self.rotation,
             hflip: self.hflip,
             vflip: self.vflip,

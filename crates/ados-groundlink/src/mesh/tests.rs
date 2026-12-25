@@ -5,11 +5,10 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use super::gateway::{gateway_mode_for, gw_mode_args, pinned_gateway};
+use super::iface::published_mesh_adapter;
 #[cfg(unix)]
 use super::iface::{driver_mesh_iface, pick_mesh_iface};
-use super::iface::{published_mesh_adapter, ROLE_SIDECAR_MAX_AGE};
 #[cfg(unix)]
-use super::role_request::DIRECT_ROLE_REQUEST;
 use super::secure_join::{
     bat_member, channel_freq_mhz, mesh_passphrase, parse_iw_info, wpa_supplicant_conf,
 };
@@ -183,7 +182,7 @@ fn no_usable_publication_reads_as_none() {
     write_sidecar(dir.path(), "wfb-relay.json", r#"{"role":"relay"}"#);
     assert_eq!(published_mesh_adapter("relay", dir.path(), now), None);
     write_sidecar(dir.path(), "wfb-relay.json", r#"{"mesh_adapter":"wlan3"}"#);
-    let later = now + ROLE_SIDECAR_MAX_AGE + Duration::from_secs(5);
+    let later = now + ados_protocol::paths::max_age("wfb-relay").unwrap() + Duration::from_secs(5);
     assert_eq!(published_mesh_adapter("relay", dir.path(), later), None);
     write_sidecar(dir.path(), "wfb-relay.json", "{not json");
     assert_eq!(published_mesh_adapter("relay", dir.path(), now), None);
@@ -261,7 +260,7 @@ async fn missing_identity_asks_the_supervisor_for_direct() {
     });
     super::role_request::request_direct_role(&sock).await;
     let line = server.await.unwrap();
-    assert_eq!(line, format!("{DIRECT_ROLE_REQUEST}\n"));
+    assert!(line.ends_with('\n'));
     let request: serde_json::Value = serde_json::from_str(&line).unwrap();
     assert_eq!(
         request,

@@ -95,8 +95,9 @@ pub async fn tx_liveness_watchdog(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::{ChannelSourceMode, MAX_INJECT_TTL};
+    use crate::sources::MAX_INJECT_TTL;
     use ados_crsf_codec::channels::{CHANNEL_COUNT, CHANNEL_MID};
+    use ados_link_model::pic_view::ChannelSourceMode;
 
     fn counters() -> Arc<WireCounters> {
         Arc::new(WireCounters::default())

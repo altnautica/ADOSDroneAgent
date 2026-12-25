@@ -31,8 +31,7 @@ pub const STATE_V2_MAX_FRAME: usize = 1024 * 1024;
 /// rejects any frame whose `v` does not match this.
 ///
 /// **Exact-match, strict lockstep.** [`decode_v2`] skips a frame whose `v` is
-/// anything other than this, and the Python reader
-/// (`ados.core.ipc._decode_state_v2_body`) does the same; neither tolerates an
+/// anything other than this and does not tolerate an
 /// unknown key. So EVERY change to the body shape bumps the `state.v2` registry row
 /// (`contracts.toml`), which this constant reads, including a purely
 /// additive one — adding a field without bumping leaves two different payload

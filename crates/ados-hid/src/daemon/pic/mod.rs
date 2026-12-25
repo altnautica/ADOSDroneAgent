@@ -14,7 +14,6 @@
 use std::sync::{Arc, RwLock};
 
 use anyhow::Result;
-use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Mutex;
 
 use crate::buttons::{self, default_button_mapping};
@@ -24,62 +23,16 @@ use crate::pic_ipc;
 use ados_hmi::eventbus::ButtonEventBus;
 use ados_hmi::pic::PicArbiter;
 use ados_protocol::shutdown::Shutdown;
-
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-pic"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-pic"))
-        .try_init();
-}
-
-/// systemd readiness. No-op off Linux.
-#[cfg(target_os = "linux")]
-fn sd_ready() {
-    if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
-        tracing::debug!(error = %e, "sd_notify READY failed");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_ready() {}
-
-#[cfg(target_os = "linux")]
-fn sd_watchdog() {
-    let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_watchdog() {}
+use ados_service::{notify, signals};
 
 /// The `ados-pic` binary's entry point.
 pub fn run() -> std::process::ExitCode {
-    super::exit_code(serve())
+    ados_service::exit_code(serve())
 }
 
 #[tokio::main]
 async fn serve() -> Result<()> {
-    init_logging();
+    ados_service::logging::init("ados-pic");
     tracing::info!("ados-pic starting");
 
     let arbiter: pic_ipc::SharedArbiter = Arc::new(Mutex::new(PicArbiter::new()));
@@ -150,7 +103,7 @@ async fn serve() -> Result<()> {
 
     spawn_button_reader(mapping.clone(), button_bus.clone());
 
-    sd_ready();
+    notify::ready();
     tracing::info!(sock = %pic_sock().display(), "ados-pic ready");
 
     // Session watchdog: auto-release a stale PIC after the heartbeat timeout and
@@ -163,9 +116,8 @@ async fn serve() -> Result<()> {
     let mut keepalive = super::keepalive_interval();
     let control_sock = pic_sock();
 
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
-    let mut sighup = signal(SignalKind::hangup())?;
+    let mut stop = signals::StopSignals::new()?;
+    let reload = signals::reload_requests();
 
     loop {
         tokio::select! {
@@ -176,7 +128,7 @@ async fn serve() -> Result<()> {
             }
             _ = keepalive.tick() => {
                 if super::socket_answers(&control_sock, br#"{"op":"get_state"}"#).await {
-                    sd_watchdog();
+                    notify::watchdog();
                 } else {
                     tracing::warn!(
                         sock = %control_sock.display(),
@@ -184,19 +136,15 @@ async fn serve() -> Result<()> {
                     );
                 }
             }
-            _ = sighup.recv() => {
+            _ = reload.notified() => {
                 tracing::info!("SIGHUP: reloading button mapping");
                 let merged = load_button_mapping();
                 if let Ok(mut m) = mapping.write() {
                     *m = merged;
                 }
             }
-            _ = sigterm.recv() => {
-                tracing::info!("received SIGTERM");
-                break;
-            }
-            _ = sigint.recv() => {
-                tracing::info!("received SIGINT");
+            signal = stop.recv() => {
+                tracing::info!(signal, "stop signal received");
                 break;
             }
         }
@@ -243,27 +191,24 @@ fn read_buttons_block() -> Option<serde_norway::Value> {
 #[cfg(target_os = "linux")]
 const SIDECAR_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The board sidecar's text, read again every `every` until it is there: the
+/// The board sidecar, read again every `every` until it is there: the
 /// supervisor may publish it long after this daemon starts, and buttons must
 /// work from then on. Blocks its thread. Logs the first miss only.
 #[cfg(any(target_os = "linux", test))]
-fn wait_for_sidecar(board: &std::path::Path, every: std::time::Duration) -> String {
+fn wait_for_sidecar(board: &std::path::Path, every: std::time::Duration) -> serde_json::Value {
     let mut logged = false;
     loop {
-        match std::fs::read_to_string(board) {
-            Ok(text) => return text,
-            Err(e) => {
-                if !logged {
-                    logged = true;
-                    tracing::info!(
-                        sidecar = %board.display(),
-                        error = %e,
-                        "waiting for the board sidecar; no buttons until it is published"
-                    );
-                }
-                std::thread::sleep(every);
-            }
+        if let Some(doc) = crate::buttons::board::board_doc(board) {
+            return doc;
         }
+        if !logged {
+            logged = true;
+            tracing::info!(
+                sidecar = %board.display(),
+                "waiting for the board sidecar; no buttons until it is published"
+            );
+        }
+        std::thread::sleep(every);
     }
 }
 
@@ -287,8 +232,8 @@ fn spawn_button_reader(
 
     let board = ados_protocol::paths::board_json();
     tokio::task::spawn_blocking(move || {
-        let text = wait_for_sidecar(&board, SIDECAR_RETRY);
-        let lines = match button_lines(&text) {
+        let doc = wait_for_sidecar(&board, SIDECAR_RETRY);
+        let lines = match button_lines(&doc) {
             Ok(lines) => Some(lines),
             Err(skip) => {
                 match &skip {
@@ -301,7 +246,7 @@ fn spawn_button_reader(
                 None
             }
         };
-        let encoder = match encoder_lines(&text) {
+        let encoder = match encoder_lines(&doc) {
             Ok(encoder) => encoder,
             Err(skip) => {
                 match &skip {
@@ -310,9 +255,6 @@ fn spawn_button_reader(
                     }
                     EncoderSkip::Reserved { gpio } | EncoderSkip::Conflict { gpio } => {
                         tracing::warn!(gpio, "{}", skip.event())
-                    }
-                    EncoderSkip::SidecarUnreadable => {
-                        tracing::info!(sidecar = %board.display(), "{}", skip.event())
                     }
                 }
                 None
@@ -399,7 +341,7 @@ mod tests {
         std::fs::rename(&staged, &board).unwrap();
         assert_eq!(
             rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap(),
-            "{}"
+            serde_json::json!({})
         );
     }
 }

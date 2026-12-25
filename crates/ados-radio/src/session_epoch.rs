@@ -106,7 +106,7 @@ impl KeyEpochs {
         let Some(fingerprint) = ados_protocol::pair_proof::key_fingerprint(key) else {
             return Self::default();
         };
-        let path = crate::paths::wfb_key_dir()
+        let path = ados_link_model::keys::wfb_key_dir()
             .join("epoch")
             .join(format!("{fingerprint}.json"));
         OPEN.lock()
@@ -315,7 +315,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         let dir = tempfile::tempdir().unwrap();
-        std::env::set_var(crate::paths::WFB_KEY_DIR_ENV, dir.path());
+        std::env::set_var(ados_link_model::keys::WFB_KEY_DIR_ENV, dir.path());
         let key = dir.path().join("rx.key");
         std::fs::write(&key, [1u8; 64]).unwrap();
         KeyEpochs::for_key(&key).plane(0x0100, 1).raise(9);
@@ -323,7 +323,7 @@ mod tests {
         let repaired = KeyEpochs::for_key(&key).plane(0x0100, 1).floor();
         std::fs::write(&key, [1u8; 64]).unwrap();
         let restored = KeyEpochs::for_key(&key).plane(0x0100, 1).floor();
-        std::env::remove_var(crate::paths::WFB_KEY_DIR_ENV);
+        std::env::remove_var(ados_link_model::keys::WFB_KEY_DIR_ENV);
         assert_eq!((repaired, restored), (0, 9));
     }
 

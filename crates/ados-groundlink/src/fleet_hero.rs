@@ -49,7 +49,7 @@ pub struct FleetHero {
 }
 
 /// The bare filename of the published selection under the run directory.
-const FLEET_HERO_FILENAME: &str = "fleet-hero.json";
+const FLEET_HERO_FILENAME: &str = ados_protocol::paths::FLEET_HERO_JSON;
 
 /// The path to use, honouring `ADOS_RUN_DIR` so a test (or a non-root dev host)
 /// can redirect the tmpfs layout.
@@ -81,8 +81,9 @@ pub fn write_hero_to(path: &Path, slot: u8, device_id: &str) -> std::io::Result<
 /// same for all of them, and treating a malformed file as "no selection" is the
 /// only reading that cannot point the fan-out somewhere arbitrary.
 pub fn read_hero_from(path: &Path) -> Option<FleetHero> {
-    let body = std::fs::read(path).ok()?;
-    let hero: FleetHero = serde_json::from_slice(&body).ok()?;
+    let hero: FleetHero =
+        ados_protocol::sidecar::read_fresh_from(path, "fleet-hero", std::time::SystemTime::now())
+            .fresh()?;
     if hero.v != FLEET_HERO_SIDECAR_VERSION {
         return None;
     }
@@ -109,7 +110,8 @@ fn now_unix_ms() -> u64 {
 /// default link id 0, which no drone transmits on, and captured nothing.
 pub fn served_video_link_id() -> Option<u32> {
     let fleet_id =
-        ados_radio::config::WfbConfig::load_from(&ados_protocol::paths::config_path()).fleet_id;
+        ados_link_model::config::WfbConfig::load_from(&ados_protocol::paths::config_path())
+            .fleet_id;
     served_video_link_id_from(
         fleet_id,
         Path::new(&hero_path()),
@@ -128,7 +130,7 @@ pub fn served_video_link_id_from(
         .map(|s| s.slot)
         .min()?;
     let slot = crate::fanout::resolve_fanout_slot(primary, hero_path, registry_path);
-    Some(ados_radio::config::link_id(fleet_id, slot))
+    Some(ados_link_model::config::link_id(fleet_id, slot))
 }
 
 #[cfg(test)]
@@ -225,12 +227,12 @@ mod tests {
         // The primary (lowest slot) until a hero is published.
         assert_eq!(
             served_video_link_id_from(1, &hero, &registry),
-            Some(ados_radio::config::link_id(1, 1))
+            Some(ados_link_model::config::link_id(1, 1))
         );
         write_hero_to(&hero, 2, "drone-b").unwrap();
         assert_eq!(
             served_video_link_id_from(1, &hero, &registry),
-            Some(ados_radio::config::link_id(1, 2))
+            Some(ados_link_model::config::link_id(1, 2))
         );
     }
 }

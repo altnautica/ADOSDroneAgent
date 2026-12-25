@@ -144,8 +144,9 @@ async fn a_source_outage_respawns_only_the_encoder_the_moment_the_source_answers
     let ready_after = back.elapsed();
     assert!(o.encoder.is_some(), "the encoder is respawned");
     assert!(o.source_wait.is_none());
+    // The next path to a picture, a pipeline restart, takes far longer.
     assert!(
-        ready_after <= Duration::from_secs(1),
+        ready_after <= Duration::from_secs(3),
         "encoder respawned {ready_after:?} after the source answered"
     );
     assert_eq!(

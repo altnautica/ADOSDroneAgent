@@ -14,6 +14,7 @@
 
 use std::path::Path;
 
+use ados_protocol::commands::{self, CommandError, VideoSourceCommand};
 use ados_protocol::ipc::{bind_command_socket, serve_rpc};
 use serde_json::{json, Value};
 use tokio::sync::watch;
@@ -128,32 +129,33 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
 /// small + testable: the config write + restart are the only side effects, both
 /// driven through the injected [`ProcessManager`] and the config path constants.
 async fn dispatch(req: &[u8], pm: &dyn ProcessManager) -> Value {
-    let parsed: Value = match serde_json::from_slice(req) {
-        Ok(v) => v,
-        Err(_) => return json!({"ok": false, "error": "E_PARSE"}),
-    };
-    let op = parsed.get("op").and_then(Value::as_str).unwrap_or("");
     // The owner attributed to the incoming legs. A `video.cameras.set` (the
     // operator surface) is always the operator. A `video.source.set` (a driver
     // plugin) carries the plugin id the plugin host stamps, or the generic
     // `plugin` bucket when none was stamped, and can never write as the operator:
     // the merge lets only the operator replace the operator's legs.
-    let owner = match op {
-        "video.cameras.set" => bind::keys::OPERATOR_OWNER,
-        "video.source.set" => parsed
-            .get("owner")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("plugin"),
-        _ => return json!({"ok": false, "error": "E_UNKNOWN_OP", "op": op}),
+    let (owner, cameras) = match commands::parse(req) {
+        Ok(VideoSourceCommand::CamerasSet { cameras }) => {
+            (bind::keys::OPERATOR_OWNER.to_string(), cameras)
+        }
+        Ok(VideoSourceCommand::SourceSet { owner, cameras }) => {
+            if owner.as_deref() == Some(bind::keys::OPERATOR_OWNER) {
+                return json!({
+                    "ok": false, "error": "E_ARGS",
+                    "reason": "owner_conflict: a plugin source write cannot claim the operator owner",
+                });
+            }
+            let owner = owner.filter(|o| !o.is_empty());
+            (owner.unwrap_or_else(|| "plugin".to_string()), cameras)
+        }
+        Err(CommandError::UnknownOp(op)) => {
+            return json!({"ok": false, "error": "E_UNKNOWN_OP", "op": op})
+        }
+        Err(CommandError::Malformed(reason)) => {
+            return json!({"ok": false, "error": "E_PARSE", "reason": reason})
+        }
     };
-    if op == "video.source.set" && owner == bind::keys::OPERATOR_OWNER {
-        return json!({
-            "ok": false, "error": "E_ARGS",
-            "reason": "owner_conflict: a plugin source write cannot claim the operator owner",
-        });
-    }
-    let Some((cameras, legs)) = parsed.get("cameras").and_then(|c| Some((c, c.as_array()?))) else {
+    let Some((cameras, legs)) = cameras.as_ref().and_then(|c| Some((c, c.as_array()?))) else {
         return json!({"ok": false, "error": "E_ARGS", "reason": "cameras must be an array"});
     };
     if legs.is_empty() {
@@ -218,7 +220,7 @@ async fn dispatch(req: &[u8], pm: &dyn ProcessManager) -> Value {
     // video pipeline so it resolves + serves the new source list. A write that
     // names another owner's leg, or a plugin primary over the operator's, is
     // refused whole with nothing written.
-    match bind::keys::persist_video_cameras(&ados_protocol::paths::config_path(), cameras, owner) {
+    match bind::keys::persist_video_cameras(&ados_protocol::paths::config_path(), cameras, &owner) {
         bind::keys::CamerasPersist::Written => {}
         bind::keys::CamerasPersist::Refused(reason) => {
             return json!({"ok": false, "error": "E_ARGS", "reason": reason});

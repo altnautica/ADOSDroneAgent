@@ -237,10 +237,11 @@ pub async fn run_rx<R: AsyncRead + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::{ChannelSourceMode, MAX_INJECT_TTL};
+    use crate::sources::MAX_INJECT_TTL;
     use ados_crsf_codec::channels::{unpack_channels, CHANNEL_COUNT, PACKED_SIZE};
     use ados_crsf_codec::frame::{build_frame, ADDR_FLIGHT_CONTROLLER};
     use ados_crsf_codec::telemetry::{build_telemetry_frame, Telemetry};
+    use ados_link_model::pic_view::ChannelSourceMode;
 
     fn inject_merge() -> Arc<Mutex<SourceMerge>> {
         Arc::new(Mutex::new(SourceMerge::new(ChannelSourceMode::Inject)))

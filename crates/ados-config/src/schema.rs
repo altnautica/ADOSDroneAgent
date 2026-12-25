@@ -471,15 +471,10 @@ mod tests {
         .unwrap();
         let eff = effective(&cfg).unwrap();
         assert!(eff.get("server").is_none());
-        assert!(eff.pointer("/pairing/convex_url").is_none());
-        assert!(eff.pointer("/pairing/beacon_interval").is_none());
+        assert!(eff.get("pairing").is_none());
         assert!(eff.pointer("/video/cloud_relay_url").is_none());
         assert_eq!(eff["discovery"], json!({"mdns_enabled": false}));
         assert!(eff.pointer("/swarm/role").is_none());
-        assert_eq!(
-            eff.pointer("/pairing/state_path").and_then(Value::as_str),
-            Some("/etc/ados/pairing.json")
-        );
         let s: Separation = load_slice(&cfg, "/swarm/separation").unwrap();
         assert_eq!(s.hard_m, 2);
     }

@@ -7,51 +7,19 @@
 
 mod signals;
 
-use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ados_protocol::service_notify::{self, LoopWatchdog};
 use ados_protocol::shutdown::Shutdown;
+use ados_service::notify::{self, LoopWatchdog};
 use tokio::sync::Notify;
 
 use crate::config::{AgentVideoConfig, CameraConfig};
 use crate::orchestrator::VideoOrchestrator;
 
-/// Directory the mediamtx config is written into.
-const CONFIG_DIR: &str = "/etc/ados";
-
 /// How long the encoder probe may take before the unit counts as stuck.
 const PROBE_BUDGET: Duration = Duration::from_secs(120);
-
-fn init_tracing() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-video"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-video"))
-        .try_init();
-}
 
 /// Run the `ados-video` daemon to completion.
 pub fn run() -> ExitCode {
@@ -72,7 +40,7 @@ pub fn run() -> ExitCode {
 }
 
 async fn run_async() {
-    init_tracing();
+    ados_service::logging::init("ados-video");
 
     // First of all: a camera enumerating while the service starts signals
     // SIGUSR1, whose default action would end it.
@@ -84,7 +52,7 @@ async fn run_async() {
 
     // Ready before the gates below: systemd reads an exit without it as a failed
     // start, and the idle exits are clean ones.
-    service_notify::ready();
+    notify::ready();
     let watchdog = LoopWatchdog::from_env(1);
 
     let config_path = ados_protocol::paths::config_path();
@@ -118,7 +86,8 @@ async fn run_async() {
         _ = shutdown.wait() => return,
     };
     drop(probing);
-    let mut orch = VideoOrchestrator::new(config, camera_cfg, Path::new(CONFIG_DIR), env);
+    let mut orch =
+        VideoOrchestrator::new(config, camera_cfg, &ados_protocol::paths::etc_dir(), env);
     orch.mediamtx
         .set_api_key_path(ados_protocol::mediamtx_api::key_path());
     orch.mediamtx

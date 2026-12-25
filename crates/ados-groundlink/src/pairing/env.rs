@@ -61,7 +61,7 @@ impl PairingEnv {
             mesh_id_path: PathBuf::from(paths::MESH_ID_PATH),
             mesh_psk_path: PathBuf::from(paths::MESH_PSK_PATH),
             receiver_info_path: PathBuf::from(paths::MESH_RECEIVER_JSON),
-            wfb_rx_key_path: ados_radio::paths::wfb_rx_key(),
+            wfb_rx_key_path: ados_link_model::keys::wfb_rx_key(),
             pair_events_path: PathBuf::from(paths::run_path("pair-events.jsonl")),
             arp_table: PathBuf::from("/proc/net/arp"),
             udp_port: PAIR_UDP_PORT,
@@ -94,7 +94,7 @@ impl PairingEnv {
     /// The current config values.
     pub fn settings(&self) -> PairingSettings {
         let gs = GroundStationConfig::load_from(&self.config_path);
-        let wfb = ados_radio::config::WfbConfig::load_from(&self.config_path);
+        let wfb = ados_link_model::config::WfbConfig::load_from(&self.config_path);
         PairingSettings {
             device_id: agent_device_id(&self.config_path),
             psk_path: PathBuf::from(gs.mesh.shared_key_path),

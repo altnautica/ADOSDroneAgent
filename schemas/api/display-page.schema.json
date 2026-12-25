@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "active_page": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "available": {
+      "description": "Whether a display service has published its state.",
+      "type": "boolean"
+    },
+    "modal_stack": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "available",
+    "active_page",
+    "modal_stack"
+  ],
+  "title": "DisplayPage",
+  "type": "object"
+}

@@ -178,23 +178,13 @@ impl Step for RtlRegulatory {
             tracing::info!(?posture, "RTL operating-region options already current");
             return StepOutcome::Ok;
         }
-        if let Err(e) = write_file(path, &body) {
+        if let Err(e) = ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644) {
             tracing::warn!(error = %e, "failed to write RTL operating-region options");
             return StepOutcome::Failed(format!("could not write {MODPROBE_CONF_PATH}: {e}"));
         }
         tracing::info!(?posture, "wrote RTL operating-region driver options");
         StepOutcome::Ok
     }
-}
-
-/// Write `body` to `path` atomically (tmp + rename), creating the parent dir.
-fn write_file(path: &Path, body: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("conf.tmp");
-    std::fs::write(&tmp, body.as_bytes())?;
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

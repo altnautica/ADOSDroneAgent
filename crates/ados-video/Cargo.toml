@@ -17,7 +17,9 @@ name = "ados-video"
 path = "src/main.rs"
 
 [dependencies]
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
 # The sim-clock relay socket the SEI tap follows on a simulated node.
 ados-time = { workspace = true }
@@ -31,13 +33,11 @@ serde_json = { workspace = true }
 serde_norway = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 time = { version = "0.3", features = ["std", "formatting", "macros"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { workspace = true }
-tracing-journald = { workspace = true }
 # Read-only mapping of the vision engine's frame rings for the framebus:// input.
 memmap2 = { workspace = true }
 

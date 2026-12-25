@@ -45,12 +45,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          # ground-station extra carries Pillow + luma, which the OLED/LCD/
-          # widget UI test modules import at collection time. The vision extra
+          # The vision extra
           # carries numpy, which the detection-decode test imports at collection
           # time (it is a pure numpy test; the sidecar's device runtime stays
           # lazy so no on-device inference package is needed here).
-          pip install -e ".[dev,ground-station,vision]"
+          pip install -e ".[dev,vision]"
 
       # `ruff check .`, not `ruff check src/ tests/`.
       #
@@ -58,8 +57,8 @@ jobs:
       # lint this repository runs: scripts/emit_config_schema.py,
       # scripts/emit_manifest_schema.py, the two
       # crates/**/tests/interop/generate_fixtures.py generators, and the whole
-      # of tools/api-conformance/ and tools/logd-conformance/ — two test
-      # harnesses with their own pytest suites. `.` picks up those paths and
+      # of tools/logd-conformance/ — a test
+      # harness with its own pytest suite. `.` picks up those paths and
       # the tree is already clean at that scope, so widening it costs nothing
       # and closes the gap. (dashboard/ and cockpit/ hold no Python at all;
       # they are Vite/TypeScript, so they were never the omission.)
@@ -85,9 +84,7 @@ jobs:
         if: matrix.python-version == '3.11'
         run: |
           set -uo pipefail
-          FILES='tests/test_mavlink_proxy_flag_defaults_agree.py
-          tests/test_conformance_cases_are_served.py
-          tests/test_board_sidecar.py'
+          FILES='tests/test_mavlink_proxy_flag_defaults_agree.py'
           # `|| true` is load-bearing, not decoration. A `run:` step executes
           # under `bash -e`, and an assignment from a failing command takes
           # that command's status, so a non-zero pytest (including exit 5, "no
@@ -172,8 +169,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          # Base dev extra only, deliberately: the optional ground-station and
-          # vision extras change which third-party modules resolve, which
+          # Base dev extra only, deliberately: the optional
+          # vision extra changes which third-party modules resolve, which
           # changes the error count for reasons that have nothing to do with
           # this codebase. The ceilings below were measured in exactly this
           # environment.
@@ -190,11 +187,8 @@ jobs:
           fail=0
 
           # package<TAB>ceiling, measured with mypy 2.3.1 on a .[dev] install
-          CEILINGS='src/ados/hal 0
-          src/ados/setup 16
-          src/ados/sdk 12
-          src/ados/plugins 81
-          src/ados/api 34'
+          CEILINGS='src/ados/sdk 12
+          src/ados/plugins 81'
 
           checked=0
           while read -r pkg ceiling; do
@@ -232,7 +226,7 @@ jobs:
 
           # The loop having run is part of the assertion: a quoting mistake in
           # the table would otherwise make this job check nothing and pass.
-          if [ "$checked" -lt 5 ]; then
+          if [ "$checked" -lt 2 ]; then
             echo "FAIL: only $checked package(s) checked; the ceiling table did not parse."
             fail=1
           fi
@@ -261,7 +255,7 @@ jobs:
       - name: Python advisories (pip-audit)
         run: |
           python -m pip install --upgrade pip setuptools
-          pip install ".[ground-station,vision]" pip-audit
+          pip install ".[vision]" pip-audit
           pip-audit --skip-editable
 
   # The prebuilt catalog's signing coverage is a checked fact, not an

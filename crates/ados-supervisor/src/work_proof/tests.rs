@@ -190,8 +190,8 @@ async fn a_router_whose_frame_count_stops_is_stalled_while_it_keeps_publishing()
     );
 }
 
-#[tokio::test]
-async fn the_vision_engine_is_judged_on_frames_consumed_while_its_input_delivers() {
+#[test]
+fn the_vision_engine_is_judged_on_frames_consumed_while_its_input_delivers() {
     let dir = tempfile::tempdir().unwrap();
     let sidecar = dir.path().join("vision-status.json");
     let write = |frames: u64, live: u32| {
@@ -209,7 +209,7 @@ async fn the_vision_engine_is_judged_on_frames_consumed_while_its_input_delivers
     let mut verdict = WorkVerdict::Unknown;
     for pass in 0..=8u32 {
         write(100 + u64::from(pass) * 50, 1);
-        let reading = read_vision_work_counter(&sidecar).await;
+        let reading = read_vision_work_counter(&sidecar);
         assert_eq!(reading, Some(100 + u64::from(pass) * 50));
         verdict = wp.observe(VISION_UNIT, reading, t0 + Duration::from_secs(5) * pass);
     }
@@ -218,14 +218,14 @@ async fn the_vision_engine_is_judged_on_frames_consumed_while_its_input_delivers
     // No input delivering (no camera, or the tap went silent): no verdict,
     // however long it lasts.
     write(500, 0);
-    assert_eq!(read_vision_work_counter(&sidecar).await, None);
+    assert_eq!(read_vision_work_counter(&sidecar), None);
 
     // A live input with a frozen count: the engine stopped consuming.
     let mut wp = WorkProof::new();
     write(900, 1);
     let mut verdict = WorkVerdict::Unknown;
     for pass in 0..=6u32 {
-        let reading = read_vision_work_counter(&sidecar).await;
+        let reading = read_vision_work_counter(&sidecar);
         verdict = wp.observe(VISION_UNIT, reading, t0 + Duration::from_secs(5) * pass);
     }
     assert_eq!(
@@ -237,7 +237,7 @@ async fn the_vision_engine_is_judged_on_frames_consumed_while_its_input_delivers
 
     // No sidecar at all (vision off, or not started yet): no reading.
     assert_eq!(
-        read_vision_work_counter(&dir.path().join("absent.json")).await,
+        read_vision_work_counter(&dir.path().join("absent.json")),
         None
     );
 }
@@ -316,8 +316,8 @@ async fn a_drone_bus_whose_beacons_stop_is_stalled_while_it_keeps_publishing() {
     );
 }
 
-#[tokio::test]
-async fn an_idle_crsf_lane_is_never_judged_and_a_live_one_is_judged_on_rc_frames() {
+#[test]
+fn an_idle_crsf_lane_is_never_judged_and_a_live_one_is_judged_on_rc_frames() {
     let dir = tempfile::tempdir().unwrap();
     let sidecar = dir.path().join("crsf-stats.json");
     let write = |source: Option<&str>, total: Option<u64>| {
@@ -338,7 +338,7 @@ async fn an_idle_crsf_lane_is_never_judged_and_a_live_one_is_judged_on_rc_frames
     let t0 = Instant::now();
     write(None, Some(5_000));
     for pass in 0..=12u32 {
-        let reading = read_crsf_work_counter(&sidecar).await;
+        let reading = read_crsf_work_counter(&sidecar);
         assert_eq!(reading, None);
         assert_eq!(
             wp.observe(CRSF_UNIT, reading, t0 + Duration::from_secs(5) * pass),
@@ -347,14 +347,14 @@ async fn an_idle_crsf_lane_is_never_judged_and_a_live_one_is_judged_on_rc_frames
     }
     // A lane standing by for another mode carries no count at all.
     write(Some("hid"), None);
-    assert_eq!(read_crsf_work_counter(&sidecar).await, None);
+    assert_eq!(read_crsf_work_counter(&sidecar), None);
 
     // A live source: the RC frame count is the verdict, and a frozen one
     // across the window is a stalled lane.
     write(Some("hid"), Some(5_000));
     let mut verdict = WorkVerdict::Unknown;
     for pass in 0..=6u32 {
-        let reading = read_crsf_work_counter(&sidecar).await;
+        let reading = read_crsf_work_counter(&sidecar);
         assert_eq!(reading, Some(5_000));
         verdict = wp.observe(CRSF_UNIT, reading, t0 + Duration::from_secs(5) * pass);
     }
@@ -365,7 +365,7 @@ async fn an_idle_crsf_lane_is_never_judged_and_a_live_one_is_judged_on_rc_frames
         }
     );
     assert_eq!(
-        read_crsf_work_counter(&dir.path().join("absent.json")).await,
+        read_crsf_work_counter(&dir.path().join("absent.json")),
         None
     );
 }

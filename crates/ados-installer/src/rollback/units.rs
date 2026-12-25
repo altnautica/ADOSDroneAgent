@@ -14,7 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::transaction::copy_durable;
-use crate::{env, fault};
+use crate::fault;
 
 /// The unit names a run may touch: the units shipped in `shipped` (the new
 /// release's unit dir) and the retired set it prunes.
@@ -95,12 +95,8 @@ pub fn snapshot_units(systemd_dir: &Path, names: &[String], dest: &Path) -> io::
             }
         }
     }
-    env::write_atomic_durable(&dest.join(LINKS), links.as_bytes(), None)?;
-    env::write_atomic_durable(
-        &dest.join(SCOPE),
-        (names.join("\n") + "\n").as_bytes(),
-        None,
-    )
+    ados_protocol::sidecar::write_durable(&dest.join(LINKS), links.as_bytes())?;
+    ados_protocol::sidecar::write_durable(&dest.join(SCOPE), (names.join("\n") + "\n").as_bytes())
 }
 
 /// The units in the snapshot's scope that did not exist when it was taken. One
@@ -129,7 +125,7 @@ pub fn restore_units(systemd_dir: &Path, snapshot: &Path) -> io::Result<()> {
         let saved = snapshot.join(FILES).join(name);
         let unit = systemd_dir.join(name);
         if saved.is_file() {
-            env::write_atomic_durable(&unit, &std::fs::read(&saved)?, Some(0o644))?;
+            ados_protocol::sidecar::write_atomic(&unit, &std::fs::read(&saved)?, 0o644)?;
         } else if unit.symlink_metadata().is_ok() {
             std::fs::remove_file(&unit)?;
         }

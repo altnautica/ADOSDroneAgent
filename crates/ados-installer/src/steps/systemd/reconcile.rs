@@ -348,7 +348,6 @@ pub(super) fn reconcile_radiod_unit() {
 /// The systemd drop-in directory + body that bind the native control surface to
 /// the LAN port as the front. Pure so the body is unit-testable.
 pub(super) const FRONT_CONTROL_DROPIN_DIR: &str = "/etc/systemd/system/ados-control.service.d";
-pub(super) const FRONT_API_DROPIN_DIR: &str = "/etc/systemd/system/ados-api.service.d";
 pub(super) const FRONT_DROPIN_NAME: &str = "front.conf";
 
 /// The control drop-in body: bind the native surface to the LAN port the GCS
@@ -357,34 +356,20 @@ pub(super) fn front_control_dropin_body() -> &'static str {
     "[Service]\nEnvironment=ADOS_CONTROL_PORT=8080\n"
 }
 
-/// The api drop-in body: keep the residual API off the LAN port, on the
-/// internal Unix socket the front proxies to.
-/// The front proxies to the residual API's internal socket
-/// (`api-internal` in the path registry), which must match the Rust proxy
-/// default + the Python `internal_socket_path` reader. The registered path, not
-/// the resolved one: the unit runs on a Linux node, whatever host this is.
-pub(super) fn front_api_dropin_body() -> String {
-    format!(
-        "[Service]\nEnvironment=ADOS_API_INTERNAL_SOCKET={}\n",
-        ados_protocol::paths::socket("api-internal")
-            .map(|s| s.path)
-            .unwrap_or_default()
-    )
-}
-
-/// Write the LAN-front drop-ins: the native control surface owns the LAN port
-/// (:8080) and the residual API sits behind it on an internal Unix socket. The
-/// front is unconditional — it is the only LAN surface that answers the
-/// migrated routes. Runs its own `daemon-reload` (the flow's earlier reload
-/// predates these files); the actual unit restart is the start step's
+/// Write the LAN-front drop-in: the native control surface owns the LAN port
+/// (:8080). It is unconditional — the front is the only LAN surface.
+/// Runs its own `daemon-reload` (the flow's earlier reload
+/// predates this file); the actual unit restart is the start step's
 /// supervisor cycle. Idempotent; a partial state self-heals on the next install.
 pub(super) fn reconcile_front_unit() {
-    let control_dropin = Path::new(FRONT_CONTROL_DROPIN_DIR).join(FRONT_DROPIN_NAME);
-    let api_dropin = Path::new(FRONT_API_DROPIN_DIR).join(FRONT_DROPIN_NAME);
-    let _ = std::fs::create_dir_all(FRONT_CONTROL_DROPIN_DIR);
-    let _ = write_atomic(&control_dropin, front_control_dropin_body());
-    let _ = std::fs::create_dir_all(FRONT_API_DROPIN_DIR);
-    let _ = write_atomic(&api_dropin, front_api_dropin_body());
+    let dropin = Path::new(FRONT_CONTROL_DROPIN_DIR).join(FRONT_DROPIN_NAME);
+    // Atomic: an interrupted install never leaves the control surface on the
+    // wrong LAN port with an empty `ADOS_CONTROL_PORT`.
+    let _ = ados_protocol::sidecar::write_atomic(
+        &dropin,
+        front_control_dropin_body().as_bytes(),
+        0o644,
+    );
     let _ = exec::run("systemctl", &["daemon-reload"]);
     tracing::info!("native control surface bound to the LAN port");
 }

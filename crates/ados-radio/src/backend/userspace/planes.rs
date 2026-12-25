@@ -25,11 +25,11 @@ use tokio::task::JoinHandle;
 
 use super::client::RadiodClient;
 use super::rxlink::RxLink;
-use crate::hop::caps::LinkPhy;
-use crate::link_quality::LinkStats;
 use crate::process::TxPlaneCounters;
 use crate::session_epoch::{KeyEpochs, PlaneEpochs};
 use crate::tx_liveness::TxPkt;
+use ados_link_model::hop::caps::LinkPhy;
+use ados_link_model::link_quality::LinkStats;
 
 mod io;
 pub(crate) mod on_air;

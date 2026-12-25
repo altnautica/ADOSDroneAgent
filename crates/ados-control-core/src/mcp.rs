@@ -49,9 +49,9 @@ pub const DEFAULT_MCP_TOKEN_PATH: &str = "/etc/ados/mcp-token.json";
 pub const MCP_TOKEN_HEADER: &str = "x-ados-mcp-token";
 
 /// The header the front stamps with the verified token's granted scope groups
-/// (comma-joined) after admitting an MCP token. Like [`crate::serve::ONBOX_HEADER`]
-/// it is STRIPPED from every inbound request first, then set only on a verified
-/// token, so a client-supplied value can never be spoofed in.
+/// (comma-joined) after admitting an MCP token. It is STRIPPED from every
+/// inbound request first, then set only on a verified token, so a
+/// client-supplied value can never be spoofed in.
 pub const MCP_SCOPES_HEADER: &str = "x-ados-mcp-scopes";
 
 /// Salt length in bytes (128-bit): folded into the token key so a rotation
@@ -304,7 +304,7 @@ impl McpTokenStore {
     fn persist(&self, doc: &McpTokenDoc) -> std::io::Result<()> {
         let body =
             serde_json::to_vec_pretty(doc).map_err(|e| std::io::Error::other(e.to_string()))?;
-        crate::pairing_store::atomic_write_0600(&self.path, &body)
+        ados_protocol::sidecar::write_atomic(&self.path, &body, 0o600)
     }
 }
 

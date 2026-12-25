@@ -10,15 +10,15 @@ use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use ados_link_model::config::WfbConfig;
+use ados_link_model::hop::{hop_announce_delay_ms, respawn_channel, HopState};
+use ados_link_model::link_proof::RxProof;
+use ados_link_model::link_quality::LinkStats;
 use ados_protocol::shutdown::Shutdown;
 use ados_radio::channel::{pick_from_ranking, standard_channels};
-use ados_radio::config::WfbConfig;
 use ados_radio::daemon::hop_supervisor::{
     async_trait, emit_presence_beacons_on, run_hop_loop, ControlPlane, HopContext, HopRadio,
 };
-use ados_radio::hop::{hop_announce_delay_ms, respawn_channel, HopState};
-use ados_radio::link_proof::RxProof;
-use ados_radio::link_quality::LinkStats;
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
 use tokio::time::{sleep, Duration, Instant};
 
@@ -310,7 +310,7 @@ pub async fn service(w: Shared, d: Arc<Drone>) {
             proof_reference: Instant::now().into_std(),
             operating_channel: operating.clone(),
             state: d.state.clone(),
-            caps: Arc::new(ados_radio::hop::caps::CapsExchange::new(DRONE_ID)),
+            caps: Arc::new(ados_link_model::hop::caps::CapsExchange::new(DRONE_ID)),
         };
         // The per-bring-up cancel: production fires it only on a service
         // shutdown and aborts the tasks on a respawn, as here.

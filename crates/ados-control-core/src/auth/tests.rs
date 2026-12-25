@@ -122,7 +122,7 @@ fn shutdown_is_refused_over_the_relay() {
 /// A denylist entry that matches no served path is the defect this guard
 /// exists for: it reads as protection while the real route is open. Every
 /// literal must resolve against the committed route table, which covers
-/// both the native surface and the residual FastAPI one.
+/// every route the front serves.
 #[test]
 fn every_denylisted_path_is_a_route_something_actually_serves() {
     let table = include_str!("../../../../docs/api-surface.md");
@@ -260,6 +260,7 @@ fn is_public_is_exactly_the_exempt_paths() {
         "/api/v1/fc-setup/stream",
         "/api/vision/detections/ws",
         "/api/mavlink/ws",
+        "/api/v1/setup/cloudflare/logs",
     ] {
         assert!(is_public(p), "{p} should be public");
     }

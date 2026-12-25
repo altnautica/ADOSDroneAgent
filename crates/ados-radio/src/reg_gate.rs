@@ -12,7 +12,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::adapter;
-use crate::config::{RegulatoryConfig, WfbConfig};
+use ados_link_model::config::{RegulatoryConfig, WfbConfig};
 
 /// Fixed retry (seconds) for every bring-up park: regulatory-blocked, no
 /// injection adapter, channel or PHY that did not land, spawn failure. Fixed
@@ -143,7 +143,7 @@ impl Posture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::RegulatoryMode;
+    use ados_link_model::config::RegulatoryMode;
 
     #[test]
     fn reg_gate_ok_proceeds() {

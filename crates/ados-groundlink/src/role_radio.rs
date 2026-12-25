@@ -5,7 +5,7 @@
 //! forwarder left on whatever channel the driver last used hears the drone only
 //! by luck. The adapter with the `mesh` role is left to the mesh carrier.
 
-use ados_radio::config::WfbConfig;
+use ados_link_model::config::WfbConfig;
 use serde_json::json;
 
 use crate::adapter_plan::Resolution;

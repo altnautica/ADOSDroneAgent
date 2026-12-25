@@ -14,8 +14,8 @@ use crate::bind::orchestrator::BindOrchestrator;
 use crate::config::AgentConfig;
 use crate::process_manager::{select, ProcessManager};
 use crate::registry::{build_specs, Category, ServiceSpec, ServiceState, PARKED_RETRY_COOLDOWN};
-use crate::sdnotify::MonitorProgress;
 use ados_protocol::units::Install;
+use ados_service::progress::MonitorProgress;
 
 mod adoption;
 mod monitor;

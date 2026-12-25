@@ -23,54 +23,14 @@ use anyhow::Result;
 
 use crate::conf;
 
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-display"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-display"))
-        .try_init();
-}
-
-#[cfg(target_os = "linux")]
-fn sd_ready() {
-    if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
-        tracing::debug!(error = %e, "sd_notify READY failed");
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn sd_watchdog() {
-    let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
-}
-
 /// The `ados-display` binary's entry point.
 pub fn run() -> std::process::ExitCode {
-    super::exit_code(serve())
+    ados_service::exit_code(serve())
 }
 
 #[tokio::main]
 async fn serve() -> Result<()> {
-    init_logging();
+    ados_service::logging::init("ados-display");
     tracing::info!("ados-display starting");
 
     // Probe the bound SPI-LCD framebuffer (driver-name match + supported bpp).
@@ -107,7 +67,7 @@ async fn run_linux(
 
     // Ready before the probe: a notify unit that exits without it is a failed
     // start, and a node with no panel bound is a clean exit.
-    sd_ready();
+    ados_service::notify::ready();
 
     let sys_root = Path::new(fb_geometry::SYS_GRAPHICS_DIR);
     let Some(FbMatch {

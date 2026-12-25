@@ -182,22 +182,6 @@ fn exit_code(rc: i32) -> ExitCode {
     u8::try_from(rc).map_or(ExitCode::FAILURE, ExitCode::from)
 }
 
-/// Resolves on SIGTERM or SIGINT.
-async fn stop_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        if let Ok(mut term) = signal(SignalKind::terminate()) {
-            tokio::select! {
-                _ = term.recv() => {}
-                _ = tokio::signal::ctrl_c() => {}
-            }
-            return;
-        }
-    }
-    let _ = tokio::signal::ctrl_c().await;
-}
-
 /// The `ados-kiosk` service. See the [module docs](super).
 pub async fn run() -> ExitCode {
     // Signature first: an edit landing between it and the load is then seen
@@ -226,8 +210,7 @@ pub async fn run() -> ExitCode {
     {
         let (shutdown, current) = (shutdown.clone(), current.clone());
         tokio::spawn(async move {
-            stop_signal().await;
-            tracing::info!("kiosk_service_signal_stop");
+            ados_service::signals::stop_requested().await;
             shutdown.request();
             if let Some(stop) = current.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                 stop.request();

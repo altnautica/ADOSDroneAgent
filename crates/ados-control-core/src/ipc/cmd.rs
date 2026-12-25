@@ -37,11 +37,11 @@ pub enum CmdFailure {
     BadReply,
 }
 
-/// Send `request` as one line and return the first line of the reply, all
+/// Send `request` (a socket's typed command, [`ados_protocol::commands`]) as one line and return the first line of the reply, all
 /// within `bound`.
 pub async fn roundtrip_line(
     socket: &Path,
-    request: &Value,
+    request: &(impl serde::Serialize + ?Sized),
     bound: Duration,
 ) -> Result<String, CmdFailure> {
     let mut line = serde_json::to_vec(request).map_err(|_| CmdFailure::BadReply)?;
@@ -88,7 +88,7 @@ pub async fn roundtrip_line(
 /// [`roundtrip_line`] with the reply decoded as JSON.
 pub async fn roundtrip(
     socket: &Path,
-    request: &Value,
+    request: &(impl serde::Serialize + ?Sized),
     bound: Duration,
 ) -> Result<Value, CmdFailure> {
     let line = roundtrip_line(socket, request, bound).await?;
@@ -98,7 +98,7 @@ pub async fn roundtrip(
 /// [`roundtrip`], keeping only a JSON-object reply.
 pub async fn roundtrip_object(
     socket: &Path,
-    request: &Value,
+    request: &(impl serde::Serialize + ?Sized),
     bound: Duration,
 ) -> Result<serde_json::Map<String, Value>, CmdFailure> {
     match roundtrip(socket, request, bound).await? {

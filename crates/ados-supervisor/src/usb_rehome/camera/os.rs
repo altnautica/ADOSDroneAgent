@@ -115,10 +115,9 @@ impl CameraOs for LinuxOs {
     }
 
     async fn camera_state(&self) -> Option<serde_json::Value> {
-        let txt = tokio::fs::read_to_string(ados_protocol::paths::camera_state_json())
-            .await
-            .ok()?;
-        let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
+        let v: serde_json::Value =
+            ados_protocol::sidecar::read_fresh("camera-state", std::time::SystemTime::now())
+                .fresh()?;
         // Best-effort schema-drift signal: warn (never reject) when the
         // camera-state sidecar was written by an agent with a different schema
         // version. The writer const lives in the `ados-video` crate, so compare
@@ -183,7 +182,7 @@ impl CameraOs for LinuxOs {
     }
 
     async fn radio_topo(&self) -> Option<UsbTopo> {
-        let iface = read_wfb_iface().await?;
+        let iface = read_wfb_iface()?;
         topo::resolve_usb_topo(&iface).await
     }
 
@@ -245,17 +244,8 @@ async fn sysfs_write(path: &str, val: &str) -> std::io::Result<()> {
 
 /// The WFB radio interface, from the radio's stats sidecar (for the guard set).
 #[cfg(target_os = "linux")]
-async fn read_wfb_iface() -> Option<String> {
-    let txt = tokio::fs::read_to_string(ados_protocol::paths::wfb_stats_json())
-        .await
-        .ok()?;
-    let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
-    let iface = v.get("interface")?.as_str()?.to_string();
-    if iface.is_empty() {
-        None
-    } else {
-        Some(iface)
-    }
+fn read_wfb_iface() -> Option<String> {
+    ados_protocol::netif::radio_interface()
 }
 
 /// Build the protected set: the management link AND the WFB radio AND the FC. A
@@ -272,7 +262,7 @@ async fn build_protected_set() -> (Vec<ControlPath>, Vec<UsbTopo>) {
     }
     paths.push(control);
 
-    if let Some(iface) = read_wfb_iface().await {
+    if let Some(iface) = read_wfb_iface() {
         if let Some(t) = topo::resolve_usb_topo(&iface).await {
             usb.push(t.clone());
             paths.push(ControlPath::Usb(t));

@@ -27,16 +27,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 def _isolate_agent_globals(tmp_path, monkeypatch):
     """Isolate the process-global state that leaks across tests.
 
-    Two module-globals otherwise make test outcomes order-dependent:
+    One module-global otherwise makes test outcomes order-dependent:
 
-    * ``ados.api.deps._agent_app`` — the agent-app singleton ``create_app`` /
-      ``set_agent_app`` populate. Reset it so it never leaks between tests.
     * ``ados.core.profile.PROFILE_CONF`` — the profile gate resolves an
-      ``auto`` node by reading ``/etc/ados/profile.conf``. Building an app in a
-      test triggers first-boot profile detection that WRITES that real path
-      (as ``ground_station`` on a generic board with no FC), which then flips
-      every later ``auto`` client's resolved profile. Point the reader at a
-      fresh per-test file so one test's write can never reach another.
+      ``auto`` node by reading ``/etc/ados/profile.conf``. Point the reader at a
+      fresh per-test file so neither the developer's own node nor another
+      test's write can reach it.
 
     And two node-level paths the config machinery owns, for the same reason:
 
@@ -51,15 +47,11 @@ def _isolate_agent_globals(tmp_path, monkeypatch):
       suite pass or fail depending on whether an earlier run had happened,
       which is exactly the order-dependence this fixture exists to kill.
     """
-    import ados.api.deps as deps
     import ados.core.config.writer as config_writer
     import ados.core.profile as profile
     from ados.core.config import _lock
     from ados.core.config import maintenance as config_maintenance
 
-    # Force the singleton empty around each test (raw, not monkeypatch-restore,
-    # so a value leaked by a prior test can never be restored back).
-    deps._agent_app = None
     # Point the profile-conf reader at a fresh per-test file (monkeypatch
     # restores the real path afterward).
     monkeypatch.setattr(profile, "PROFILE_CONF", tmp_path / "profile.conf")
@@ -70,8 +62,6 @@ def _isolate_agent_globals(tmp_path, monkeypatch):
         "CONFIG_MIGRATIONS_PATH",
         tmp_path / "config-migrations.json",
     )
-    yield
-    deps._agent_app = None
 
 
 def _short_tmp_root() -> str:

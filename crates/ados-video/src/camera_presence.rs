@@ -25,20 +25,14 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use ados_config::camera_source::redact_userinfo;
-use ados_protocol::vision_status::{VisionStatus, VISION_STATUS_FILE};
+use ados_protocol::vision_status::VisionStatus;
 use serde::Serialize;
 
 use crate::config::{primary_leg_index, CameraLeg};
 use ados_protocol::camera_state::CameraState;
-
-/// How long the vision engine's status sidecar may go unwritten and still
-/// speak for its sources. The engine rewrites it about once a second; an
-/// older file belongs to an engine that is gone, whose last word is not the
-/// camera's state.
-pub const VISION_STATUS_FRESH: Duration = Duration::from_secs(10);
 
 /// The id a node with no `cameras` list publishes its single camera under.
 const SINGLE_CAMERA_ID: &str = "main";
@@ -57,7 +51,7 @@ impl PresenceSources {
     pub fn system() -> Self {
         Self {
             sys_v4l: PathBuf::from(crate::sysfs_fingerprint::SYS_VIDEO4LINUX),
-            vision_status: ados_protocol::paths::run_dir().join(VISION_STATUS_FILE),
+            vision_status: ados_protocol::paths::vision_status_json(),
         }
     }
 }
@@ -386,15 +380,11 @@ fn usb_device_dir(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The vision engine's status, when its sidecar was written within
-/// [`VISION_STATUS_FRESH`] of `now`.
+/// The vision engine's status, when its sidecar is fresh at `now`: an older
+/// file belongs to an engine that is gone, whose last word is not the camera's
+/// state.
 fn read_vision_status(path: &Path, now: SystemTime) -> Option<VisionStatus> {
-    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
-    let age = now.duration_since(modified).unwrap_or_default();
-    if age > VISION_STATUS_FRESH {
-        return None;
-    }
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    ados_protocol::sidecar::read_fresh_from(path, "vision-status", now).fresh()
 }
 
 #[cfg(test)]

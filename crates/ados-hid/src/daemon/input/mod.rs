@@ -26,11 +26,12 @@ use std::time::Duration;
 
 use std::sync::Arc;
 
+use ados_protocol::commands::PicCommand;
 use ados_protocol::shutdown::Shutdown;
+use ados_service::{notify, signals::StopSignals};
 use anyhow::Result;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
-use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Mutex;
 
 use crate::hid_cmd::{self, CmdState};
@@ -45,52 +46,6 @@ const CLIENT_HINT: &str = "hdmi-kiosk";
 /// How often a connected pad's claim is heartbeated: three beats fit in the
 /// arbiter's 30 s timeout.
 const PIC_HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
-
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-input"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-input"))
-        .try_init();
-}
-
-#[cfg(target_os = "linux")]
-fn sd_ready() {
-    if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
-        tracing::debug!(error = %e, "sd_notify READY failed");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_ready() {}
-
-#[cfg(target_os = "linux")]
-fn sd_watchdog() {
-    let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_watchdog() {}
 
 /// Enumerate the current gamepad set. On Linux this reads evdev; elsewhere it is
 /// always empty (the dev host has no joystick subsystem), so the diff engine and
@@ -108,12 +63,12 @@ fn enumerate() -> Snapshot {
 
 /// The `ados-input` binary's entry point.
 pub fn run() -> std::process::ExitCode {
-    super::exit_code(serve())
+    ados_service::exit_code(serve())
 }
 
 #[tokio::main]
 async fn serve() -> Result<()> {
-    init_logging();
+    ados_service::logging::init("ados-input");
     tracing::info!("ados-input starting");
 
     let state_path = Path::new(GS_INPUT_JSON);
@@ -164,7 +119,7 @@ async fn serve() -> Result<()> {
         });
     }
 
-    sd_ready();
+    notify::ready();
 
     let mut tick =
         tokio::time::interval(Duration::from_secs_f64(crate::input::HOTPLUG_POLL_SECONDS));
@@ -175,8 +130,7 @@ async fn serve() -> Result<()> {
     let mut keepalive = super::keepalive_interval();
     let command_sock = hid_cmd_sock();
 
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
+    let mut stop = StopSignals::new()?;
     // Due at once, so a restart picks up a claim that is already ageing.
     let mut beat_at: Option<tokio::time::Instant> = None;
 
@@ -208,7 +162,7 @@ async fn serve() -> Result<()> {
             }
             _ = keepalive.tick() => {
                 if super::socket_answers(&command_sock, br#"{"op":"get_primary"}"#).await {
-                    sd_watchdog();
+                    notify::watchdog();
                 } else {
                     tracing::warn!(
                         sock = %command_sock.display(),
@@ -216,12 +170,8 @@ async fn serve() -> Result<()> {
                     );
                 }
             }
-            _ = sigterm.recv() => {
-                tracing::info!("received SIGTERM");
-                break;
-            }
-            _ = sigint.recv() => {
-                tracing::info!("received SIGINT");
+            signal = stop.recv() => {
+                tracing::info!(signal, "stop signal received");
                 break;
             }
         }
@@ -272,7 +222,7 @@ async fn handle_outcome(outcome: &PollOutcome, state_path: &Path) {
 
 /// One newline-JSON request -> the one-line reply, parsed as JSON. Used for the
 /// request/response ops on the PIC control socket.
-async fn pic_request(req: &serde_json::Value) -> std::io::Result<serde_json::Value> {
+async fn pic_request(req: &PicCommand) -> std::io::Result<serde_json::Value> {
     let mut stream = UnixStream::connect(crate::paths::pic_sock()).await?;
     let mut body = serde_json::to_vec(req)?;
     body.push(b'\n');
@@ -302,11 +252,10 @@ async fn pic_request(req: &serde_json::Value) -> std::io::Result<serde_json::Val
 /// The arbiter records the device as the PIC-bound primary and auto-claims for
 /// the kiosk hint when nobody holds PIC; it is a no-op when PIC is already held.
 async fn forward_gamepad_connected(device_id: &str) -> std::io::Result<()> {
-    let req = serde_json::json!({
-        "op": "gamepad_connected",
-        "device_id": device_id,
-        "client_id_hint": CLIENT_HINT,
-    });
+    let req = PicCommand::GamepadConnected {
+        device_id: Some(device_id.to_string()),
+        client_id_hint: Some(CLIENT_HINT.to_string()),
+    };
     let _ = pic_request(&req).await?;
     Ok(())
 }
@@ -319,7 +268,7 @@ async fn forward_gamepad_connected(device_id: &str) -> std::io::Result<()> {
 /// from `get_state` rather than keeping a local copy that could drift across the
 /// process boundary.
 async fn forward_primary_disconnect(device_id: &str) -> std::io::Result<bool> {
-    let state = pic_request(&serde_json::json!({"op": "get_state"})).await?;
+    let state = pic_request(&PicCommand::GetState {}).await?;
     let Some(req) = primary_disconnect_request(&state, device_id) else {
         return Ok(false);
     };
@@ -334,7 +283,7 @@ async fn heartbeat_claim(attached: &Snapshot) -> std::io::Result<()> {
     if attached.is_empty() {
         return Ok(());
     }
-    let state = pic_request(&serde_json::json!({"op": "get_state"})).await?;
+    let state = pic_request(&PicCommand::GetState {}).await?;
     if let Some(req) = claim_heartbeat(&state, attached) {
         pic_request(&req).await?;
     }
@@ -343,28 +292,29 @@ async fn heartbeat_claim(attached: &Snapshot) -> std::io::Result<()> {
 
 /// The `heartbeat` op for the claim a connected pad holds, or `None` when
 /// someone else holds it or the pad it is bound to is gone.
-fn claim_heartbeat(state: &serde_json::Value, attached: &Snapshot) -> Option<serde_json::Value> {
+fn claim_heartbeat(state: &serde_json::Value, attached: &Snapshot) -> Option<PicCommand> {
     if state.get("claimed_by").and_then(|v| v.as_str()) != Some(CLIENT_HINT) {
         return None;
     }
     let bound = state.get("primary_gamepad_id").and_then(|v| v.as_str());
     bound
         .map_or(!attached.is_empty(), |id| attached.contains_key(id))
-        .then(|| serde_json::json!({"op": "heartbeat", "client_id": CLIENT_HINT}))
+        .then(|| PicCommand::Heartbeat {
+            client_id: Some(CLIENT_HINT.to_string()),
+        })
 }
 
 /// The `disconnect` op for a removed gamepad, or `None` when the device is not
 /// the primary bound to a live claim.
-fn primary_disconnect_request(
-    state: &serde_json::Value,
-    device_id: &str,
-) -> Option<serde_json::Value> {
+fn primary_disconnect_request(state: &serde_json::Value, device_id: &str) -> Option<PicCommand> {
     let primary = state.get("primary_gamepad_id").and_then(|v| v.as_str());
     if primary != Some(device_id) {
         return None;
     }
     let holder = state.get("claimed_by").and_then(|v| v.as_str())?;
-    Some(serde_json::json!({"op": "disconnect", "client_id": holder}))
+    Some(PicCommand::Disconnect {
+        client_id: Some(holder.to_string()),
+    })
 }
 
 #[cfg(test)]

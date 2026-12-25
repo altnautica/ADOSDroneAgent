@@ -546,7 +546,7 @@ fn sidecar_state_agrees_with_the_rf_unverified_boolean() {
     // one verdict; a body that says `rf_unverified: true` while the state
     // reads `connected` is the false-healthy surface this pairing exists to
     // prevent, so the two are asserted together on one body.
-    let state = crate::link_state::derive_link_state(
+    let state = ados_link_model::link_state::derive_link_state(
         true,
         false,
         &LinkStats::default(),

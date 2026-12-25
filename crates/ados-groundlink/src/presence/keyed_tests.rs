@@ -3,11 +3,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Instant;
 
-use ados_radio::backend::BackendKind;
-use ados_radio::hop::caps::{
+use ados_link_model::hop::caps::{
     device_id_hash, slot_clock_us, LocalCaps, RadioCaps, FLAG_KEYED_HOP, FLAG_PEER_HEARD,
 };
-use ados_radio::hop::keyed::START_LEAD;
+use ados_link_model::hop::keyed::START_LEAD;
+use ados_radio::backend::BackendKind;
 
 use super::*;
 use crate::adapter_plan::Resolution;

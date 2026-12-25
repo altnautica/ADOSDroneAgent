@@ -2,8 +2,8 @@
 
 ``config.yaml`` is edited by people and by older agents, and the model's
 bounds tighten over time, so a value that was accepted once can sit outside
-them now. Every Python unit validates the file at startup; a hard failure there
-would keep the API service down over, say, a camera bitrate below the floor.
+them now. The CLI and the Python units validate the file when they start; a
+hard failure there would stop them over, say, a camera bitrate below the floor.
 Instead each refused leaf falls back to its default (the packaged default, or
 the model's own), and the refusal is returned so the caller can report it as a
 config error. Only a document that still fails after its refused leaves are

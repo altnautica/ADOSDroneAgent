@@ -4,9 +4,9 @@
 
 use std::process::ExitCode;
 
-use tokio::signal::unix::{signal, SignalKind};
+use ados_service::notify;
+use ados_service::signals::stop_requested;
 
-use super::service::init_logging;
 use crate::mesh::bringup::{BringupError, BringupPaths, MeshBringup, SUPERVISE_INTERVAL};
 use crate::mesh::role_request::request_direct_role;
 use crate::pairing::{self, PairingEnv, PairingService};
@@ -31,24 +31,10 @@ pub(super) fn service_mode(args: &[String]) -> Option<ServiceMode> {
 }
 
 pub(super) async fn run(mode: ServiceMode) -> ExitCode {
-    init_logging();
+    ados_service::logging::init("ados-groundlink");
     match mode {
         ServiceMode::Pairing => run_pairing().await,
         ServiceMode::MeshBringup => run_mesh_bringup().await,
-    }
-}
-
-async fn shutdown_signal() {
-    let (Ok(mut term), Ok(mut int)) = (
-        signal(SignalKind::terminate()),
-        signal(SignalKind::interrupt()),
-    ) else {
-        std::future::pending::<()>().await;
-        return;
-    };
-    tokio::select! {
-        _ = term.recv() => tracing::info!("received SIGTERM"),
-        _ = int.recv() => tracing::info!("received SIGINT"),
     }
 }
 
@@ -59,8 +45,8 @@ async fn run_pairing() -> ExitCode {
     tracing::info!(socket = %socket.display(), "pairing_daemon_starting");
     let service = PairingService::new(PairingEnv::live());
     service.resume_relay_rekey().await;
-    ados_supervisor::sdnotify::ready();
-    match pairing::serve(&socket, service, shutdown_signal()).await {
+    notify::ready();
+    match pairing::serve(&socket, service, stop_requested()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(error = %e, "pairing_daemon_socket_failed");
@@ -95,8 +81,8 @@ async fn run_mesh_bringup() -> ExitCode {
             return ExitCode::from(EXIT_SETUP_FAILED);
         }
     }
-    ados_supervisor::sdnotify::ready();
-    let shutdown = shutdown_signal();
+    notify::ready();
+    let shutdown = stop_requested();
     tokio::pin!(shutdown);
     let mut interval = tokio::time::interval(SUPERVISE_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

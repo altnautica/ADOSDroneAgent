@@ -267,7 +267,11 @@ fn restore_file(file: &SavedFile) -> Result<(), String> {
     if file.path.file_name() == Path::new(env::CONFIG_YAML).file_name() {
         return replace_config(&file.path, &body).map_err(|e| e.to_string());
     }
-    env::write_atomic_durable(&file.path, &body, mode_of(copy)).map_err(|e| e.to_string())
+    match mode_of(copy) {
+        Some(mode) => ados_protocol::sidecar::write_atomic(&file.path, &body, mode),
+        None => ados_protocol::sidecar::write_durable(&file.path, &body),
+    }
+    .map_err(|e| e.to_string())
 }
 
 /// The permission bits of `path`.

@@ -19,17 +19,15 @@ path = "src/main.rs"
 [dependencies]
 ados-crsf-codec = { workspace = true }
 ados-hmi = { workspace = true }
-# The producer-side log-shipping layer (feature-gated in ados-protocol) feeds
-# the logging daemon's ingest socket alongside journald; never on the hot path.
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
-ados-hid = { path = "../ados-hid" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_norway = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 # Async serial port at 420 kbaud. Declared per-crate (not a workspace dep),
 # matching the other serial consumers in the workspace.
 tokio-serial = "5.4"
@@ -42,6 +40,8 @@ tokio-serial = "5.4"
 evdev = { version = "0.12", features = ["tokio"] }
 
 [dev-dependencies]
+# Writes the arbiter sidecar the merge test reads.
+ados-hid = { path = "../ados-hid" }
 tempfile = "3"
 # The paused-clock harness for the liveness-watchdog stall-window tests.
 # Dev-only: resolver 2 keeps test-util out of the shipped binary's features.

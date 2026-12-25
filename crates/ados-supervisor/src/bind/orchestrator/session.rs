@@ -89,7 +89,7 @@ impl BindOrchestrator {
     }
 
     /// In-process bind-liveness (the supervisor monitor reads this directly).
-    /// Out-of-process callers use [`read_sentinel_active`](super::read_sentinel_active).
+    /// Out-of-process callers use [`ados_link_model::bind_state::bind_active`].
     ///
     /// Reflects the session's data-plane sub-state — `false` while a bind is
     /// still in its `Idle` setup window (before the first `OpeningTunnel`
@@ -158,10 +158,7 @@ impl BindOrchestrator {
     /// Close the bind window the sentinel records as still open, finishing a
     /// committed apply.
     async fn close_interrupted_window(&self) {
-        let Some(body) = self.host.read_sentinel() else {
-            return;
-        };
-        let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+        let Some(v) = self.host.read_sentinel() else {
             return;
         };
         if v.get("active").and_then(Value::as_bool) != Some(true) {
@@ -250,7 +247,7 @@ impl BindOrchestrator {
         role: BindRole,
         peer_device_id: Option<String>,
         source: &str,
-        fleet: Option<keys::FleetIdentity>,
+        fleet: Option<ados_link_model::config::FleetIdentity>,
         cancel: F,
     ) -> Result<Value, BindStartError>
     where

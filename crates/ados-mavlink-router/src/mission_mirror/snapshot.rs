@@ -71,7 +71,7 @@ impl MirrorCore {
     /// The `mission` block of the state snapshot: the mission state, the
     /// mirror's `rev`, `uploads_seen`, and the `target` at the current `seq`.
     /// The items are not in it: a reader loads them from the mirror file
-    /// ([`super::MIRROR_FILE`]) when `rev` changes, so a long mission does not
+    /// (the `mission-mirror` sidecar) when `rev` changes, so a long mission does not
     /// ride every snapshot. `route_stale` is set while the mirror may not hold
     /// the FC's plan ([`Self::mirror_stale`]).
     pub fn state_json(&mut self, now: Instant) -> Value {
@@ -159,7 +159,7 @@ impl MirrorCore {
         Some([local[0] + off.n, local[1] + off.e, local[2] + off.d])
     }
 
-    /// The mirror file body ([`super::MIRROR_FILE`]): the full mirror in
+    /// The mirror file body (the `mission-mirror` sidecar): the full mirror in
     /// MISSION_ITEM_INT field order. `GET /api/v1/mission` serves it with the
     /// live mission state added.
     pub fn mirror_json(&self) -> Value {

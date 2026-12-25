@@ -24,12 +24,12 @@ pub(super) fn spawn_link_telemetry(
         loop {
             tick.tick().await;
             let stats = links.served(Instant::now());
-            let rx_key_present = ados_radio::paths::wfb_rx_key().exists();
+            let rx_key_present = ados_link_model::keys::wfb_rx_key().exists();
             // A ground station is a receive end: it never injects the
             // video plane, so `tx_live` is false and the unverified
             // branch is structurally unreachable here. It proves the
             // link by its own decodes, which the stats above carry.
-            let state = ados_radio::link_state::derive_link_state(
+            let state = ados_link_model::link_state::derive_link_state(
                 rx_key_present,
                 false,
                 &stats,
@@ -82,7 +82,7 @@ pub(super) fn served_drone(
 pub(super) async fn keep_receivers(
     receivers: &mut FleetReceivers<'_>,
     primary_slot: u8,
-    progress: &ados_supervisor::sdnotify::MonitorProgress,
+    progress: &MonitorProgress,
 ) {
     let mut registry_tick = tokio::time::interval(FLEET_RECONCILE_INTERVAL);
     registry_tick.tick().await; // the first tick completes immediately

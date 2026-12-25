@@ -11,6 +11,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use ados_protocol::commands::GnssCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -20,7 +21,7 @@ use serde_json::{json, Map, Value};
 use ados_rtcm as rtcm;
 use ados_sensorbus::{BusFrame, Kind, Origin};
 
-use super::{fresh_map, with_present, SensingPaths, FRESH};
+use super::{fresh_map, with_present, SensingPaths};
 use ados_config::store::{section_path, update_config};
 use ados_control_core::state::AppState;
 
@@ -35,7 +36,7 @@ pub async fn get_gnss(State(state): State<AppState>) -> Json<Value> {
 }
 
 pub(crate) fn gnss_body(paths: &SensingPaths, now: SystemTime) -> Value {
-    match fresh_map(&paths.sidecar("gnss.json"), Some(FRESH), now) {
+    match fresh_map(paths, "gnss", now) {
         Some(m) => with_present(true, m),
         None => {
             let mut rest = Map::new();
@@ -57,7 +58,7 @@ fn err(status: StatusCode, code: &str, detail: impl Into<String>) -> Response {
 
 pub async fn put_base(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     put_base_at(
-        &SensingPaths::from_state(&state).sidecar("gnss-cmd.sock"),
+        &SensingPaths::from_state(&state).registered("gnss-cmd"),
         &state.pairing_paths.config,
         body,
     )
@@ -75,7 +76,9 @@ pub(crate) async fn put_base_at(sock: &Path, config_path: &Path, body: Value) ->
             "mode must be off, survey or fixed",
         );
     }
-    let request = json!({"cmd": "set_base", "base": &body});
+    let request = GnssCommand::SetBase {
+        base: Some(body.clone()),
+    };
     let Ok(reply) = ados_control_core::ipc::cmd::roundtrip(sock, &request, CMD_TIMEOUT).await
     else {
         return err(

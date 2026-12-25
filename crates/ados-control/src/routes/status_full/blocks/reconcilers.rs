@@ -2,14 +2,12 @@
 
 use super::super::*;
 use ados_protocol::paths;
-use ados_protocol::sidecar::read_fresh_at;
-use ados_protocol::sidecar::Reading;
 use ados_protocol::wfb_status::get_or_null;
 use serde_json::json;
 use serde_json::Map;
 use serde_json::Value;
 use std::path::Path;
-use std::time::Duration;
+use std::time::SystemTime;
 
 /// The freshness window (seconds) for the management-link guardian sidecar: the
 /// registry window for `mgmt-link`. The guardian ticks every few seconds inside
@@ -46,16 +44,17 @@ pub(crate) fn read_reconciler_status(run_dir: &Path) -> Vec<(String, Value)> {
     read_reconciler_status_in(run_dir, now_unix_secs())
 }
 
-/// The path-injectable core of [`read_reconciler_status`]. Pure (no env reads), so
-/// a test drives it with a tempdir without racing the process-global
+/// The path-injectable core of [`read_reconciler_status`]; `now` judges the time
+/// each sidecar carries. No env reads, so a test drives it with a tempdir without racing the process-global
 /// `ADOS_RUN_DIR`.
 pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String, Value)> {
     let mut out: Vec<(String, Value)> = Vec::new();
+    let read = |file: &str, id: &str| {
+        ados_control_core::sidecar::read_versioned(&run_dir.join(file), id, SystemTime::now())
+    };
 
     // --- Management-link guardian → `managementLink` ---------------------------
-    if let Some(ml) =
-        ados_control_core::sidecar::read_versioned(&run_dir.join("mgmt-link.json"), "mgmt-link")
-    {
+    if let Some(ml) = read(paths::MGMT_LINK_JSON, "mgmt-link") {
         if sidecar_fresh(&ml, now, MGMT_LINK_FRESH_S) {
             // The GCS clamp accepts the block only on a known state, so an
             // unrecognised verdict is dropped here rather than shipped.
@@ -83,10 +82,7 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
     }
 
     // --- Reach-back mode → `mgmtLinkMode` + the two failover scalars -----------
-    if let Some(mf) = ados_control_core::sidecar::read_versioned(
-        &run_dir.join("mgmt-failover.json"),
-        "mgmt-failover",
-    ) {
+    if let Some(mf) = read(paths::MGMT_FAILOVER_JSON, "mgmt-failover") {
         if sidecar_fresh(&mf, now, MGMT_FAILOVER_FRESH_S) {
             if let Some(mode) = mf.get("mgmt_link_mode").and_then(Value::as_str) {
                 if matches!(mode, "primary" | "wifi_heartbeat" | "none") {
@@ -112,9 +108,7 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
     // `usbRehomeCooldownSeconds` fixed is what now tells an operator that a
     // radio has been failing for a while — a number that keeps moving, rather
     // than a state that says the vehicle gave up.
-    if let Some(ur) =
-        ados_control_core::sidecar::read_versioned(&run_dir.join("usb-rehome.json"), "usb-rehome")
-    {
+    if let Some(ur) = read(paths::USB_REHOME_JSON, "usb-rehome") {
         if sidecar_fresh(&ur, now, USB_REHOME_FRESH_S) {
             if let Some(state) = ur.get("usb_rehome_state").and_then(Value::as_str) {
                 if matches!(state, "idle" | "rehoming" | "guard_blocked") {
@@ -141,16 +135,9 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
     // The only shape change of the four: the sidecar keys its per-interface
     // snapshots by interface NAME (a JSON object), while the GCS clamp requires
     // `interfaces` to be an ARRAY and each entry to carry its own `iface`. It also
-    // carries no `updated_at_unix`, so freshness is the file's mtime — the same
-    // gate the CRSF block applies for the same reason.
-    let ps_path = run_dir.join(paths::WIFI_POWERSAVE_JSON);
-    let reading = read_fresh_at::<Map<String, Value>>(
-        &ps_path,
-        Some(WIFI_POWERSAVE_FRESH),
-        std::time::SystemTime::now(),
-    );
-    if let Reading::Fresh(ps) = reading {
-        ados_control_core::sidecar::warn_on_version_drift(&ps, "wifi-powersave");
+    // carries no `updated_at_unix`, so freshness is the file's mtime alone — the
+    // same gate the CRSF block applies for the same reason.
+    if let Some(ps) = read(paths::WIFI_POWERSAVE_JSON, "wifi-powersave") {
         if let Some(ifaces) = ps.get("interfaces").and_then(Value::as_object) {
             let rows: Vec<Value> = ifaces
                 .iter()
@@ -198,12 +185,6 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
 
     out
 }
-
-/// The freshness window for the WiFi power-save sidecar, gated on file mtime
-/// because the writer stamps no in-body time: the registry window for
-/// `wifi-powersave`.
-pub(crate) const WIFI_POWERSAVE_FRESH: Duration =
-    Duration::from_millis(paths::WIFI_POWERSAVE_MAX_AGE_MS);
 
 /// How far ahead of `now` an in-body timestamp may sit and still count. Writer
 /// and reader share one clock, so anything beyond rounding is a clock step and

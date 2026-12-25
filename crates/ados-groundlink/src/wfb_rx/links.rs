@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use ados_radio::link_quality::LinkStats;
+use ados_link_model::link_quality::LinkStats;
 
 /// How long an interval describes its slot. A running receiver reports every
 /// second, so past this the receiver has stopped and its last interval says

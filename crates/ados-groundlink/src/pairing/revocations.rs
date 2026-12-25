@@ -38,54 +38,8 @@ pub fn save(revoked: &BTreeSet<String>) -> std::io::Result<()> {
 }
 
 /// Persist to an explicit path (test seam).
-#[cfg(unix)]
 pub fn save_to(path: &Path, revoked: &BTreeSet<String>) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("tmp");
-    // BTreeSet iterates in sorted order → `["a","b",...]` matching sorted().
-    let sorted: Vec<&String> = revoked.iter().collect();
-    let body = serde_json::to_vec(&sorted).map_err(std::io::Error::other)?;
-    {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        f.write_all(&body)?;
-        f.sync_all()?;
-    }
-    // Re-assert 0600: the create mode is masked by umask, and a stale tmp from a
-    // prior crash may carry looser perms.
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
-}
-
-/// Non-unix hosts have no mode bits: the same tmp-and-rename write, keeping
-/// the ACL the file inherits.
-#[cfg(not(unix))]
-pub fn save_to(path: &Path, revoked: &BTreeSet<String>) -> std::io::Result<()> {
-    use std::io::Write;
-
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("tmp");
-    let sorted: Vec<&String> = revoked.iter().collect();
-    let body = serde_json::to_vec(&sorted).map_err(std::io::Error::other)?;
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&body)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    ados_protocol::sidecar::write_json_atomic(path, revoked, 0o600)
 }
 
 /// Add a device-id to the revocation list (idempotent).
@@ -140,7 +94,10 @@ mod tests {
         let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         // No leftover tmp.
-        assert!(!dir.path().join("mesh/revocations.tmp").exists());
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("mesh")).unwrap().count(),
+            1
+        );
     }
 
     #[test]

@@ -7,8 +7,8 @@ use std::time::Duration;
 use ados_protocol::frame::{encode_frame, MAVLINK_MAX_FRAME};
 use ados_protocol::ipc::{InboundCommand, IpcBroadcast};
 use ados_protocol::mavlink_socket::encode_record;
-use ados_protocol::service_notify::LoopWatchdog;
 use ados_protocol::shutdown::Shutdown;
+use ados_service::notify::LoopWatchdog;
 use tokio::sync::mpsc;
 
 use super::super::Tasks;

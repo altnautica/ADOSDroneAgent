@@ -26,23 +26,9 @@ impl LockedChannelHint for FileLockedChannelHint {
     }
 }
 
-/// Atomic single-int + newline write to `path` (tmp sibling + rename). Mirrors
-/// the Python `tmp.write_text(f"{int(channel)}\n"); tmp.replace(path)`.
+/// Write `channel` and a newline to `path`, atomically.
 fn persist_hint(path: &std::path::Path, channel: u8) -> std::io::Result<()> {
-    use std::io::Write;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    // Python uses `with_suffix(suffix + ".tmp")` → `wfb-locked-channel.tmp`.
-    let tmp = path.with_extension("tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        // Single integer + trailing newline.
-        writeln!(f, "{channel}")?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    ados_protocol::sidecar::write_atomic(path, format!("{channel}\n").as_bytes(), 0o644)
 }
 
 #[cfg(test)]
@@ -57,6 +43,6 @@ mod tests {
         let body = std::fs::read_to_string(&path).unwrap();
         assert_eq!(body, "157\n");
         // No leftover tmp sibling.
-        assert!(!dir.path().join("wfb-locked-channel.tmp").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

@@ -24,6 +24,9 @@ use crate::mcp::MCP_SCOPES_HEADER;
 use crate::routes::detail;
 use crate::state::AppState;
 
+/// The ticket scope a `/api/v1/setup/cloudflare/logs` upgrade must carry.
+pub const SCOPE_CLOUDFLARE_LOGS: &str = "setup.cloudflare_logs";
+
 /// The ticket scope a `/api/v1/nav/stream` upgrade must carry.
 pub const SCOPE_NAV_STREAM: &str = "nav.stream";
 
@@ -48,7 +51,7 @@ pub const SCOPE_FC_SETUP: &str = "fc.setup";
 /// MAVLink WebSocket carries arbitrary commands to the flight controller, so its
 /// ticket is flight-class; the others are read-only event streams.
 const TICKET_SCOPES: [(&str, ScopeClass); 10] = [
-    ("setup.cloudflare_logs", ScopeClass::Read),
+    (SCOPE_CLOUDFLARE_LOGS, ScopeClass::Read),
     ("gs.pic_events", ScopeClass::Read),
     ("gs.mavlink_ws", ScopeClass::Flight),
     ("gs.uplink_events", ScopeClass::Read),

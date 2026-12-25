@@ -3,11 +3,7 @@ use super::*;
 #[test]
 fn registry_has_expected_shape() {
     let specs = build_specs();
-    // ados-discovery and ados-health were removed; ados-vision-hailo and
-    // ados-lora added; the sensor plane (clock, sensor hub, GNSS) added; the
-    // pilot (the on-board command authority) added; the userspace radio
-    // driver added.
-    assert_eq!(specs.len(), 33, "service count drifted from the catalog");
+    assert_eq!(specs.len(), 32, "service count drifted from the catalog");
     // The sensor plane is Hardware tier, gated to the profiles that carry it.
     for (name, gate) in [
         ("ados-clock", "drone|ground_station|visor"),
@@ -27,13 +23,7 @@ fn registry_has_expected_shape() {
         .collect();
     assert_eq!(
         core,
-        vec![
-            "ados-mavlink",
-            "ados-pilot",
-            "ados-swarmbus",
-            "ados-api",
-            "ados-logd"
-        ]
+        vec!["ados-mavlink", "ados-pilot", "ados-swarmbus", "ados-logd"]
     );
     // The drone TX manager is drone-gated; the GS RX is role-gated to direct.
     let wfb = specs.iter().find(|s| s.name == "ados-wfb").unwrap();
@@ -125,9 +115,6 @@ fn headless_keep_set_is_exactly_the_lean_core() {
         ],
         "headless KEEP set drifted"
     );
-    // ados-api (FastAPI) is explicitly NOT kept: headless is zero-Python.
-    let api = specs.iter().find(|s| s.name == "ados-api").unwrap();
-    assert!(!api.headless_keep);
 }
 
 #[test]

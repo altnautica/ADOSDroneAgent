@@ -68,7 +68,7 @@ pub(super) async fn run(every: Duration, port: u16, control_socket: std::path::P
     loop {
         tick.tick().await;
         if front_answers(port, &control_socket).await {
-            super::signals::sd_watchdog();
+            ados_service::notify::watchdog();
         } else {
             tracing::error!(port, "the front did not answer its own health check");
         }

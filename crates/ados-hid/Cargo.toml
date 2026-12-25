@@ -22,13 +22,12 @@ path = "src/bin/ados-input.rs"
 
 [dependencies]
 ados-hmi = { workspace = true }
-# The producer-side log-shipping layer (feature-gated in ados-protocol) feeds
-# the logging daemon's ingest socket alongside journald; never on the hot path.
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 getrandom = { workspace = true }
 hex = { workspace = true }
 tokio = { workspace = true }
@@ -42,8 +41,6 @@ ados-config = { path = "../ados-config" }
 anyhow = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-tracing-journald = { workspace = true }
-sd-notify = { workspace = true }
 # Pure-Rust character-device GPIO (no libgpiod C dependency). Only the
 # chip-open + edge-event read path is target-gated; the press classification is
 # host-portable and unit-tested without it.

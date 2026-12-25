@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use ados_protocol::paths;
-use ados_protocol::sidecar::{file_age, read_fresh_at};
+use ados_protocol::sidecar::{read_fresh_from, Reading};
 
 use ados_control_core::state::AppState;
 use ados_protocol::pair_proof::key_fingerprint;
@@ -142,8 +142,8 @@ fn wfb_receiver_path(run_dir: &Path) -> PathBuf {
 /// disagree about whether the node is stale.
 pub(crate) const SNAPSHOT_FRESH_S: f64 = paths::WFB_RELAY_MAX_AGE_MS as f64 / 1000.0;
 
-/// Read a JSON object sidecar only when its mtime is within
-/// [`SNAPSHOT_FRESH_S`] of `now`; `None` when the file is absent, unreadable,
+/// Read the registered sidecar `id` only when its mtime is within its window of
+/// `now`; `None` when the file is absent, unreadable,
 /// not an object, empty, older than that, or future-dated.
 ///
 /// mtime is the right clock here: every one of these sidecars is rewritten whole
@@ -153,21 +153,13 @@ pub(crate) const SNAPSHOT_FRESH_S: f64 = paths::WFB_RELAY_MAX_AGE_MS as f64 / 10
 /// forever. A future mtime (a clock that stepped backwards) makes the age
 /// unprovable and reads as stale.
 ///
-/// `now` is threaded in (the same shape `ados_hid::pic_view::read_pic_view`
+/// `now` is threaded in (the same shape `ados_link_model::pic_view::read_pic_view`
 /// uses) so a test drives the aged case by advancing the clock instead of
 /// back-dating a file.
-fn read_fresh_json(path: &Path, now: SystemTime) -> Option<Map<String, Value>> {
-    let window = Some(Duration::from_secs_f64(SNAPSHOT_FRESH_S));
-    read_fresh_at::<Map<String, Value>>(path, window, now)
+fn read_fresh_json(path: &Path, id: &str, now: SystemTime) -> Option<Map<String, Value>> {
+    read_fresh_from::<Map<String, Value>>(path, id, now)
         .fresh()
         .filter(|map| !map.is_empty())
-}
-
-/// A file's mtime age in seconds relative to `now`, or `None` when the file is
-/// absent, its mtime is unreadable, or its mtime is AFTER `now` (an unprovable
-/// age, which must not read as a fresh measurement).
-fn file_age_s(path: &Path, now: SystemTime) -> Option<f64> {
-    file_age(path, now).map(|d| d.as_secs_f64())
 }
 
 // ---------------------------------------------------------------------------

@@ -11,10 +11,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use ados_link_model::config::{AdapterRole, RadioAdaptersConfig};
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 use ados_radio::backend::userspace::plane_proc::mesh::{group_keypair, link_adapter};
 pub use ados_radio::backend::userspace::plane_proc::mesh::{MeshArgs, MeshRadio, MESH_IFNAME};
-use ados_radio::config::{AdapterRole, RadioAdaptersConfig};
 
 use super::iface::published_mesh_adapter;
 use super::secure_join::write_private;

@@ -1,38 +1,8 @@
 //! Request decoding and field validation for the command socket.
 
-use super::*;
+use ados_protocol::commands::{self, NetCommand};
 
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    ssid: Option<String>,
-    #[serde(default)]
-    passphrase: Option<String>,
-    #[serde(default)]
-    force: bool,
-    #[serde(default)]
-    name: Option<String>,
-    // ap_config + wifi_autoconnect + modem_config fields. All optional so a
-    // missing field is None and parsing stays tolerant; the per-op parse arm
-    // enforces what each op requires.
-    #[serde(default)]
-    enabled: Option<bool>,
-    #[serde(default)]
-    channel: Option<u32>,
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    ip: Option<String>,
-    #[serde(default)]
-    gateway: Option<String>,
-    #[serde(default)]
-    dns: Option<Vec<String>>,
-    #[serde(default)]
-    apn: Option<String>,
-    #[serde(default)]
-    cap_gb: Option<f64>,
-}
+use super::*;
 
 /// A parsed + field-validated request, ready to apply. Parsing this OUT of the
 /// raw bytes is pure (no manager access), so a malformed request is rejected
@@ -99,29 +69,27 @@ pub(super) enum Parsed {
 /// fully unit-testable. A bad-JSON / missing-field / unknown-op request resolves
 /// to a terminal [`Parsed::Reply`]; a well-formed request resolves to a command.
 pub(super) fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => {
-            return Parsed::Reply(json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}))
-        }
-    };
-    match req.op.as_str() {
-        "wifi_join" => match req.ssid {
+    match commands::parse(line) {
+        Ok(NetCommand::WifiJoin {
+            ssid,
+            passphrase,
+            force,
+        }) => match ssid {
             Some(ssid) if !ssid.is_empty() => Parsed::Cmd(Command::Join {
                 ssid,
-                passphrase: req.passphrase.filter(|p| !p.is_empty()),
-                force: req.force,
+                passphrase: passphrase.filter(|p| !p.is_empty()),
+                force: force.unwrap_or(false),
             }),
             _ => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_SSID"})),
         },
-        "wifi_forget" => match req.name {
+        Ok(NetCommand::WifiForget { name }) => match name {
             Some(name) if !name.is_empty() => Parsed::Cmd(Command::Forget { name }),
             _ => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_NAME"})),
         },
-        "wifi_leave" => Parsed::Cmd(Command::Leave),
-        "wifi_status" => Parsed::Cmd(Command::Status),
-        "wifi_scan" => Parsed::Cmd(Command::Scan),
-        "wifi_autoconnect" => match (req.name, req.enabled) {
+        Ok(NetCommand::WifiLeave {}) => Parsed::Cmd(Command::Leave),
+        Ok(NetCommand::WifiStatus {}) => Parsed::Cmd(Command::Status),
+        Ok(NetCommand::WifiScan {}) => Parsed::Cmd(Command::Scan),
+        Ok(NetCommand::WifiAutoconnect { name, enabled }) => match (name, enabled) {
             // The manager treats an empty name as `name_required`, so the empty
             // case is forwarded (it is a normal manager result, not a transport
             // error) — but a request that omits `name` entirely is malformed.
@@ -129,31 +97,45 @@ pub(super) fn parse_command(line: &[u8]) -> Parsed {
             (_, None) => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_ENABLED"})),
             (None, _) => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_NAME"})),
         },
-        "ap_config" => Parsed::Cmd(Command::ApConfig {
-            ssid: req.ssid.filter(|s| !s.is_empty()),
-            passphrase: req.passphrase.filter(|p| !p.is_empty()),
-            channel: req.channel,
-            enabled: req.enabled,
+        Ok(NetCommand::ApConfig {
+            ssid,
+            passphrase,
+            channel,
+            enabled,
+        }) => Parsed::Cmd(Command::ApConfig {
+            ssid: ssid.filter(|s| !s.is_empty()),
+            passphrase: passphrase.filter(|p| !p.is_empty()),
+            channel,
+            enabled,
         }),
-        "eth_config" => match req.mode.as_deref() {
+        Ok(NetCommand::EthConfig {
+            mode,
+            ip,
+            gateway,
+            dns,
+        }) => match mode.as_deref() {
             Some("static") => Parsed::Cmd(Command::EthStatic {
-                ip: req.ip.unwrap_or_default(),
-                gateway: req.gateway.unwrap_or_default(),
-                dns: req.dns.unwrap_or_default(),
+                ip: ip.unwrap_or_default(),
+                gateway: gateway.unwrap_or_default(),
+                dns: dns.unwrap_or_default(),
             }),
             // Any non-"static" mode is dhcp, matching the Python `else` branch.
             Some(_) | None => Parsed::Cmd(Command::EthDhcp),
         },
-        "modem_config" => Parsed::Cmd(Command::ModemConfig {
-            apn: req.apn,
-            cap_gb: req.cap_gb,
-            enabled: req.enabled,
+        Ok(NetCommand::ModemConfig {
+            apn,
+            cap_gb,
+            enabled,
+        }) => Parsed::Cmd(Command::ModemConfig {
+            apn,
+            cap_gb,
+            enabled,
         }),
-        "modem_status" => Parsed::Cmd(Command::ModemStatus),
-        "share_uplink" => match req.enabled {
+        Ok(NetCommand::ModemStatus {}) => Parsed::Cmd(Command::ModemStatus),
+        Ok(NetCommand::ShareUplink { enabled }) => match enabled {
             Some(enabled) => Parsed::Cmd(Command::ShareUplink { enabled }),
             None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_ENABLED"})),
         },
-        other => Parsed::Reply(json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")})),
+        Err(e) => Parsed::Reply(e.reply()),
     }
 }

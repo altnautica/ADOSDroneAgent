@@ -1,5 +1,9 @@
 //! The disk janitor's last pass, read back from its sidecar.
 
+use std::time::SystemTime;
+
+use ados_protocol::sidecar::{read_fresh_from, Reading};
+
 use super::*;
 
 /// What the disk janitor did on its last pass, and what is left for it to take.
@@ -17,23 +21,21 @@ use super::*;
 /// box where nobody has looked. The pass age travels with the figures so a stale
 /// sidecar (the janitor is hourly) is visible rather than passed off as current.
 pub fn janitor_facts(sidecar: &Path, now_unix: i64) -> Value {
-    let Ok(text) = std::fs::read_to_string(sidecar) else {
-        return json!({
+    let no_record = |reason: &str| {
+        json!({
             "ran": false,
             "rung": null,
             "reclaimed_bytes": null,
             "reclaimable_bytes": null,
-            "reason": "the janitor has not completed a pass since this box booted",
-        });
+            "reason": reason,
+        })
     };
-    let Ok(v) = serde_json::from_str::<Value>(&text) else {
-        return json!({
-            "ran": false,
-            "rung": null,
-            "reclaimed_bytes": null,
-            "reclaimable_bytes": null,
-            "reason": "the janitor's record could not be read",
-        });
+    let v = match read_fresh_from::<Value>(sidecar, "janitor", SystemTime::now()) {
+        Reading::Fresh(v) | Reading::Stale(v) => v,
+        Reading::Absent => {
+            return no_record("the janitor has not completed a pass since this box booted")
+        }
+        Reading::Malformed(_) => return no_record("the janitor's record could not be read"),
     };
 
     let ran_at = v.get("ran_at_unix").and_then(Value::as_i64);

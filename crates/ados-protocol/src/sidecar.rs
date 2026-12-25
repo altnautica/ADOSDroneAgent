@@ -20,10 +20,12 @@
 //!
 //! Freshness: a producer rewrites its sidecar whole on each tick, so the file's
 //! mtime is the age of the reading inside it, and a producer that died leaves
-//! its last file behind until reboot. [`read_fresh`] reads a registered sidecar
-//! and classifies it against the registry's `max_age_ms` window; a future mtime
-//! (a clock that stepped backwards) makes the age unprovable and reads as
-//! [`Reading::Stale`], never as a fresh measurement.
+//! its last file behind until reboot. [`read_fresh`] is the one reader of a
+//! registered sidecar ([`read_fresh_from`] is its path-injectable form): it
+//! classifies the file against the registry's `max_age_ms` window, so no reader
+//! carries a window of its own. An mtime well ahead of the caller's clock (one
+//! that stepped backwards) makes the age unprovable and reads as
+//! [`Reading::Stale`], never as a fresh measurement. The `sidecar_io_scan` test keeps other readers and writers out.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -152,6 +154,15 @@ pub fn write_atomic(path: &std::path::Path, data: &[u8], mode: u32) -> std::io::
     result
 }
 
+/// The most a reader takes from one sidecar. The largest writer (a long
+/// mission's mirror) stays well under it, so only a corrupt file reaches it.
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// How far ahead of the caller's `now` an mtime may sit and still be fresh: a
+/// writer that replaced the file between the caller taking its clock and the
+/// read, not a clock that stepped backwards.
+const FUTURE_SKEW: Duration = Duration::from_secs(2);
+
 /// The outcome of a freshness-gated sidecar read.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reading<T> {
@@ -175,6 +186,16 @@ impl<T> Reading<T> {
         }
     }
 
+    /// The value whatever its age, for the few readers whose answer does not
+    /// expire with the file: one that watches for the writer standing still, or
+    /// one that must keep protecting what the writer last claimed.
+    pub fn last_written(self) -> Option<T> {
+        match self {
+            Reading::Fresh(v) | Reading::Stale(v) => Some(v),
+            _ => None,
+        }
+    }
+
     /// Whether the reading is fresh.
     pub fn is_fresh(&self) -> bool {
         matches!(self, Reading::Fresh(_))
@@ -192,25 +213,39 @@ pub fn file_age(path: &Path, now: SystemTime) -> Option<Duration> {
 /// ([`crate::paths::run_path`]) and classify it against its registered
 /// freshness window. An unregistered id reads as [`Reading::Malformed`].
 pub fn read_fresh<T: DeserializeOwned>(id: &str, now: SystemTime) -> Reading<T> {
+    read_fresh_from(&crate::paths::run_path(id), id, now)
+}
+
+/// [`read_fresh`] from an explicit `path`: the registered sidecar `id` of
+/// another run directory, or one instance of a templated row
+/// (`plugins/<plugin_id>-state.json`).
+pub fn read_fresh_from<T: DeserializeOwned>(path: &Path, id: &str, now: SystemTime) -> Reading<T> {
     let Some(row) = crate::paths::sidecar(id) else {
         return Reading::Malformed(format!("sidecar {id:?} is not registered"));
     };
-    read_fresh_at(&crate::paths::run_path(id), row.max_age(), now)
+    read_fresh_at(path, row.max_age(), now)
 }
 
-/// The path-injectable core of [`read_fresh`]: read `path` as `T` and classify
-/// it against `max_age` (`None` = no window, every parsed read is fresh). A
-/// future or unreadable mtime is [`Reading::Stale`].
-pub fn read_fresh_at<T: DeserializeOwned>(
+/// Read `path` as `T` and classify it against `max_age` (`None` = no window,
+/// every parsed read is fresh). An unreadable mtime, or one further ahead of
+/// `now` than [`FUTURE_SKEW`], is [`Reading::Stale`].
+fn read_fresh_at<T: DeserializeOwned>(
     path: &Path,
     max_age: Option<Duration>,
     now: SystemTime,
 ) -> Reading<T> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let read =
+        std::fs::File::open(path).and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes));
+    match read {
+        Ok(_) if bytes.len() as u64 > MAX_BYTES => {
+            return Reading::Malformed(format!("larger than {MAX_BYTES} bytes"))
+        }
+        Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Reading::Absent,
         Err(e) => return Reading::Malformed(e.to_string()),
-    };
+    }
     let value: T = match serde_json::from_slice(&bytes) {
         Ok(v) => v,
         Err(e) => return Reading::Malformed(e.to_string()),
@@ -218,9 +253,16 @@ pub fn read_fresh_at<T: DeserializeOwned>(
     let Some(window) = max_age else {
         return Reading::Fresh(value);
     };
-    match file_age(path, now) {
-        Some(age) if age <= window => Reading::Fresh(value),
-        _ => Reading::Stale(value),
+    let fresh = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|modified| match now.duration_since(modified) {
+            Ok(age) => age <= window,
+            Err(ahead) => ahead.duration() <= FUTURE_SKEW,
+        });
+    if fresh {
+        Reading::Fresh(value)
+    } else {
+        Reading::Stale(value)
     }
 }
 
@@ -261,6 +303,13 @@ mod tests {
             read_fresh_at(&p, Some(Duration::from_secs(10)), earlier);
         assert_eq!(r, Reading::Stale(serde_json::json!({"a": 1})));
         assert!(file_age(&p, earlier).is_none());
+        // A writer that replaced the file just after the caller took its clock.
+        let r: Reading<serde_json::Value> = read_fresh_at(
+            &p,
+            Some(Duration::from_secs(10)),
+            written - Duration::from_millis(50),
+        );
+        assert!(r.is_fresh());
     }
 
     #[test]
@@ -290,6 +339,26 @@ mod tests {
     fn read_fresh_rejects_an_unregistered_id() {
         let r: Reading<serde_json::Value> = read_fresh("no-such-sidecar", SystemTime::now());
         assert!(matches!(r, Reading::Malformed(_)));
+    }
+
+    #[test]
+    fn a_registered_read_uses_the_registry_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("wfb-stats.json");
+        let written = write_aged(&p, r#"{"a":1}"#);
+        let window = crate::paths::max_age("wfb-stats").unwrap();
+        let at = |now| read_fresh_from::<serde_json::Value>(&p, "wfb-stats", now);
+        assert!(at(written + window).is_fresh());
+        let late = at(written + window + Duration::from_secs(1));
+        assert_eq!(late.clone().fresh(), None);
+        assert_eq!(late.last_written(), Some(serde_json::json!({"a": 1})));
+        // A sidecar written on change has no window and never ages out.
+        assert!(read_fresh_from::<serde_json::Value>(
+            &p,
+            "bind-state",
+            written + Duration::from_secs(86_400)
+        )
+        .is_fresh());
     }
 
     #[test]

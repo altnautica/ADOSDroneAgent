@@ -7,7 +7,7 @@
 //! config model by `scripts/emit_config_schema.py` and drift-guarded by
 //! `tests/test_config_schema_parity.py`, embedded at build time by
 //! [`ados_config::schema::SCHEMA`] — the route never touches the filesystem or
-//! the residual runtime.
+//! another process.
 //!
 //! Fields whose values must not render in a UI carry `"x-secret": true` on
 //! their property node; a consumer renders set/not-set for those instead of

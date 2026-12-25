@@ -18,7 +18,8 @@ path = "src/main.rs"
 
 [dependencies]
 ados-positioning = { workspace = true }
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-sensorbus = { path = "../ados-sensorbus" }
 serde = { workspace = true }
@@ -26,15 +27,12 @@ serde_json = { workspace = true }
 parking_lot = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 # Serial receivers; same crate and version as the other serial consumers.
 tokio-serial = "5.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # PPS_FETCH ioctl on /dev/ppsN.
 nix = { workspace = true, features = ["ioctl"] }
-sd-notify = { workspace = true }
-tracing-journald = { workspace = true }
 
 [dev-dependencies]
 ados-positioning = { workspace = true, features = ["fixtures"] }

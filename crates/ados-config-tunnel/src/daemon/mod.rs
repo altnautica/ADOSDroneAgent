@@ -27,6 +27,7 @@ use crate::terminator::{run_terminator, TunnelAuth};
 use crate::transport::AuxTunnelTransport;
 use ados_protocol::paths;
 use ados_protocol::shutdown::Shutdown;
+use ados_service::signals;
 
 const PROFILE_CONF: &str = "/etc/ados/profile.conf";
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
@@ -43,39 +44,16 @@ pub fn run() -> std::process::ExitCode {
 
 #[tokio::main]
 async fn serve() {
-    {
-        use ados_protocol::logd::layer::LogdLayer;
-        use tracing_subscriber::prelude::*;
-        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
-        let _ = tracing_subscriber::registry()
-            .with(filter)
-            .with(tracing_subscriber::fmt::layer())
-            .with(LogdLayer::new("ados-tunnel-config"))
-            .try_init();
-    }
+    ados_service::logging::init_stdout("ados-tunnel-config");
     tracing::info!("tunnel_config_service_starting");
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     tokio::spawn(async move {
-        wait_for_shutdown().await;
+        signals::stop_requested().await;
         let _ = shutdown_tx.send(true);
     });
 
-    let reload = Arc::new(Notify::new());
-    #[cfg(unix)]
-    {
-        let reload = reload.clone();
-        tokio::spawn(async move {
-            use tokio::signal::unix::{signal, SignalKind};
-            let Ok(mut hup) = signal(SignalKind::hangup()) else {
-                return;
-            };
-            while hup.recv().await.is_some() {
-                tracing::info!("tunnel_config_reload_signal");
-                reload.notify_one();
-            }
-        });
-    }
+    let reload = signals::reload_requests();
 
     run_until_shutdown(
         &paths::config_path(),
@@ -375,22 +353,5 @@ fn write_current_sidecar(inputs: &SidecarInputs) {
     let body = build_sidecar(inputs);
     if let Err(e) = write_sidecar(&paths::tunnel_config_json(), &body) {
         tracing::debug!(error = %e, "tunnel_config_sidecar_write_failed");
-    }
-}
-
-async fn wait_for_shutdown() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
-        let mut int = signal(SignalKind::interrupt()).expect("install SIGINT handler");
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
     }
 }

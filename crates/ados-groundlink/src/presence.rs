@@ -1,7 +1,7 @@
 //! Ground-side presence beacon: emit + listen + the watchdog's presence cache.
 //!
 //! The 68-byte PresenceBeacon wire format and its HMAC are already a verified
-//! port in `ados_radio::hop` (`build_presence_beacon` / `parse_presence_beacon`
+//! port in `ados_link_model::hop` (`build_presence_beacon` / `parse_presence_beacon`
 //! / `derive_pair_key`); this module reuses them and adds the ground-station
 //! glue:
 //!
@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use tokio::net::UdpSocket;
 
-use ados_radio::hop::{
+use ados_link_model::hop::{
     build_presence_beacon, hop_announce_delay_ms, key_status, now_unix, now_unix_ms, pair_key_for,
     parse_hop_announce, parse_presence_beacon, PEER_STALE_SECS,
 };
@@ -66,7 +66,7 @@ pub const PRESENCE_EMIT_PORT: u16 = 5810;
 /// slot `slot` (the same port that slot's `wfb_rx -p 1` re-emits decoded
 /// HopAnnounce/Presence frames on).
 pub const fn presence_listen_port(slot: u8) -> u16 {
-    ados_radio::config::CONTROL_RX_PORT_BASE + slot as u16
+    ados_link_model::config::CONTROL_RX_PORT_BASE + slot as u16
 }
 
 /// HopAck echo destination: `wfb_tx_control`'s loopback ingress (the same port
@@ -84,9 +84,9 @@ const HOP_FRAME_LEN: usize = 51;
 const PRESENCE_FRAME_LEN: usize = 68;
 
 /// Resolve the symmetric pair key used to authenticate the presence beacon
-/// and hop frames, reusing the verified `ados_radio::hop::pair_key_for`.
+/// and hop frames, reusing the verified `ados_link_model::hop::pair_key_for`.
 ///
-/// Reads the 64-byte shared key through `ados_radio::paths::load_shared_key`
+/// Reads the 64-byte shared key through `ados_link_model::keys::load_shared_key`
 /// (`/etc/drone.key`). A node that has never been bound (no key file) uses the
 /// deterministic cold-start constant so a pre-bind beacon still parses. A key
 /// file that exists but cannot be read yields `None`: nothing is authenticated
@@ -102,12 +102,12 @@ const PRESENCE_FRAME_LEN: usize = 68;
 /// listener. The shared file is `/etc/drone.key`, present byte-identical on both
 /// rigs after bind. Only ever derive from that.
 pub fn resolve_pair_key() -> (Option<[u8; 32]>, &'static str) {
-    let shared = ados_radio::paths::load_shared_key();
+    let shared = ados_link_model::keys::load_shared_key();
     let key = pair_key_for(&shared);
     // Log the transition into and out of the refused state, not every frame.
     let unavailable = key.is_none();
     if KEY_UNAVAILABLE_LOGGED.swap(unavailable, Ordering::Relaxed) != unavailable {
-        if let ados_radio::paths::SharedKey::Unavailable(reason) = &shared {
+        if let ados_link_model::keys::SharedKey::Unavailable(reason) = &shared {
             tracing::error!(%reason, "ground_pair_key_unavailable: hop and presence authentication refused");
         } else {
             tracing::info!("ground_pair_key_readable_again");
@@ -264,7 +264,7 @@ pub struct LinkedPeer {
 pub struct GsPresenceCache {
     inner: Arc<Mutex<PeerState>>,
     /// The drone's last verified RadioCaps (userspace radio path).
-    caps: Arc<ados_radio::hop::caps::CapsExchange>,
+    caps: Arc<ados_link_model::hop::caps::CapsExchange>,
 }
 
 /// Restart-accounting snapshot for the presence listener supervisor.

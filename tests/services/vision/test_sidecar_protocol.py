@@ -18,11 +18,8 @@ import msgpack
 import pytest
 
 from ados.services.vision import sidecar_protocol as proto
-from ados.services.vision.sidecar_protocol import (
-    InferRequest,
-    LoadModelRequest,
-    SidecarServer,
-)
+from ados.services.vision.sidecar_protocol import InferRequest, LoadModelRequest
+from ados.services.vision.sidecar_server import SidecarServer
 
 # ---------------------------------------------------------------------------
 # Request dataclass round-trips
@@ -520,6 +517,7 @@ async def test_server_returns_error_for_unknown_op(unix_socket_dir):
 _STUCK_SIDECAR = """
 import asyncio, sys, time
 from ados.services.vision import sidecar_protocol as proto
+from ados.services.vision.sidecar_server import SidecarServer
 
 class Log:
     def __getattr__(self, _):
@@ -532,7 +530,7 @@ class Backend:
     def infer(self, req):
         time.sleep(60)
 
-server = proto.SidecarServer(sys.argv[1], Backend(), Log(), run_deadline_s=0.2, load_deadline_s=30)
+server = SidecarServer(sys.argv[1], Backend(), Log(), run_deadline_s=0.2, load_deadline_s=30)
 asyncio.run(server.serve_forever())
 """
 

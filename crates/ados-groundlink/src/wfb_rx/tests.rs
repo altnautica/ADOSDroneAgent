@@ -103,17 +103,20 @@ fn each_slot_decodes_to_its_own_three_ports() {
     // port is an undecodable mux, and one aux port would blend two vehicles'
     // MAVLink into one ingest.
     let mut seen = std::collections::BTreeSet::new();
-    for slot in 1..=ados_radio::config::FLEET_MAX_SLOTS {
+    for slot in 1..=ados_link_model::config::FLEET_MAX_SLOTS {
         assert!(seen.insert(video_rx_port(slot)));
         assert!(seen.insert(aux_rx_port(slot)));
         assert!(seen.insert(control_rx_port(slot)));
     }
-    assert_eq!(seen.len(), ados_radio::config::FLEET_MAX_SLOTS as usize * 3);
+    assert_eq!(
+        seen.len(),
+        ados_link_model::config::FLEET_MAX_SLOTS as usize * 3
+    );
 }
 
 #[test]
 fn a_ground_off_the_default_fleet_also_serves_the_default_first_slot() {
-    use ados_radio::config::{link_id, DEFAULT_FLEET_ID, SLOT_GROUND};
+    use ados_link_model::config::{link_id, DEFAULT_FLEET_ID, SLOT_GROUND};
     // On the default fleet its own first slot and uplink are already the
     // addresses an unaddressed drone uses: nothing extra runs.
     assert_eq!(provisional_links(DEFAULT_FLEET_ID), None);
@@ -125,14 +128,14 @@ fn a_ground_off_the_default_fleet_also_serves_the_default_first_slot() {
     assert_ne!(links.drone, link_id(7, FIRST_DRONE_SLOT));
     assert_ne!(links.ground, link_id(7, SLOT_GROUND));
     // Its frames decode onto ports of their own, never a slot's.
-    for slot in 0..=ados_radio::config::FLEET_MAX_SLOTS {
+    for slot in 0..=ados_link_model::config::FLEET_MAX_SLOTS {
         for port in [
             video_rx_port(slot),
             aux_rx_port(slot),
             control_rx_port(slot),
         ] {
-            assert_ne!(port, ados_radio::config::PROVISIONAL_AUX_RX_PORT);
-            assert_ne!(port, ados_radio::config::PROVISIONAL_CONTROL_RX_PORT);
+            assert_ne!(port, ados_link_model::config::PROVISIONAL_AUX_RX_PORT);
+            assert_ne!(port, ados_link_model::config::PROVISIONAL_CONTROL_RX_PORT);
         }
     }
 }

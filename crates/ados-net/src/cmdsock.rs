@@ -55,7 +55,6 @@ use std::sync::Arc;
 
 use ados_protocol::ipc::serve_rpc_supervised;
 use ados_protocol::shutdown::Shutdown;
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
 

@@ -35,7 +35,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Result;
-use tokio::signal::unix::{signal, SignalKind};
 use tokio::task::JoinHandle;
 
 use crate::loopback_guard;
@@ -65,46 +64,6 @@ fn agent_version() -> String {
     std::env::var("ADOS_AGENT_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string())
 }
 
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-plugin-host"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-plugin-host"))
-        .try_init();
-}
-
-/// systemd readiness ping. No-op off Linux and when not run under a
-/// `Type=notify` unit (`NOTIFY_SOCKET` unset).
-#[cfg(target_os = "linux")]
-fn sd_ready() {
-    if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
-        tracing::debug!(error = %e, "sd_notify READY failed");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_ready() {}
-
 /// Read a plugin's manifest off its unpacked install dir. Returns `None` when
 /// the manifest is missing or unparseable (the daemon then skips serving that
 /// plugin rather than failing the whole boot).
@@ -123,18 +82,12 @@ fn read_plugin_manifest(install_dir: &Path, plugin_id: &str) -> Option<PluginMan
 /// Run the daemon to completion. Errors print like a `main` returning
 /// `Result` and exit 1.
 pub fn run() -> ExitCode {
-    match serve() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            ExitCode::FAILURE
-        }
-    }
+    ados_service::exit_code(serve())
 }
 
 #[tokio::main]
 async fn serve() -> Result<()> {
-    init_logging();
+    ados_service::logging::init("ados-plugin-host");
 
     // Every host path from its `ADOS_PLUGIN_*` / `ADOS_RUN_DIR` variable, so a
     // per-user install (the macOS workstation) or a test run points the whole
@@ -247,19 +200,14 @@ async fn serve() -> Result<()> {
         "plugin host daemon ready"
     );
 
-    sd_ready();
+    ados_service::notify::ready();
     crate::vehicle_events::publish_host_event(
         &daemon.bus,
         crate::vehicle_events::TOPIC_AGENT_READY,
         rmpv::Value::Map(vec![]),
     );
 
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
-    tokio::select! {
-        _ = sigterm.recv() => tracing::info!("received SIGTERM"),
-        _ = sigint.recv() => tracing::info!("received SIGINT"),
-    }
+    ados_service::signals::stop_requested().await;
 
     tracing::info!("plugin host daemon stopping");
     revocation_watch.abort();

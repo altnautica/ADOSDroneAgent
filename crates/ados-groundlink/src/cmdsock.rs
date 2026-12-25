@@ -45,8 +45,8 @@
 
 use std::path::Path;
 
+use ados_protocol::commands::{self, GroundlinkCommand};
 use ados_protocol::ipc::{bind_command_socket, serve_rpc};
-use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::pair_state;
@@ -55,19 +55,6 @@ pub mod uplink_ops;
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
-
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    pinned_mac: Option<String>,
-    #[serde(default)]
-    blob_b64: Option<String>,
-    #[serde(default)]
-    peer_device_id: Option<String>,
-}
 
 /// Bind the command socket and serve requests until the listener errors. Run as
 /// its own task from the service main loop. The shared helper removes a stale
@@ -84,10 +71,7 @@ pub async fn serve(sock_path: &Path, direct_role: bool) -> std::io::Result<()> {
         listener,
         MAX_REQUEST_BYTES,
         move |req: Vec<u8>| async move {
-            let resp = match uplink_ops::dispatch(&req, direct_role).await {
-                Some(reply) => reply,
-                None => dispatch(&req).await,
-            };
+            let resp = dispatch(&req, direct_role).await;
             serde_json::to_vec(&resp)
                 .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
         },
@@ -110,6 +94,7 @@ enum Command {
         peer_device_id: Option<String>,
     },
     Unpair,
+    Uplink(uplink_ops::UplinkCommand),
 }
 
 /// The outcome of parsing a request line: an apply-ready [`Command`], or a
@@ -122,40 +107,41 @@ enum Parsed {
 /// Parse + field-validate one request line. Pure: no I/O, fully unit-testable. A
 /// bad-JSON / missing-field / unknown-op request resolves to a terminal reply.
 fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => {
-            return Parsed::Reply(json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}))
-        }
-    };
-    match req.op.as_str() {
-        "set_gateway_preference" => match req.mode {
+    match commands::parse(line) {
+        Ok(GroundlinkCommand::SetGatewayPreference { mode, pinned_mac }) => match mode {
             Some(mode) if matches!(mode.as_str(), "auto" | "pinned" | "off") => {
                 Parsed::Cmd(Command::SetGatewayPreference {
                     mode,
-                    pinned_mac: req.pinned_mac.filter(|m| !m.is_empty()),
+                    pinned_mac: pinned_mac.filter(|m| !m.is_empty()),
                 })
             }
             _ => Parsed::Reply(json!({"ok": false, "error": "E_INVALID_MODE"})),
         },
-        "pair_keypair" => match req.blob_b64 {
+        Ok(GroundlinkCommand::PairKeypair {
+            blob_b64,
+            peer_device_id,
+        }) => match blob_b64 {
             Some(blob_b64) if !blob_b64.is_empty() => Parsed::Cmd(Command::PairKeypair {
                 blob_b64,
-                peer_device_id: req.peer_device_id.filter(|p| !p.is_empty()),
+                peer_device_id: peer_device_id.filter(|p| !p.is_empty()),
             }),
             _ => Parsed::Reply(json!({"ok": false, "error": "E_BLOB_REQUIRED"})),
         },
-        "unpair" => Parsed::Cmd(Command::Unpair),
-        other => Parsed::Reply(json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")})),
+        Ok(GroundlinkCommand::Unpair {}) => Parsed::Cmd(Command::Unpair),
+        Ok(uplink) => match uplink_ops::validate(uplink) {
+            Ok(cmd) => Parsed::Cmd(Command::Uplink(cmd)),
+            Err(reply) => Parsed::Reply(reply),
+        },
+        Err(e) => Parsed::Reply(e.reply()),
     }
 }
 
 /// Parse + route one request. The parse half is pure (covered by the
 /// `parse_command` tests); the apply half does file + systemctl work, covered
 /// on-rig + by the apply-path unit tests.
-async fn dispatch(line: &[u8]) -> Value {
+async fn dispatch(line: &[u8], direct_role: bool) -> Value {
     match parse_command(line) {
-        Parsed::Cmd(c) => apply(c).await,
+        Parsed::Cmd(c) => apply(c, direct_role).await,
         Parsed::Reply(v) => v,
     }
 }
@@ -163,8 +149,9 @@ async fn dispatch(line: &[u8]) -> Value {
 /// Apply a validated command and return the reply object (with the transport
 /// `ok` flag stamped). The reply body matches the field shape the REST route
 /// projects, so the front strips the `ok` flag and returns the rest verbatim.
-async fn apply(cmd: Command) -> Value {
+async fn apply(cmd: Command, direct_role: bool) -> Value {
     match cmd {
+        Command::Uplink(cmd) => uplink_ops::apply(cmd, direct_role).await,
         Command::SetGatewayPreference { mode, pinned_mac } => {
             apply_gateway_preference(&mode, pinned_mac.as_deref()).await
         }
@@ -270,12 +257,7 @@ fn write_gateway_json(path: &Path, mode: &str, pinned_mac: Option<&str>) -> Resu
             None => Value::Null,
         }
     );
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body.as_bytes()).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

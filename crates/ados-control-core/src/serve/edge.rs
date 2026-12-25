@@ -8,8 +8,8 @@ use super::*;
 pub(super) struct EdgeAuth {
     pub(super) pairing: Arc<PairingState>,
     pub(super) rate: Arc<RateLimiter>,
-    /// The proxied-route auth decision, run on every forwarded request before
-    /// it reaches the residual surface (the front is the single authenticator).
+    /// The posture lane's auth decision (the front is the single
+    /// authenticator for everything it serves).
     pub(super) proxied: Arc<ProxiedAuth>,
     /// The dashboard-access PIN store: consulted only on a would-be-401 to accept
     /// a valid dashboard session token as an alternative data-plane credential.
@@ -86,27 +86,16 @@ impl EdgeAuth {
     }
 }
 
-/// The TCP-edge middleware: trustworthy on-box header stamping, then (for native
-/// routes) public-path bypass, on-box loopback trust, rate-limit, and auth. The
-/// Unix edge does not mount this, so trusted on-box callers bypass all of it.
+/// The TCP-edge middleware: caller classification, then public-path bypass,
+/// on-box loopback trust, rate-limit, and auth. The Unix edge does not mount
+/// this, so trusted on-box callers bypass all of it.
 ///
-/// Two distinct posture decisions happen here:
-///
-/// 1. **On-box header.** Every inbound request first has any client-supplied
-///    `X-ADOS-Onbox` STRIPPED, then the header is set to `1` only when the
-///    front's own on-box check passes (loopback peer, no proxy-forwarding
-///    header, not a page from another site). Stripping first means a value
-///    arriving from off-box cannot be spoofed in, so the residual Python can
-///    trust the header the front forwards.
-///    This is done for native AND proxied requests so the forwarded value is
-///    always trustworthy.
-/// 2. **Auth.** A route the front serves natively keeps the full agent auth
-///    posture (public bypass, on-box trust, rate-limit, `X-ADOS-Key`). A route
-///    that is NOT native goes to the reverse proxy only after the front runs
-///    [`crate::proxy_auth::ProxiedAuth::decide_api_key`] and then
-///    [`crate::proxy_auth::ProxiedAuth::decide_hmac`] on it; the residual
-///    Python applies no auth of its own and relies on this gate (and the
-///    trustworthy `X-ADOS-Onbox` it forwards).
+/// A route the front serves natively takes the full agent auth posture (public
+/// bypass, on-box trust, `X-ADOS-Key`, dashboard session, MCP token). The setup
+/// routes, and everything outside the route table (HLS playback, the operator
+/// UI, unknown paths), are decided by
+/// [`crate::proxy_auth::ProxiedAuth::decide_api_key`] and then
+/// [`crate::proxy_auth::ProxiedAuth::decide_hmac`].
 pub(super) async fn tcp_edge(
     State(edge): State<EdgeAuth>,
     mut request: Request,
@@ -129,12 +118,10 @@ pub(super) async fn tcp_edge(
     //
     // Each predicate used to call `request.uri().path()` for itself. That is
     // the raw target from the request line, so `/%61pi/v1/setup/reboot` misses
-    // the relay denylist, misses the public list, misses `routing::is_native`
-    // — and therefore falls through to the reverse proxy, where the residual
-    // FastAPI decodes it the way every ASGI server does and serves
-    // `/api/v1/setup/reboot` to a caller with no credential. A refusal is the
-    // only safe answer for a path this layer and the next would read
-    // differently.
+    // the relay denylist, misses the public list and misses
+    // `routing::is_native`, while a decoding layer behind this one would still
+    // serve it. A refusal is the only safe answer for a path this layer and
+    // the next would read differently.
     let path = match auth::decision_path(request.uri().path()) {
         Ok(p) => p,
         Err(reason) => {
@@ -146,7 +133,7 @@ pub(super) async fn tcp_edge(
             return detail(StatusCode::BAD_REQUEST, auth::PathRejection::MESSAGE);
         }
     };
-    // The router behind this edge, the fallback proxy and the residual all
+    // The router behind this edge and the services it forwards to all
     // read the request target, so they must read the string this edge just
     // authorized: an accepted encoded spelling is rewritten to the canonical
     // encoding of the decoded path before anything downstream sees it.
@@ -300,20 +287,9 @@ pub(super) async fn tcp_edge(
         auth::UnpairedDecision::Allow => {}
     }
 
-    // Strip any client-supplied on-box header first (it cannot be trusted), then
-    // set it only when the front's own check passes — for every request, native
-    // or proxied, so the forwarded value is always trustworthy.
-    request.headers_mut().remove(ONBOX_HEADER);
-    if on_box {
-        request
-            .headers_mut()
-            .insert(ONBOX_HEADER, axum::http::HeaderValue::from_static("1"));
-    }
-
     // Strip any client-supplied MCP-scopes header (it cannot be trusted). It is set
-    // below only when a valid MCP token is admitted — for every request, native or
-    // proxied — so a value arriving from a client can never be spoofed in. Mirrors
-    // the on-box header's strip-then-set discipline.
+    // below only when a valid MCP token is admitted, so a value arriving from a
+    // client can never be spoofed in.
     request.headers_mut().remove(MCP_SCOPES_HEADER);
 
     // Every off-box request is charged to its own caller's budget, on both
@@ -347,29 +323,18 @@ pub(super) async fn tcp_edge(
         );
     }
 
-    // A route the front does not serve natively falls through to the reverse
-    // proxy. The front runs the ported auth decision itself before forwarding,
-    // so the residual surface no longer carries its own auth layers — the front
-    // is the single authenticator for every route it serves or forwards.
-    if !crate::routing::is_native(request.method(), &path) {
-        return proxied_auth_then_forward(
-            &edge,
-            on_box,
-            hmac_exempt,
-            // The SAME normalized path, not a second read of the raw target.
-            // A second read is how the two halves of this edge ended up
-            // authorizing different strings for one request.
-            path,
-            request,
-            next,
-        )
-        .await;
-    }
-
     // Liveness, version, and the pairing handshake are public and must always
-    // answer before any gate: a fresh GCS has no key yet.
-    if auth::is_public(&path) {
+    // answer before any gate: a fresh GCS has no key yet. A public stream
+    // authenticates its own handshake.
+    let native = crate::routing::is_native(request.method(), &path);
+    if native && auth::is_public(&path) {
         return next.run(request).await;
+    }
+    if !native || crate::proxy_auth::is_setup_route(&path) {
+        // The SAME normalized path, not a second read of the raw target. A
+        // second read is how the two halves of this edge ended up authorizing
+        // different strings for one request.
+        return posture_then_run(&edge, on_box, hmac_exempt, path, request, next).await;
     }
 
     if hmac_exempt {

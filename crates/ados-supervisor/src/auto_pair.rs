@@ -195,7 +195,7 @@ async fn run_latch(
     // Only read the radio when there is something to judge: no key on disk means
     // ordinary auto-pair already owns the rig.
     let signals = if cfg.enabled && fingerprint.is_some() {
-        read_signals_default(role, cfg.stats_fresh_ceiling).await
+        read_signals_default(role, cfg.stats_fresh_ceiling)
     } else {
         None
     };

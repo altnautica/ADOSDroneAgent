@@ -171,6 +171,7 @@ impl DaemonPaths {
             config: self.config_path.clone(),
             run_dir: self.run_dir.clone(),
             etc_dir: ados_protocol::paths::etc_dir(),
+            var_dir: ados_control_core::state::agent_state_dir(),
         }
     }
 }

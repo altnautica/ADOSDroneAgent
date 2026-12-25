@@ -26,12 +26,11 @@ userspace-usb = ["ados-radio/userspace-usb", "dep:ados-radio-wire"]
 bench-adapters = ["ados-radio/bench-adapters"]
 
 [dependencies]
-# Sibling Rust crates: the radio adapter/manager, the process orchestrator, and
-# the shared wire-contract types. Pulled in by path within the workspace.
 ados-radio = { path = "../ados-radio" }
 ados-radio-wire = { workspace = true, optional = true }
-ados-supervisor = { path = "../ados-supervisor" }
-ados-protocol = { workspace = true, features = ["tracing-layer"] }
+ados-protocol = { workspace = true }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
 bytes = { workspace = true }
@@ -49,7 +48,6 @@ socket2 = { version = "0.5", features = ["all"] }
 serde_json = { workspace = true }
 serde_norway = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 # ISO-8601 UTC timestamps for the link-stats `timestamp` field on the sidecar.
 time = { version = "0.3", features = ["std", "formatting"] }
@@ -73,19 +71,12 @@ chacha20poly1305 = "0.11"
 # `recv_async()` the browse loop awaits.
 mdns-sd = "0.13"
 
-# Linux-only edge (journald).
-# Confined to a target section so the pure-logic core still builds and
-# `cargo test`s on a non-Linux dev host; the edge call sites are cfg-gated
-# with inert fallbacks.
-[target.'cfg(target_os = "linux")'.dependencies]
-tracing-journald = { workspace = true }
-
 [target.'cfg(unix)'.dependencies]
 # The installed-plugin inventory (id + contract version) the aux node-identity
 # consumer compares a peer against, so a version mismatch across an
 # upgrade-mixed pair is surfaced instead of silently misreading the plugin wire.
 # Only the daemon reads it, and the daemon is unix-only.
-ados-plugin-host = { path = "../ados-plugin-host" }
+ados-plugin-host = { path = "../ados-plugin-host", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

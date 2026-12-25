@@ -71,7 +71,7 @@ fn a_stale_stats_file_keeps_the_identity_and_drops_every_live_reading() {
     let now = std::time::SystemTime::now();
     // Too old, and an mtime ahead of the clock (an unprovable age), read alike.
     for modified in [
-        now - Duration::from_secs(WFB_STALE_AGE_S as u64 + 5),
+        now - Duration::from_millis(crate::paths::WFB_STATS_MAX_AGE_MS + 5_000),
         now + Duration::from_secs(600),
     ] {
         std::fs::File::options()

@@ -6,7 +6,7 @@
 //! the interfaces handed to `wfb_rx`, the one interface the transmit lanes use,
 //! and the adapter left to the mesh carrier.
 
-use crate::config::{AdapterRole, RadioAdaptersConfig};
+use ados_link_model::config::{AdapterRole, RadioAdaptersConfig};
 
 use super::select::DetectedAdapter;
 
@@ -176,7 +176,7 @@ impl AdapterPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{AdapterEntry, AdapterMatch};
+    use ados_link_model::config::{AdapterEntry, AdapterMatch};
 
     fn adapter(i: u8) -> DetectedAdapter {
         DetectedAdapter {

@@ -40,7 +40,7 @@ def _error_code_and_message(body: dict[str, Any]) -> tuple[str | None, str | Non
     """Pull ``(code, message)`` out of the recording routes' error envelope.
 
     The whole recording surface answers ``{"detail": {"error": {"code",
-    "message"}}}`` — the FastAPI error-OBJECT shape, not the bare-string
+    "message"}}}`` — the error-OBJECT shape, not the bare-string
     ``detail`` the rest of the API uses — so one reader covers every failure the
     four verbs can hit.
     """

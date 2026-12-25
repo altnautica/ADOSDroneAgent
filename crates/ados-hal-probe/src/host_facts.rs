@@ -23,17 +23,14 @@ pub fn probe_host_facts() -> HostFacts {
 }
 
 /// The path of the board-override file under [`ados_protocol::paths::etc_dir`],
-/// like the Python `ados.setup.advanced` writer and the install scripts.
+/// where the setup routes and the install scripts write it.
 pub fn board_override_path() -> std::path::PathBuf {
     ados_protocol::paths::etc_dir().join("board_override")
 }
 
 /// The operator's forced board — a board-profile YAML filename STEM — or `""`.
-///
-/// This writer used to ignore the override entirely, so a correctly-spelled
-/// override reached the Python detector and never reached `/run/ados/board.json`
-/// (and therefore never reached `/api/status` or Mission Control): the two
-/// halves reported different boards on the same node.
+/// Read here so the forced board reaches `/run/ados/board.json`, and with it
+/// every surface that reports the board.
 pub fn read_board_override() -> String {
     std::fs::read_to_string(board_override_path())
         .map(|s| s.trim().trim_matches('\0').trim().to_string())

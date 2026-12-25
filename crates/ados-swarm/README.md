@@ -18,7 +18,6 @@ use ados_swarm::{GeoOrigin, Ned, SwarmControlConfig};
 let cfg = SwarmControlConfig {
     enabled: true,
     mode: "flocking".into(),
-    experimental_motion: true,
     ..Default::default()
 };
 let drones = vec![

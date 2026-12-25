@@ -315,7 +315,7 @@ pub(super) async fn run_service_pass(
             let mut pic_report: Option<&str> = None;
             if cfg.channel_source != ChannelSourceMode::Inject {
                 let pic_path = crate::paths::run_path("pic-state.json");
-                let view = crate::sources::read_pic_view(
+                let view = ados_link_model::pic_view::read_pic_view(
                     Path::new(&pic_path),
                     std::time::SystemTime::now(),
                 );

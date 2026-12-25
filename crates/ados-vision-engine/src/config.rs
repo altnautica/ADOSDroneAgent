@@ -348,7 +348,7 @@ impl VisionConfig {
         let sim = crate::sim_pacing::SimSetup::from_config(&text);
         let tap_sink = raw.video.vision.enabled.then(|| {
             raw.video.vision.sink.clone().unwrap_or_else(|| {
-                ados_protocol::paths::run_path("vision-tap-main.sock")
+                ados_protocol::paths::vision_tap_main_sock()
                     .to_string_lossy()
                     .into_owned()
             })

@@ -10,12 +10,12 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::adapter;
 use crate::cmdsock::TxPowerState;
-use crate::config::WfbConfig;
 use crate::daemon::bringup::phy::{ensure_monitor_and_channel, ensure_radiating, set_channel};
-use crate::link_quality::LinkStats;
-use crate::paths::wfb_tx_key;
 use crate::process::{plane_handle, PlaneHandle, RadioProcesses, TxPlaneCounters};
 use crate::reg_gate::Posture;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::keys::wfb_tx_key;
+use ados_link_model::link_quality::LinkStats;
 
 use super::{
     BackendAvailability, BackendKind, BringUp, Detection, LivePlanes, PlaneStats, RadioBackend,
@@ -310,8 +310,9 @@ impl RadioBackend for KernelMonitorBackend {
     /// selected adapter's enabled and DFS channel sets from its PHY.
     async fn detect(&self, cfg: &WfbConfig) -> Detection {
         let outcome = adapter::detect_all(&cfg.interface).await;
-        let roles_cfg =
-            crate::config::RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path());
+        let roles_cfg = ados_link_model::config::RadioAdaptersConfig::load_from(
+            &ados_protocol::paths::config_path(),
+        );
         let plan = adapter::AdapterPlan::new(adapter::resolve_roles(
             &outcome.verified(),
             &roles_cfg,
@@ -361,12 +362,12 @@ impl RadioBackend for KernelMonitorBackend {
     }
 
     /// The kernel path never sends RadioCaps.
-    async fn local_caps(&self) -> Option<crate::hop::caps::LocalCaps> {
+    async fn local_caps(&self) -> Option<ados_link_model::hop::caps::LocalCaps> {
         None
     }
 
     /// The kernel path runs the 20 MHz baseline its interface was set to.
-    async fn apply_link_phy(&self, _phy: crate::hop::caps::LinkPhy) -> bool {
+    async fn apply_link_phy(&self, _phy: ados_link_model::hop::caps::LinkPhy) -> bool {
         false
     }
 }

@@ -63,6 +63,26 @@ async fn append_log_is_emptied_at_spawn() {
     assert_eq!(std::fs::read(&log).unwrap(), b"abc");
 }
 
+/// The run directory may be missing or full; the child matters more than its
+/// log.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_log_that_cannot_be_opened_does_not_stop_the_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = args(&["-c", "echo lost >&2; exit 0"]);
+    let mut p = GroupChild::spawn(
+        "t",
+        Spec {
+            program: "sh",
+            args: &a,
+            stdout: StdoutMode::Null,
+            stderr: StderrMode::AppendLog(dir.path().join("absent/child.log")),
+        },
+    )
+    .unwrap();
+    assert!(p.wait().await.unwrap().success());
+}
+
 /// Terminating the leader kills a member it forked, not just the leader.
 #[cfg(target_os = "linux")]
 #[tokio::test]

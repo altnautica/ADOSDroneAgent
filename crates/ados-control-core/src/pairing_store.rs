@@ -3,35 +3,26 @@
 //! The pairing-info route reads the pair fields out of this file, and the
 //! claim/unpair handlers WRITE it. The auth gate already reads it for the
 //! `paired` + `api_key` posture (see [`crate::auth`]); this module carries the
-//! richer read (`owner_id`, `paired_at`) plus the claim/unpair writers,
-//! mirroring `ados.core.pairing.PairingManager` exactly.
-//!
-//! The writers are byte-faithful to the Python `PairingManager`:
+//! richer read (`owner_id`, `paired_at`) plus the claim/unpair writers:
 //!
 //! - **claim**: on an UNPAIRED agent, mint a fresh key and write `paired:true`,
 //!   `api_key`, `owner_id` and `paired_at`. The written object carries exactly
-//!   four keys in the Python insertion order; any other key a previous writer
+//!   those four keys in that order; any other key a previous writer
 //!   left in the file is dropped. On an ALREADY-PAIRED agent the claim is
 //!   idempotent — it returns the live `api_key` unchanged and does not rewrite
-//!   or rotate. This is a deliberate divergence from the Python `claim` (which
-//!   raises "already paired"); it is safe because this is the LAN-local claim
-//!   surface, and rotating on re-claim would silently lock out every client
+//!   or rotate: rotating on re-claim would silently lock out every client
 //!   already holding the key. A key change is an explicit unpair-then-claim.
-//! - **unpair**: write an empty object `{}` (the Python `unpair` resets the
-//!   in-memory state to `{}` then saves).
+//! - **unpair**: write an empty object `{}`.
 //!
-//! Both writes are atomic (temp sibling + fsync + rename) and 0600, matching the
-//! Python `atomic_write_json(..., mode=0o600, indent=2)`.
+//! Both writes are atomic (temp sibling + fsync + rename) and 0600.
 //!
 //! ## One writer at a time
 //!
-//! Every writer — the claim and unpair routes here and the Python
-//! `PairingManager` — holds [`lock_writers`] across its read-check-write: a
+//! Every writer holds [`lock_writers`] across its read-check-write: a
 //! process-wide async mutex plus an exclusive `flock` on the sibling
-//! `pairing.json.lock` the Python writer takes too. Without it two concurrent
+//! `pairing.json.lock`. Without it two concurrent
 //! claims each minted and returned a different key.
 
-use std::io::Write as _;
 use std::path::Path;
 
 mod claim;
@@ -45,12 +36,11 @@ pub use claim::ClaimOutcome;
 /// resolved path to both so they agree.
 pub const PAIRING_JSON: &str = "/etc/ados/pairing.json";
 
-/// The number of random bytes behind a generated API key, matching the Python
-/// `secrets.token_urlsafe(32)`.
+/// The number of random bytes behind a generated API key.
 const API_KEY_RANDOM_BYTES: usize = 32;
 
 /// How long a writer waits for another writer's lock. A holder keeps it for one
-/// read plus one atomic write; the same bound the Python writer uses.
+/// read plus one atomic write.
 const WRITE_LOCK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Serialises this process's writers before they contend on the file lock, so
@@ -211,7 +201,7 @@ pub fn generate_api_key() -> Result<String, getrandom::Error> {
 /// removed too: the next ground station's offer must be accepted, and the
 /// previous holder's relay tickets must stop verifying.
 pub fn unpair(path: &Path, relay_secret: &Path) -> std::io::Result<()> {
-    atomic_write_0600(path, b"{}")?;
+    ados_protocol::sidecar::write_atomic(path, b"{}", 0o600)?;
     remove_relay_secret(relay_secret)
 }
 
@@ -222,69 +212,6 @@ pub fn remove_relay_secret(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
-}
-
-/// Atomic 0600 write: temp sibling + write + flush + fsync + rename, mirroring
-/// the Python `atomic_write_bytes(mode=0o600)`. The mode is set on the temp file
-/// before the rename so the final file is owner-only the instant it appears.
-/// Shared with [`crate::dashboard_pin`], which persists its record with the same
-/// atomic-0600 hygiene.
-pub(crate) fn atomic_write_0600(path: &Path, body: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("ados-pairing");
-    // A per-call unique suffix (pid + a monotonic counter) so two concurrent
-    // same-process writers to the same target never collide on one temp file
-    // (which would corrupt one write, and — for the MCP token store — could lose
-    // a revocation racing a mint).
-    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = parent.join(format!("{}.{}.{}.tmp", file_name, std::process::id(), seq));
-
-    let write_result = (|| -> std::io::Result<()> {
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp)?;
-        f.write_all(body)?;
-        f.flush()?;
-        f.sync_all()?;
-        Ok(())
-    })();
-
-    if write_result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return write_result;
-    }
-    // Belt-and-braces: ensure the mode is 0600 even on a platform/umask where the
-    // open mode did not stick. No-op when it already is.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    // The rename is only durable once the directory entry is: without this a
-    // power cut right after a claim or unpair answered can bring the old record
-    // back on the next boot. A directory cannot be opened as a file off Unix.
-    #[cfg(unix)]
-    std::fs::File::open(parent)?.sync_all()?;
-    Ok(())
 }
 
 #[cfg(test)]

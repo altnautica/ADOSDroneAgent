@@ -67,11 +67,8 @@ mod tests {
         let plugged = Arc::new(Notify::new());
         let shutdown = Shutdown::new();
         install(shutdown.clone(), Arc::clone(&plugged)).unwrap();
-        nix::sys::signal::kill(
-            nix::unistd::Pid::this(),
-            nix::sys::signal::Signal::SIGUSR1,
-        )
-        .unwrap();
+        nix::sys::signal::kill(nix::unistd::Pid::this(), nix::sys::signal::Signal::SIGUSR1)
+            .unwrap();
         tokio::time::timeout(Duration::from_secs(5), plugged.notified())
             .await
             .expect("the hotplug reaches the pipeline");

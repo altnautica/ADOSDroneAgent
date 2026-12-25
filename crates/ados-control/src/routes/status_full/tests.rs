@@ -1056,8 +1056,9 @@ fn crsf_absent_when_the_sidecar_is_stale() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("crsf-stats.json");
     std::fs::write(&path, r#"{"v":1,"state":"link_ok","flyable":true}"#).unwrap();
-    let future =
-        std::time::SystemTime::now() + CRSF_STATS_STALE + std::time::Duration::from_secs(5);
+    let future = std::time::SystemTime::now()
+        + ados_protocol::paths::max_age("crsf-stats").unwrap()
+        + std::time::Duration::from_secs(5);
     assert!(read_crsf_status_in(&path, future).is_none());
 }
 

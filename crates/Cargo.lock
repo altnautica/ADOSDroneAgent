@@ -26,7 +26,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "ados-capabilities-codegen"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "hex",
  "quick-xml",
@@ -46,29 +46,27 @@ dependencies = [
 
 [[package]]
 name = "ados-clock-service"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-clock",
  "ados-config",
  "ados-protocol",
  "ados-sensorbus",
+ "ados-service",
  "ados-time",
  "anyhow",
  "prost",
  "rmp-serde",
- "sd-notify",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "ados-config"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-macpin",
  "ados-protocol",
@@ -86,11 +84,12 @@ dependencies = [
 
 [[package]]
 name = "ados-config-tunnel"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-mavlink-tunnel",
  "ados-protocol",
+ "ados-service",
  "async-trait",
  "serde",
  "serde_json",
@@ -99,13 +98,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "ureq 2.12.1",
 ]
 
 [[package]]
 name = "ados-control"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -113,6 +111,8 @@ dependencies = [
  "ados-control-gs",
  "ados-control-plugins",
  "ados-groundlink",
+ "ados-hal-probe",
+ "ados-link-model",
  "ados-lora",
  "ados-lora-service",
  "ados-macpin",
@@ -120,9 +120,9 @@ dependencies = [
  "ados-offload",
  "ados-proc",
  "ados-protocol",
- "ados-radio",
  "ados-rtcm",
  "ados-sensorbus",
+ "ados-service",
  "ados-supervisor",
  "ados-swarm",
  "ados-swarmbus",
@@ -141,10 +141,13 @@ dependencies = [
  "mdns-sd",
  "nix 0.29.0",
  "parking_lot",
+ "png 0.17.16",
+ "regex",
+ "reqwest",
  "rmp-serde",
  "rmpv",
+ "rustls",
  "schemars",
- "sd-notify",
  "serde",
  "serde_json",
  "serde_norway",
@@ -155,13 +158,12 @@ dependencies = [
  "tokio",
  "tower 0.4.13",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]
 name = "ados-control-core"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -199,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-flight"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-control-core",
  "ados-protocol",
@@ -220,18 +222,17 @@ dependencies = [
 
 [[package]]
 name = "ados-control-gs"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-control-core",
  "ados-groundlink",
  "ados-hid",
+ "ados-link-model",
  "ados-mavlink-router",
  "ados-net",
  "ados-proc",
  "ados-protocol",
- "ados-radio",
- "ados-supervisor",
  "ados-swarm",
  "ados-tailscale",
  "ados-video",
@@ -261,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-plugins"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -289,13 +290,15 @@ dependencies = [
 
 [[package]]
 name = "ados-crsf"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-crsf-codec",
  "ados-hid",
  "ados-hmi",
+ "ados-link-model",
  "ados-protocol",
+ "ados-service",
  "evdev",
  "serde",
  "serde_json",
@@ -304,7 +307,6 @@ dependencies = [
  "tokio",
  "tokio-serial",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -316,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "ados-display"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ab_glyph",
  "ados-config",
@@ -325,6 +327,7 @@ dependencies = [
  "ados-hmi",
  "ados-proc",
  "ados-protocol",
+ "ados-service",
  "ados-tailscale",
  "anyhow",
  "embedded-graphics",
@@ -333,7 +336,6 @@ dependencies = [
  "nix 0.29.0",
  "png 0.17.16",
  "qrcode",
- "sd-notify",
  "serde",
  "serde_json",
  "serde_norway",
@@ -341,8 +343,6 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
  "ureq 2.12.1",
 ]
 
@@ -358,28 +358,26 @@ dependencies = [
 
 [[package]]
 name = "ados-gnss"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-positioning",
  "ados-protocol",
  "ados-sensorbus",
+ "ados-service",
  "nix 0.29.0",
  "parking_lot",
- "sd-notify",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tokio-serial",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "ados-gpio"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-protocol",
  "anyhow",
@@ -396,15 +394,16 @@ dependencies = [
 
 [[package]]
 name = "ados-groundlink"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
+ "ados-link-model",
  "ados-plugin-host",
  "ados-proc",
  "ados-protocol",
  "ados-radio",
  "ados-radio-wire",
- "ados-supervisor",
+ "ados-service",
  "ados-video",
  "anyhow",
  "base64 0.23.1",
@@ -423,14 +422,12 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
  "x25519-dalek",
 ]
 
 [[package]]
 name = "ados-hal-probe"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-protocol",
  "base64 0.23.1",
@@ -446,26 +443,25 @@ dependencies = [
 
 [[package]]
 name = "ados-hid"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-hmi",
+ "ados-link-model",
  "ados-protocol",
+ "ados-service",
  "anyhow",
  "evdev",
  "getrandom 0.4.3",
  "gpio-cdev",
  "hex",
  "rmp-serde",
- "sd-notify",
  "serde",
  "serde_json",
  "serde_norway",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -483,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "ados-installer"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -514,10 +510,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "ados-link-model"
+version = "0.129.0"
+dependencies = [
+ "ados-config",
+ "ados-protocol",
+ "ados-swarm",
+ "anyhow",
+ "hmac",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.11.1",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ados-linkd"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-groundlink",
+ "ados-link-model",
  "ados-mavlink-router",
  "ados-protocol",
  "ados-radio",
@@ -531,11 +548,12 @@ dependencies = [
 
 [[package]]
 name = "ados-logd"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-proc",
  "ados-protocol",
+ "ados-service",
  "ados-time",
  "anyhow",
  "async-stream",
@@ -551,7 +569,6 @@ dependencies = [
  "rmp-serde",
  "rmpv",
  "rusqlite",
- "sd-notify",
  "serde",
  "serde_json",
  "tempfile",
@@ -559,8 +576,6 @@ dependencies = [
  "tokio",
  "tower 0.4.13",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
  "zstd",
 ]
 
@@ -576,13 +591,14 @@ dependencies = [
 
 [[package]]
 name = "ados-lora-service"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-gpio",
  "ados-lora",
  "ados-protocol",
  "ados-sensorhub",
+ "ados-service",
  "nix 0.29.0",
  "proptest",
  "serde",
@@ -592,7 +608,6 @@ dependencies = [
  "tokio",
  "tokio-serial",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -611,15 +626,16 @@ dependencies = [
 
 [[package]]
 name = "ados-mavlink-router"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-clock",
  "ados-config",
  "ados-hal-probe",
- "ados-hid",
+ "ados-link-model",
  "ados-protocol",
  "ados-rtcm",
  "ados-sensorbus",
+ "ados-service",
  "ados-swarm",
  "ados-swarmbus",
  "ados-time",
@@ -635,7 +651,6 @@ dependencies = [
  "tokio-serial",
  "tokio-tungstenite",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -647,16 +662,16 @@ dependencies = [
 
 [[package]]
 name = "ados-net"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-proc",
  "ados-protocol",
+ "ados-service",
  "anyhow",
  "async-trait",
  "nix 0.29.0",
  "parking_lot",
- "sd-notify",
  "serde",
  "serde_json",
  "socket2 0.5.10",
@@ -665,8 +680,6 @@ dependencies = [
  "tokio",
  "tokio-serial",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
  "zbus",
 ]
 
@@ -679,12 +692,13 @@ dependencies = [
 
 [[package]]
 name = "ados-pilot"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-pilot",
  "ados-planning",
  "ados-protocol",
+ "ados-service",
  "ados-swarm",
  "ados-time",
  "base64 0.23.1",
@@ -702,20 +716,21 @@ dependencies = [
 
 [[package]]
 name = "ados-planning"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "ados-plugin-host"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
- "ados-hid",
+ "ados-link-model",
  "ados-proc",
  "ados-protocol",
+ "ados-service",
  "ados-time",
  "ados-video",
  "anyhow",
@@ -731,7 +746,6 @@ dependencies = [
  "rmp-serde",
  "rmpv",
  "rustls",
- "sd-notify",
  "serde",
  "serde_json",
  "serde_norway",
@@ -740,8 +754,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
  "webpki-roots 0.26.11",
  "zip",
 ]
@@ -759,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "ados-proc"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "nix 0.29.0",
  "tempfile",
@@ -770,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "ados-protocol"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-swarm",
  "base64 0.23.1",
@@ -800,35 +812,31 @@ dependencies = [
 
 [[package]]
 name = "ados-radio"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
+ "ados-link-model",
  "ados-proc",
  "ados-protocol",
  "ados-radio-wire",
- "ados-video",
+ "ados-service",
  "ados-wfb-engine",
  "anyhow",
  "async-trait",
  "base64 0.23.1",
  "bytes",
  "flate2",
- "hmac",
  "nix 0.29.0",
  "serde",
  "serde_json",
- "serde_norway",
  "sha1 0.10.6",
  "sha2 0.11.1",
  "smoltcp",
  "tempfile",
  "thiserror 2.0.21",
- "time",
  "tokio",
  "toml",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -849,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sdk"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-plugin-host",
  "ados-protocol",
@@ -872,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sensorbus"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-protocol",
  "bytes",
@@ -904,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sensorhub-service"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-clock",
  "ados-config",
@@ -912,6 +920,7 @@ dependencies = [
  "ados-protocol",
  "ados-sensorbus",
  "ados-sensorhub",
+ "ados-service",
  "proptest",
  "serde",
  "serde_json",
@@ -919,20 +928,32 @@ dependencies = [
  "tokio",
  "tokio-serial",
  "tracing",
+]
+
+[[package]]
+name = "ados-service"
+version = "0.129.0"
+dependencies = [
+ "ados-protocol",
+ "anyhow",
+ "tokio",
+ "tracing",
+ "tracing-journald",
  "tracing-subscriber",
 ]
 
 [[package]]
 name = "ados-supervisor"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
+ "ados-link-model",
  "ados-macpin",
  "ados-plugin-host",
  "ados-proc",
  "ados-protocol",
- "ados-radio",
+ "ados-service",
  "ados-tailscale",
  "anyhow",
  "async-trait",
@@ -940,7 +961,6 @@ dependencies = [
  "hex",
  "nix 0.29.0",
  "parking_lot",
- "sd-notify",
  "serde",
  "serde_json",
  "serde_norway",
@@ -948,8 +968,6 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -962,11 +980,12 @@ dependencies = [
 
 [[package]]
 name = "ados-swarmbus"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
+ "ados-link-model",
  "ados-protocol",
- "ados-radio",
+ "ados-service",
  "ados-swarm",
  "ados-time",
  "anyhow",
@@ -974,7 +993,6 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
  "parking_lot",
- "sd-notify",
  "serde",
  "serde_json",
  "serde_norway",
@@ -982,13 +1000,11 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "ados-tailscale"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-proc",
  "ados-protocol",
@@ -1014,7 +1030,7 @@ dependencies = [
 
 [[package]]
 name = "ados-time"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-protocol",
@@ -1024,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "ados-tui"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-proc",
  "ados-protocol",
@@ -1044,12 +1060,14 @@ dependencies = [
 
 [[package]]
 name = "ados-video"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
+ "ados-link-model",
  "ados-proc",
  "ados-protocol",
+ "ados-service",
  "ados-time",
  "ados-vision-engine",
  "anyhow",
@@ -1063,25 +1081,24 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "ados-vision"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-protocol",
 ]
 
 [[package]]
 name = "ados-vision-engine"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-proc",
  "ados-protocol",
  "ados-sensorbus",
+ "ados-service",
  "ados-time",
  "ados-vision",
  "anyhow",
@@ -1090,7 +1107,6 @@ dependencies = [
  "ort",
  "rmp-serde",
  "rmpv",
- "sd-notify",
  "serde",
  "serde_json",
  "serde_norway",
@@ -1098,14 +1114,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
  "zune-jpeg",
 ]
 
 [[package]]
 name = "ados-vision-models"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-protocol",
@@ -1127,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "ados-wfb-engine"
-version = "0.128.1"
+version = "0.129.0"
 dependencies = [
  "argon2",
  "chacha20",

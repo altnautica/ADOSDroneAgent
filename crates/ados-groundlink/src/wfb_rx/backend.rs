@@ -20,11 +20,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
+use ados_link_model::config::WfbConfig;
 use ados_radio::backend::{
     log_resolved, probe_kernel_monitor, resolve, BackendAvailability, BackendKind, PlaneStats,
     RadioError,
 };
-use ados_radio::config::WfbConfig;
 use ados_radio::reg_gate::Posture;
 
 use crate::acquire::ChannelSetter;

@@ -20,7 +20,7 @@
 //! actions and pass. Every other profile passes through unchanged.
 //!
 //! Like the armed interlock this is one router layer, so it covers the native
-//! routes and the residual-proxied ones alike and runs before either.
+//! routes and the fallback alike and runs before either.
 
 use axum::body::Body;
 use axum::extract::{Request, State};

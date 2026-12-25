@@ -3,12 +3,12 @@ Description=ADOS HDMI Kiosk (ground-station profile)
 # Its binary is profile-specific and fetched best-effort: skip cleanly until it
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-kiosk
-# Order after the services that serve the cockpit on :8080 (the native control
-# front + the FastAPI app it proxies). This is only an ordering HINT — systemd
+# Order after the service that serves the cockpit on :8080 (the native control
+# front). This is only an ordering HINT — systemd
 # "started" is not "HTTP-ready" — so the service ALSO polls the target URL until
 # it is served before launching the browser (a browser pointed at a not-yet-ready
 # URL sticks on an error page).
-After=ados-mediamtx-gs.service ados-control.service ados-api.service
+After=ados-mediamtx-gs.service ados-control.service
 PartOf=ados.target
 # NOT ordered After=graphical.target: this unit is WantedBy=multi-user.target,
 # and graphical.target is itself After=multi-user.target, so ordering after

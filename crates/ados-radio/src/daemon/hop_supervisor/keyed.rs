@@ -7,8 +7,8 @@
 
 use super::*;
 use crate::backend::{LivePlanes, RadioBackend};
-use crate::hop::caps::{slot_clock_us, slot_clock_us_at, CapsExchange};
-use crate::hop::keyed::{KeyedPhase, KeyedSchedule, KeyedStart};
+use ados_link_model::hop::caps::{slot_clock_us, slot_clock_us_at, CapsExchange};
+use ados_link_model::hop::keyed::{KeyedPhase, KeyedSchedule, KeyedStart};
 
 /// How often an idle hopper rechecks whether keyed hopping can start.
 const IDLE_RECHECK: Duration = Duration::from_millis(200);
@@ -133,7 +133,7 @@ pub fn keyed_schedule(
         return None;
     }
     let s = KeyedSchedule::new(
-        crate::hop::keyed::schedule_key(pair_key),
+        ados_link_model::hop::keyed::schedule_key(pair_key),
         &cfg.hop_set,
         cfg.hop_slot_ms,
     );

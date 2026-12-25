@@ -82,7 +82,6 @@ async fn whep_strips_session_headers() {
         "cookie",
         "x-ados-session",
         "x-ados-dashboard-session",
-        "x-ados-onbox",
         "x-ados-mcp-scopes",
     ] {
         h.insert(

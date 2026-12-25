@@ -13,10 +13,12 @@ use ados_protocol::shutdown::Shutdown;
 use async_trait::async_trait;
 
 use crate::backend::DynBackend;
-use crate::config::WfbConfig;
-use crate::hop::{HOP_ACK_PORT, HOP_CONTROL_PORT};
-use crate::paths::{read_bind_sentinel_active, run_path, wfb_tx_key, write_sidecar};
+use crate::paths::{run_path, write_sidecar};
 use crate::reg_gate::Posture;
+use ados_link_model::bind_state::bind_active;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::hop::{HOP_ACK_PORT, HOP_CONTROL_PORT};
+use ados_link_model::keys::wfb_tx_key;
 
 /// The control plane: frames out to the transmit control plane, frames back on
 /// the return port.
@@ -222,7 +224,7 @@ impl HopRadio for LiveRadio {
     }
 
     fn bind_active(&self) -> bool {
-        read_bind_sentinel_active()
+        bind_active()
     }
 
     fn paired(&self) -> bool {

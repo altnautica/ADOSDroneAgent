@@ -1,7 +1,7 @@
 """HTTP access to the legacy on-box handlers and the durable store.
 
 The store is reached over its on-box unix socket when one is given (no key,
-works even when the FastAPI front door is down) and falls back to the LAN TCP
+works even when the HTTP front is down) and falls back to the LAN TCP
 port otherwise. The legacy handlers and the observability proxy share the legacy
 base. Every request is bounded by a short timeout so the harness can never hang.
 

@@ -318,37 +318,9 @@ fn drive() {
     );
 }
 
-/// Best-effort tracing init: journald on Linux (the unit journals to it),
-/// stderr fmt otherwise, both fed to the logging daemon. Mirrors ados-display.
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-oled-i2c"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-oled-i2c"))
-        .try_init();
-}
-
 /// The `ados-oled-i2c` binary's entry point.
 pub fn run() -> std::process::ExitCode {
-    init_logging();
+    ados_service::logging::init("ados-oled-i2c");
     drive();
     std::process::ExitCode::SUCCESS
 }

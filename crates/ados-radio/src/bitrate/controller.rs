@@ -10,12 +10,13 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use ados_link_model::encoder::EncoderState;
 use ados_protocol::paths;
-use ados_video::profile::EncoderState;
 
-use crate::mcs_ladder::{self, McsLadder};
+use crate::mcs_ladder::McsLadder;
 use crate::process::PlaneHandle;
 use crate::watchdog::CounterHandle;
+use ados_link_model::mcs;
 
 use super::{
     Hysteresis, LadderState, SnapshotHandle, TierAction, DEFAULT_TICK_INTERVAL, DEFAULT_TIERS,
@@ -165,7 +166,7 @@ impl BitrateController {
 
         // Cheap sidecar read (no socket), used both for the snapshot and to decide
         // whether the ceiling needs republishing.
-        let observed = ados_video::profile::read_state_from(&self.encoder_sidecar);
+        let observed = ados_link_model::encoder::read_state_from(&self.encoder_sidecar);
         let encoder_kbps = observed.as_ref().map(|s| s.bitrate_kbps);
         self.ladder
             .video_queue
@@ -254,7 +255,7 @@ impl BitrateController {
             mcs,
             snr_db = sample.snr_db,
             cap = self.mcs.cap(),
-            phy_mbps = mcs_ladder::phy_mbps(mcs, &self.mcs.phy()),
+            phy_mbps = mcs::phy_mbps(mcs, &self.mcs.phy()),
             reason = self.mcs.last_reason(),
             "mcs_ladder_step"
         );

@@ -1,4 +1,5 @@
 use super::*;
+use ados_link_model::tiers::DEFAULT_TIERS;
 use std::time::Duration;
 
 /// A receiver sample that reports no FEC recovery.

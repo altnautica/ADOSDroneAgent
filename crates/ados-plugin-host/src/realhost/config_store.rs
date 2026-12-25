@@ -288,37 +288,8 @@ impl ConfigStore {
     }
 }
 
-/// Write `json` to `path` owner-only (0600) via an atomic temp-then-rename,
-/// enforcing the mode on every write (the open-time mode flag only applies on
-/// creation, so a reused looser-perm inode would otherwise keep its mode).
+/// Write `json` to `path` atomically, owner-only (0600) on every write.
 /// Blocking; the host runs it on the blocking pool.
 pub(super) fn write_json_owner_only(path: &std::path::Path, json: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    write_bytes_owner_only(&tmp, json)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
-}
-
-#[cfg(unix)]
-pub(super) fn write_bytes_owner_only(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    f.write_all(bytes)?;
-    f.flush()?;
-    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub(super) fn write_bytes_owner_only(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, bytes)
+    ados_protocol::sidecar::write_atomic(path, json, 0o600)
 }

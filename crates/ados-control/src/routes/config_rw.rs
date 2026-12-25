@@ -39,9 +39,7 @@
 //! a 200 `{"error": "Key not found: <key>"}`, a string that does not coerce is a
 //! 200 `{"error": "Invalid value: …"}`, a value the field rejects is a 422
 //! `E_VALIDATION`, a value that breaks a cross-field rule is a 422 `{"error":
-//! "E_INVALID", "field", "message"}`, a write of `swarm.mode` to a mode that
-//! `swarm.experimental_motion` locks is a 422 `{"error": "swarm_motion_locked",
-//! "field", "message"}`, and writing the `***` sentinel to a
+//! "E_INVALID", "field", "message"}`, and writing the `***` sentinel to a
 //! secret is a 400 `E_REDACTED_SENTINEL`. A `changes` write answers `{status:
 //! "ok", changes: [{key, value}], persisted: true, applied}`; one refused entry refuses
 //! all of it with a 4xx that names the entry, and nothing is written.
@@ -61,8 +59,10 @@ use ados_control_core::state::AppState;
 
 mod effects;
 mod fleet;
+mod leaves;
 mod write;
 pub(crate) use effects::drops_a_link;
+pub(crate) use leaves::{write_leaves, Leaf};
 pub use write::put_config;
 #[cfg(test)]
 pub(crate) use write::{put_changes_at, put_config_at, ConfigChange, ConfigUpdate};
@@ -150,18 +150,6 @@ fn separation_hard_not_below_radius(c: &Value) -> bool {
     let hard = int_at(c, "/swarm/separation/hard_m");
     let radius = int_at(c, "/swarm/separation/radius_m");
     matches!((hard, radius), (Some(hard), Some(radius)) if hard >= radius)
-}
-
-/// The code a refused swarm motion mode answers with.
-const SWARM_MOTION_LOCKED: &str = "swarm_motion_locked";
-
-/// Whether the config names a swarm mode that moves the vehicle by its
-/// neighbours without `swarm.experimental_motion`. The swarm layer holds
-/// instead, so a write of such a mode is refused rather than stored unflown.
-fn swarm_motion_locked(c: &Value) -> bool {
-    let mode = c.pointer("/swarm/mode").and_then(Value::as_str);
-    matches!(mode, Some("flocking" | "formation"))
-        && c.pointer("/swarm/experimental_motion") != Some(&Value::Bool(true))
 }
 
 fn arbitration_on_drone(c: &Value) -> bool {

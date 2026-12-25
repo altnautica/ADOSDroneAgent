@@ -242,7 +242,7 @@ fn gs_stats_nulls_signal_fields_and_surfaces_diag_when_deaf() {
     // -100 sentinel dressed up as a reading), and the diagnostic counters +
     // link_diag must carry the real, legible cause.
     let snap = LinkStats {
-        link_diag: ados_radio::link_quality::LinkDiag::Deaf,
+        link_diag: ados_link_model::link_quality::LinkDiag::Deaf,
         ..LinkStats::default() // packets_received == 0, packets_all == 0
     };
     let channels = GsChannelTruth {
@@ -701,7 +701,7 @@ fn a_missing_adapter_replaces_a_connected_body_with_no_adapter() {
         LinkState::NoAdapter,
         &GsRegSnapshot {
             posture: Some(Posture::resolve(
-                &ados_radio::config::RegulatoryConfig::default(),
+                &ados_link_model::config::RegulatoryConfig::default(),
                 None,
                 true,
             )),

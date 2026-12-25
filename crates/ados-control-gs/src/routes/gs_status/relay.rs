@@ -76,7 +76,7 @@ pub(super) fn mesh_block_stale() -> MeshBlock {
 /// file older than the freshness window is the last thing a dead loop wrote, and
 /// it used to be served verbatim as the current mesh state.
 pub(super) fn mesh_block_from_sidecar(path: &Path, now: SystemTime) -> MeshBlock {
-    let Some(snap) = read_fresh_json(path, now) else {
+    let Some(snap) = read_fresh_json(path, "mesh-state", now) else {
         return mesh_block_stale();
     };
     // Best-effort schema-drift signal (never reject): warn when the mesh-state
@@ -104,13 +104,22 @@ pub(super) fn fresh_snapshot_body(mut detail: Map<String, Value>) -> Map<String,
 /// vanishes reads as "not reported" and gets coerced to 0 or false downstream,
 /// which is the same failure in a different costume. With no snapshot at all the
 /// key set is genuinely unknown, so the body is just the marker.
-pub(super) fn stale_snapshot_body(last_known: Map<String, Value>) -> Map<String, Value> {
+fn stale_snapshot_body(last_known: Map<String, Value>) -> Map<String, Value> {
     let mut out: Map<String, Value> = last_known
         .into_iter()
         .map(|(k, _v)| (k, Value::Null))
         .collect();
     out.insert("stale".to_string(), Value::Bool(true));
     out
+}
+
+/// The relay loop's sidecar as the route serves it: its counters while the loop
+/// rewrites it, else the nulled stale shape with the keys it last wrote.
+pub(super) fn relay_snapshot_body(reading: Reading<Map<String, Value>>) -> Map<String, Value> {
+    match reading {
+        Reading::Fresh(snap) if !snap.is_empty() => fresh_snapshot_body(snap),
+        other => stale_snapshot_body(other.last_written().unwrap_or_default()),
+    }
 }
 
 /// `GET /api/v1/ground-station/wfb/relay/status` → relay-side fragment counters.
@@ -134,12 +143,8 @@ pub async fn get_wfb_relay_status(
         return Ok(Json(fresh_snapshot_body(detail)));
     }
     let path = wfb_relay_path(&state.paths.run_dir);
-    Ok(Json(match read_fresh_json(&path, SystemTime::now()) {
-        Some(snap) => fresh_snapshot_body(snap),
-        None => {
-            stale_snapshot_body(ados_control_core::sidecar::read_object(&path).unwrap_or_default())
-        }
-    }))
+    let reading = read_fresh_from(&path, "wfb-relay", SystemTime::now());
+    Ok(Json(relay_snapshot_body(reading)))
 }
 
 /// `GET /wfb/receiver/relays`: the receiver loop's per-relay records, passed
@@ -180,7 +185,11 @@ pub async fn get_wfb_receiver_relays(
         return Ok(Json(slice_receiver_relays(&detail)));
     }
     Ok(Json(
-        match read_fresh_json(&wfb_receiver_path(&state.paths.run_dir), SystemTime::now()) {
+        match read_fresh_json(
+            &wfb_receiver_path(&state.paths.run_dir),
+            "wfb-receiver",
+            SystemTime::now(),
+        ) {
             Some(snap) => slice_receiver_relays(&snap),
             None => ReceiverRelays {
                 relays: Value::Null,
@@ -209,7 +218,11 @@ pub async fn get_wfb_receiver_combined(
         return Ok(Json(slice_receiver_combined(&detail)));
     }
     Ok(Json(
-        match read_fresh_json(&wfb_receiver_path(&state.paths.run_dir), SystemTime::now()) {
+        match read_fresh_json(
+            &wfb_receiver_path(&state.paths.run_dir),
+            "wfb-receiver",
+            SystemTime::now(),
+        ) {
             Some(snap) => slice_receiver_combined(&snap),
             None => receiver_combined_stale(),
         },
@@ -285,7 +298,7 @@ pub struct GsWfbView {
 
 /// The path-injectable core of [`get_wfb`].
 pub(super) fn wfb_view_from(path: &Path, now: SystemTime) -> GsWfbView {
-    let live = read_fresh_json(path, now).unwrap_or_default();
+    let live = read_fresh_json(path, "wfb-stats", now).unwrap_or_default();
     let channel = live
         .get("actual_channel")
         .and_then(json_to_i64)

@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "HardwareCheckItem": {
+      "description": "One row of the hardware check.",
+      "properties": {
+        "detail": {
+          "default": "",
+          "type": "string"
+        },
+        "fix_hint": {
+          "default": "",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "default": "unknown",
+          "enum": [
+            "ok",
+            "missing",
+            "warning",
+            "checking",
+            "unknown"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "required",
+        "state",
+        "detail",
+        "fix_hint"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The per-profile hardware readout. Also the persisted snapshot\n`ados hardware show` prints.",
+  "properties": {
+    "ground_role": {
+      "default": "",
+      "type": "string"
+    },
+    "items": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/HardwareCheckItem"
+      },
+      "type": "array"
+    },
+    "last_run": {
+      "default": "",
+      "description": "ISO 8601.",
+      "type": "string"
+    },
+    "profile": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile",
+    "ground_role",
+    "items",
+    "last_run"
+  ],
+  "title": "HardwareCheckStatus",
+  "type": "object"
+}

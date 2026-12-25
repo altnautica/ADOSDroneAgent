@@ -40,9 +40,20 @@ async fn two_peers_stay_neighbours_for_a_sim_minute_at_4x() {
     let (a, _) = node(bus(base, "a-swarm", 1), 1, dir.path(), &clock, &cancel_rx).await;
     let (b, _) = node(bus(base, "b-swarm", 2), 2, dir.path(), &clock, &cancel_rx).await;
 
+    // The sim minute starts once each side has heard the other: how long that
+    // takes is the test machine's speed, not the sim clock's.
+    let wall_deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let heard = |table: &Mutex<NeighborTable>, peer: u8| table.lock().get(peer).is_some();
+    while !(heard(&a, 2) && heard(&b, 1)) {
+        assert!(
+            std::time::Instant::now() < wall_deadline,
+            "the nodes never heard each other"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
     let t0 = clock.now();
     let mut check = clock.clock().interval(Duration::from_millis(250));
-    let wall_deadline = std::time::Instant::now() + Duration::from_secs(45);
     loop {
         check.tick().await;
         let now = clock.now();
@@ -54,10 +65,6 @@ async fn two_peers_stay_neighbours_for_a_sim_minute_at_4x() {
             std::time::Instant::now() < wall_deadline,
             "the sim clock stalled"
         );
-        // The first beacons need a period plus jitter to land.
-        if sim < Duration::from_secs(2) {
-            continue;
-        }
         for (table, peer) in [(&a, 2u8), (&b, 1u8)] {
             let t = table.lock();
             let n = t.get(peer);

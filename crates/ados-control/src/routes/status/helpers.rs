@@ -17,13 +17,8 @@ pub(super) fn now_epoch_ms() -> i64 {
 /// Shared with the consolidated `/api/status/full` route, which serves the same
 /// board block from the same sidecar.
 pub(crate) fn read_board(path: &Path) -> Value {
-    match std::fs::read(path) {
-        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-            Ok(value) if value.is_object() => value,
-            _ => json!({}),
-        },
-        Err(_) => json!({}),
-    }
+    ados_control_core::sidecar::read_object(path, "board", SystemTime::now())
+        .map_or_else(|| json!({}), Value::Object)
 }
 
 /// The current UTC time as an ISO-8601 string (`YYYY-MM-DDTHH:MM:SS+00:00`), the

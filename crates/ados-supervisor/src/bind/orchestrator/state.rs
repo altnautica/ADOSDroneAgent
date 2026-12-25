@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering;
 
 use ados_protocol::logd::Level;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::prep::summarize_precheck;
 use super::{BindOrchestrator, InjectionPrepOutcome};
@@ -40,7 +40,9 @@ impl BindOrchestrator {
         // pair went live). Restart it with the radio so it is back on the
         // live adapter and the key on disk — if it is running; a stopped bus
         // stays stopped.
-        self.pm.try_restart(crate::bind::ADOS_SWARMBUS_UNIT).await;
+        self.pm
+            .try_restart(ados_link_model::roles::ADOS_SWARMBUS_UNIT)
+            .await;
         // Heal the global reg domain on the way out: a failed/cancelled/watchdog
         // retry cycled the bind unit's monitor mode and may have left the baked
         // country as the global domain. Without this, a retrying bind re-poisons
@@ -208,31 +210,10 @@ pub(super) fn sentinel_body(snap: Option<&BindSession>) -> Vec<u8> {
         // Sidecar schema version (best-effort drift signal for readers).
         obj.insert(
             "version".to_string(),
-            json!(crate::bind::BIND_STATE_SIDECAR_VERSION),
+            json!(ados_link_model::bind_state::BIND_STATE_SIDECAR_VERSION),
         );
     }
     serde_json::to_vec(&v).unwrap_or_default()
-}
-
-/// Out-of-process `is_bind_active()`: read the sentinel's `active` flag. Used by
-/// the radio service + hop supervisor (separate processes from the supervisor
-/// that owns the FSM). Absent/garbled sentinel → `false`.
-pub fn read_sentinel_active() -> bool {
-    let Ok(text) = std::fs::read_to_string(ados_protocol::paths::bind_state_json()) else {
-        return false;
-    };
-    let Ok(v) = serde_json::from_str::<Value>(&text) else {
-        return false;
-    };
-    // Best-effort schema-drift signal (never reject): warn when the sentinel was
-    // written by an agent with a different schema version, then read anyway.
-    let got = v.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
-    ados_protocol::sidecar::check_sidecar_version(
-        "bind-state",
-        got,
-        crate::bind::BIND_STATE_SIDECAR_VERSION,
-    );
-    v.get("active").and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// Whether a failed or aborted bind should cycle the drone's video pipeline.

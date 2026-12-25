@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use ados_supervisor::bind::keys::FleetIdentity;
+use ados_link_model::config::FleetIdentity;
 use ados_supervisor::bind::{BindRole, UPSTREAM_DRONE_KEY};
 use serde_norway::{Mapping, Value};
 
@@ -164,7 +164,7 @@ fn pair_fields(config: &Mapping) -> Mapping {
 }
 
 /// Whether the radio service would bring this rig's link up: its `video.wfb`
-/// block read as `ados_radio`'s config, then the radio's own fleet-identity
+/// block read as the radio's config, then the radio's own fleet-identity
 /// rule. `Err` names the refusal.
 fn radio_accepts(r: &Rig) -> Result<(), String> {
     let wfb = r
@@ -173,10 +173,10 @@ fn radio_accepts(r: &Rig) -> Result<(), String> {
         .and_then(|v| v.get("wfb"))
         .cloned()
         .unwrap_or(Value::Mapping(Mapping::new()));
-    let cfg: ados_radio::config::WfbConfig =
+    let cfg: ados_link_model::config::WfbConfig =
         serde_norway::from_value(wfb).map_err(|e| format!("video.wfb does not parse: {e}"))?;
     let ground = r.role == ados_supervisor::bind::BindRole::Gs;
-    match ados_radio::config::fleet_identity_error(cfg.fleet_id, cfg.fleet_slot, ground) {
+    match ados_link_model::config::fleet_identity_error(cfg.fleet_id, cfg.fleet_slot, ground) {
         None => Ok(()),
         Some(e) => Err(e.to_string()),
     }
@@ -279,9 +279,9 @@ pub fn finish(
             let heard = match (drone, gs.and_then(|f| u16::try_from(f.0).ok())) {
                 (Some((fleet, slot)), Some(ground)) => {
                     fleet == u64::from(ground)
-                        || (ados_radio::config::provisional_fleet(ground).map(u64::from)
+                        || (ados_link_model::config::provisional_fleet(ground).map(u64::from)
                             == Some(fleet)
-                            && slot == u64::from(ados_radio::config::FIRST_DRONE_SLOT))
+                            && slot == u64::from(ados_link_model::config::FIRST_DRONE_SLOT))
                 }
                 _ => false,
             };

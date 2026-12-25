@@ -122,21 +122,7 @@ pub(super) fn install_shared_key(
 /// Write a key file atomically, created 0600 so no other local account can
 /// read the beacon key (the default umask would leave it world-readable).
 pub(super) fn write_secret_0600(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let tmp = path.with_extension("key.tmp");
-    let _ = std::fs::remove_file(&tmp);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&tmp, path)
+    ados_protocol::sidecar::write_atomic(path, bytes, 0o600)
 }
 
 /// The device id a pair is issued to, or the 400 that refuses it.
@@ -321,11 +307,10 @@ pub async fn post_wfb_pair(
         // validates the blob, writes rx.key + the pair state, drops the
         // sentinel, and restarts the receive unit; its reply carries the
         // install body.
-        let request = json!({
-            "op": "pair_keypair",
-            "blob_b64": blob_b64,
-            "peer_device_id": device_id,
-        });
+        let request = GroundlinkCommand::PairKeypair {
+            blob_b64: Some(blob_b64.to_string()),
+            peer_device_id: Some(device_id.to_string()),
+        };
         let outcome = match groundlink_cmd_roundtrip(&request).await {
             Some(reply) => split_reply(reply).map_err(map_pair_error),
             None => Err(socket_unavailable("E_PAIR_FAILED")),

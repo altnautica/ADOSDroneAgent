@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from ados.hal.detect import BoardProfile, apply_variant, load_board_profile
+from tests.board_profile_schema import BoardProfile, apply_variant, load_board_profile
 
 
 def _profile(stem: str) -> BoardProfile:

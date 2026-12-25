@@ -36,6 +36,7 @@ use crate::local_socket::UnixStream;
 use tokio::sync::Mutex;
 
 use crate::aux_mux::{self, AuxChannel};
+use crate::commands::AuxCommand;
 
 /// Bound on one aux command-socket round trip.
 ///
@@ -180,16 +181,15 @@ impl AuxEgress {
 
     /// One newline-JSON request/response round trip, bounded by the configured
     /// timeout. A direct egress has no command socket to ask.
-    async fn request_body(
-        &self,
-        body: &serde_json::Value,
-    ) -> Result<serde_json::Value, AuxEgressError> {
+    async fn request(&self, command: &AuxCommand) -> Result<serde_json::Value, AuxEgressError> {
         let Route::Radio(cmd_sock) = &self.route else {
             return Err(AuxEgressError::Unavailable(
                 "no radio command socket on a direct egress".into(),
             ));
         };
-        let line = format!("{body}\n");
+        let mut line = serde_json::to_string(command)
+            .map_err(|e| AuxEgressError::Unavailable(e.to_string()))?;
+        line.push('\n');
         let work = async {
             let stream = UnixStream::connect(cmd_sock)
                 .await
@@ -208,11 +208,6 @@ impl AuxEgress {
         tokio::time::timeout(self.request_timeout, work)
             .await
             .map_err(|_| AuxEgressError::Unavailable("command socket timed out".into()))?
-    }
-
-    /// One bare `{"op": "<op>"}` round trip.
-    async fn request(&self, op: &str) -> Result<serde_json::Value, AuxEgressError> {
-        self.request_body(&serde_json::json!({"op": op})).await
     }
 
     /// Hand an inbound APPLICATION datagram to the radio service's app fan-out,
@@ -244,11 +239,10 @@ impl AuxEgress {
             )));
         }
         let reply = self
-            .request_body(&serde_json::json!({
-                "op": "publish",
-                "channel": channel as u8,
-                "payload": payload,
-            }))
+            .request(&AuxCommand::Publish {
+                channel: Some(channel as u8),
+                payload: Some(payload.to_vec()),
+            })
             .await?;
         if reply.get("ok").and_then(|v| v.as_bool()) != Some(true) {
             let err = reply
@@ -273,7 +267,7 @@ impl AuxEgress {
             return true;
         }
         matches!(
-            self.request("status").await,
+            self.request(&AuxCommand::Status {}).await,
             Ok(v) if v.get("active").and_then(|x| x.as_bool()) == Some(true)
         )
     }
@@ -310,7 +304,7 @@ impl AuxEgress {
     /// The radio route's `open` handshake: bring the pair up and return the
     /// transmit port it reports.
     async fn open_radio_pair(&self) -> Result<u16, AuxEgressError> {
-        let reply = self.request("open").await?;
+        let reply = self.request(&AuxCommand::Open {}).await?;
         if reply.get("ok").and_then(|v| v.as_bool()) != Some(true) {
             let err = reply
                 .get("error")

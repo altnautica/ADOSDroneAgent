@@ -1,0 +1,165 @@
+{
+  "$defs": {
+    "PeripheralAction": {
+      "description": "An action the peripheral exposes.",
+      "properties": {
+        "body_schema": {
+          "additionalProperties": true,
+          "default": null,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "requires_confirm": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "display_name",
+        "requires_confirm",
+        "body_schema"
+      ],
+      "type": "object"
+    },
+    "PeripheralMatch": {
+      "description": "How to spot the device. An empty match matches nothing.",
+      "properties": {
+        "pid": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "regex": {
+          "default": null,
+          "description": "A device path under `/dev`, matched whole.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sysfs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Narrows a `regex` match to the device's identity: attribute paths\nrelative to `/sys/class/<class>/<node>`, each with the regex its whole\nvalue must match. A symlink (`device/driver`) compares by the name of\nits target.",
+          "type": "object"
+        },
+        "vid": {
+          "default": null,
+          "description": "Hex USB ids, with or without `0x`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "vid",
+        "pid",
+        "regex",
+        "sysfs"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A registered peripheral and its live state.",
+  "properties": {
+    "actions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PeripheralAction"
+      },
+      "type": "array"
+    },
+    "capabilities": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "config_schema": {
+      "additionalProperties": true,
+      "default": null,
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "connected": {
+      "type": "boolean"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "extra": {
+      "additionalProperties": true,
+      "default": {},
+      "type": "object"
+    },
+    "id": {
+      "type": "string"
+    },
+    "last_seen": {
+      "description": "Unix seconds; null when it was never seen.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "match": {
+      "$ref": "#/$defs/PeripheralMatch",
+      "default": {
+        "pid": null,
+        "regex": null,
+        "sysfs": {},
+        "vid": null
+      }
+    },
+    "status_endpoint": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "transport": {
+      "enum": [
+        "usb",
+        "serial",
+        "network",
+        "ble"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "display_name",
+    "transport",
+    "match",
+    "capabilities",
+    "actions",
+    "config_schema",
+    "status_endpoint",
+    "extra",
+    "connected",
+    "last_seen"
+  ],
+  "title": "PeripheralEntry",
+  "type": "object"
+}

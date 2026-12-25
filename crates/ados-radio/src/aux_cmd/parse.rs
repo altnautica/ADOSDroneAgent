@@ -1,20 +1,8 @@
 //! Request parsing and validation.
 
-use super::*;
+use ados_protocol::commands::{self, AuxCommand};
 
-#[derive(Debug, Deserialize)]
-pub(super) struct Request {
-    op: String,
-    #[serde(default)]
-    frame: Option<Vec<u8>>,
-    /// `publish` only: the aux channel the payload arrived on (8 or 9).
-    #[serde(default)]
-    channel: Option<u8>,
-    /// `publish` only: the already-decoded application bytes, WITHOUT the aux
-    /// frame header — `subscribe` streams exactly these.
-    #[serde(default)]
-    payload: Option<Vec<u8>>,
-}
+use super::*;
 
 /// A request that has been parsed + validated and is ready to apply.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,21 +39,15 @@ pub(super) enum Parsed {
 /// [`Parsed::Reply`]; a well-formed request resolves to a [`Command`] or
 /// [`Parsed::Subscribe`].
 pub(super) fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => {
-            return Parsed::Reply(json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}))
-        }
-    };
-    match req.op.as_str() {
-        "open" => Parsed::Cmd(Command::Open),
-        "close" => Parsed::Cmd(Command::Close),
-        "status" => Parsed::Cmd(Command::Status),
-        "send" => match req.frame {
+    match commands::parse(line) {
+        Ok(AuxCommand::Open {}) => Parsed::Cmd(Command::Open),
+        Ok(AuxCommand::Close {}) => Parsed::Cmd(Command::Close),
+        Ok(AuxCommand::Status {}) => Parsed::Cmd(Command::Status),
+        Ok(AuxCommand::Send { frame }) => match frame {
             Some(frame) => Parsed::Cmd(Command::Send { frame }),
             None => Parsed::Reply(json!({"ok": false, "error": "E_BAD_REQUEST: missing frame"})),
         },
-        "publish" => match (req.channel, req.payload) {
+        Ok(AuxCommand::Publish { channel, payload }) => match (channel, payload) {
             // The channel is validated on apply, not here: `parse_command` is
             // pure over the line and the accepted set belongs with the fan-out
             // it feeds.
@@ -77,8 +59,8 @@ pub(super) fn parse_command(line: &[u8]) -> Parsed {
                 Parsed::Reply(json!({"ok": false, "error": "E_BAD_REQUEST: missing payload"}))
             }
         },
-        "subscribe" => Parsed::Subscribe,
-        other => Parsed::Reply(json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")})),
+        Ok(AuxCommand::Subscribe {}) => Parsed::Subscribe,
+        Err(e) => Parsed::Reply(e.reply()),
     }
 }
 

@@ -135,7 +135,7 @@ impl WfbProcess {
             tokio::spawn(stats_reader_loop(
                 out,
                 uplink,
-                crate::link_quality::UplinkPlane::Aux,
+                ados_link_model::link_quality::UplinkPlane::Aux,
                 epochs,
                 None,
             ))

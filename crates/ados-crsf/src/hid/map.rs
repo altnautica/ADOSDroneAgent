@@ -143,7 +143,7 @@ pub static RC_PROFILE: HidProfile = HidProfile {
 
 /// The profile for the bound primary's device id (`usb:<vid>:<pid>:<node>`).
 pub fn profile_for_primary(id: &str) -> &'static HidProfile {
-    if ados_hid::pilot_input::rc::is_rc_transmitter_id(id) {
+    if ados_link_model::rc_identity::is_rc_transmitter_id(id) {
         &RC_PROFILE
     } else {
         &DS4_PROFILE

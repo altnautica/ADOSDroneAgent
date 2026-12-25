@@ -252,20 +252,13 @@ impl LinkFeedbackSidecar {
 
 /// Read the sidecar, or `None` when it is absent or unparseable.
 pub fn read_sidecar_from(path: &std::path::Path) -> Option<LinkFeedbackSidecar> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
+    crate::sidecar::read_fresh_from(path, "link-feedback", std::time::SystemTime::now()).fresh()
 }
 
-/// Write the sidecar via a temp file and rename, so a reader mid-tick never
-/// observes a half-written record.
+/// Write the sidecar atomically, so a reader mid-tick never observes a
+/// half-written record.
 pub fn write_sidecar_to(path: &std::path::Path, s: &LinkFeedbackSidecar) -> std::io::Result<()> {
-    let body = serde_json::to_vec(s)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &body)?;
-    std::fs::rename(&tmp, path)
+    crate::sidecar::write_json_atomic(path, s, 0o644)
 }
 
 #[cfg(test)]

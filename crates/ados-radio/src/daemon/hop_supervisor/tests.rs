@@ -1,5 +1,7 @@
 use super::*;
-use crate::hop::{build_hop_announce, derive_pair_key, parse_hop_announce, HopState, PeerPresence};
+use ados_link_model::hop::{
+    build_hop_announce, derive_pair_key, parse_hop_announce, HopState, PeerPresence,
+};
 
 /// A decoded ground-station beacon, as the listener records it.
 fn gs_beacon() -> PeerPresence {
@@ -256,7 +258,7 @@ fn periodic_skip_window_is_below_stale_so_the_path_is_reachable() {
     // because a non-stale peer is always inside the (larger) skip window.
     const {
         assert!(
-            PEER_FRESH_SKIP_SECS < crate::hop::PEER_STALE_SECS,
+            PEER_FRESH_SKIP_SECS < ados_link_model::hop::PEER_STALE_SECS,
             "skip window must be below the stale threshold for the periodic path to be reachable"
         );
     }

@@ -107,8 +107,6 @@ struct HardLatch {
 pub struct SwarmController {
     enabled: bool,
     mode: SwarmMode,
-    /// Whether flocking and formation may move the vehicle at all.
-    motion_allowed: bool,
     formation_name: FormationName,
     spacing_m: f64,
     flock: FlockTuning,
@@ -137,7 +135,6 @@ impl SwarmController {
         let mut c = Self {
             enabled: false,
             mode: SwarmMode::Hold,
-            motion_allowed: false,
             formation_name: FormationName::Line,
             spacing_m: crate::formation::DEFAULT_SPACING_M,
             flock: FlockTuning::default(),
@@ -165,7 +162,6 @@ impl SwarmController {
     pub fn apply_config(&mut self, cfg: &SwarmControlConfig) {
         self.enabled = cfg.enabled;
         self.mode = cfg.swarm_mode();
-        self.motion_allowed = cfg.experimental_motion;
         self.flock = cfg.flock_tuning();
         self.formation_name = cfg.formation_name();
         self.spacing_m = cfg.spacing_m();

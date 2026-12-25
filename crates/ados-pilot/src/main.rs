@@ -5,16 +5,7 @@ use ados_pilot::runtime::Daemon;
 
 #[tokio::main]
 async fn main() {
-    {
-        use ados_protocol::logd::layer::LogdLayer;
-        use tracing_subscriber::prelude::*;
-        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
-        let _ = tracing_subscriber::registry()
-            .with(filter)
-            .with(tracing_subscriber::fmt::layer())
-            .with(LogdLayer::new("ados-pilot"))
-            .try_init();
-    }
+    ados_service::logging::init_stdout("ados-pilot");
     let path = ados_protocol::paths::config_path();
     let settings = Settings::load(&path);
     tracing::info!(
@@ -49,10 +40,7 @@ async fn main() {
             }
             Ok(()) => false,
         },
-        _ = shutdown() => {
-            tracing::info!("pilot_service_stopping");
-            false
-        }
+        _ = ados_service::signals::stop_requested() => false,
     };
     // Write any setting still queued before the process ends.
     if let Err(e) = tokio::task::spawn_blocking(move || persister.flush()).await {
@@ -61,25 +49,4 @@ async fn main() {
     if failed {
         std::process::exit(1);
     }
-}
-
-#[cfg(unix)]
-async fn shutdown() {
-    use tokio::signal::unix::{signal, SignalKind};
-    match signal(SignalKind::terminate()) {
-        Ok(mut term) => {
-            tokio::select! {
-                _ = term.recv() => {}
-                _ = tokio::signal::ctrl_c() => {}
-            }
-        }
-        Err(_) => {
-            let _ = tokio::signal::ctrl_c().await;
-        }
-    }
-}
-
-#[cfg(not(unix))]
-async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
 }

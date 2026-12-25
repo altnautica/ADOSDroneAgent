@@ -22,9 +22,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_protocol::commands::{self, TunnelCommand};
 use ados_protocol::ipc::serve_rpc_supervised;
 use ados_protocol::shutdown::Shutdown;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
@@ -47,15 +47,6 @@ pub struct CmdState {
     pub latest_status: Arc<Mutex<Value>>,
 }
 
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    request: Option<Value>,
-    #[serde(default)]
-    timeout_ms: Option<u64>,
-}
-
 /// The planned outcome of a request, decided purely (no injector, no I/O) so
 /// the gate logic is testable.
 #[derive(Debug, PartialEq, Eq)]
@@ -74,17 +65,16 @@ fn reject(code: &str) -> Value {
 
 /// Plan a request against the gates. Pure.
 fn plan_request(line: &[u8], enabled: bool, command_enabled: bool) -> Plan {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => return Plan::Reject(reject(&format!("E_BAD_REQUEST: {e}"))),
-    };
-    match req.op.as_str() {
-        "status" => Plan::Status,
-        "config_request" => {
+    match commands::parse(line) {
+        Ok(TunnelCommand::Status {}) => Plan::Status,
+        Ok(TunnelCommand::ConfigRequest {
+            request,
+            timeout_ms,
+        }) => {
             if !enabled {
                 return Plan::Reject(reject("E_TUNNEL_DISABLED"));
             }
-            let Some(inner) = req.request.filter(Value::is_object) else {
+            let Some(inner) = request.filter(Value::is_object) else {
                 return Plan::Reject(reject("E_MISSING_REQUEST"));
             };
             // A config WRITE is refused before it can radiate unless the write
@@ -97,13 +87,12 @@ fn plan_request(line: &[u8], enabled: bool, command_enabled: bool) -> Plan {
                 Ok(b) => b,
                 Err(_) => return Plan::Reject(reject("E_ENCODE")),
             };
-            let timeout = req
-                .timeout_ms
+            let timeout = timeout_ms
                 .map(|ms| Duration::from_millis(ms).min(MAX_TIMEOUT))
                 .unwrap_or(DEFAULT_TIMEOUT);
             Plan::Forward { op_body, timeout }
         }
-        other => Plan::Reject(reject(&format!("E_UNKNOWN_OP: {other}"))),
+        Err(e) => Plan::Reject(e.reply()),
     }
 }
 

@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "DisplayOption": {
+      "description": "One panel the wizard offers.",
+      "properties": {
+        "controller": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "touch_chip": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "controller",
+        "touch_chip",
+        "resolution"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "board_id": {
+      "type": "string"
+    },
+    "current": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "What display.conf holds; null when there is none.",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "supported": {
+      "items": {
+        "$ref": "#/$defs/DisplayOption"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "board_id",
+    "current",
+    "supported"
+  ],
+  "title": "DisplayOptionsResponse",
+  "type": "object"
+}

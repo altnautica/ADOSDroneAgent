@@ -471,7 +471,6 @@ def test_swarm_defaults_carry_the_behaviour_blocks():
     """
     swarm = ADOSConfig().swarm
     assert swarm.mode == "hold"
-    assert swarm.experimental_motion is False
     assert swarm.default_formation == "line"
     # Gains are integer percentages of the float weight the runtime uses.
     assert (swarm.flock.cohesion, swarm.flock.alignment) == (40, 60)

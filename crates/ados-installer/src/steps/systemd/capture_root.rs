@@ -83,8 +83,7 @@ pub fn apply_capture_root_dropin(dir: &Path, grant: &CaptureRootGrant) -> bool {
             if std::fs::read_to_string(&path).ok().as_deref() == Some(body.as_str()) {
                 return false;
             }
-            let written =
-                std::fs::create_dir_all(dir).and_then(|()| write_atomic(&path, body.as_bytes()));
+            let written = ados_protocol::sidecar::write_atomic(&path, body.as_bytes(), 0o644);
             if let Err(e) = written {
                 tracing::warn!(path = %path.display(), error = %e, "capture-root drop-in write failed");
                 return false;

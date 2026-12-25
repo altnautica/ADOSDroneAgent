@@ -2,6 +2,7 @@
 //! attention profile.
 
 use ados_config::camera_source::is_network_url;
+use ados_link_model::encoder::EncoderSettings;
 use serde::{Deserialize, Serialize};
 
 pub(super) fn default_source() -> String {
@@ -59,48 +60,6 @@ where
     Ok(v)
 }
 
-fn default_thumbnail_width() -> u32 {
-    320
-}
-fn default_thumbnail_height() -> u32 {
-    180
-}
-fn default_thumbnail_fps() -> u32 {
-    1
-}
-fn default_thumbnail_bitrate_kbps() -> u32 {
-    50
-}
-
-/// The `video.camera.thumbnail:` sub-block — the non-hero encoder profile, what
-/// a drone streams while some OTHER drone holds the operator's attention. The
-/// hero profile is the top-level [`CameraConfig`] `width`/`height`/`fps`/
-/// `bitrate_kbps` (unchanged defaults). Matches the Python
-/// `CameraThumbnailProfile`; the airtime arithmetic that fixes these numbers is
-/// documented on [`crate::profile`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-pub struct CameraProfile {
-    #[serde(default = "default_thumbnail_width")]
-    pub width: u32,
-    #[serde(default = "default_thumbnail_height")]
-    pub height: u32,
-    #[serde(default = "default_thumbnail_fps")]
-    pub fps: u32,
-    #[serde(default = "default_thumbnail_bitrate_kbps")]
-    pub bitrate_kbps: u32,
-}
-
-impl Default for CameraProfile {
-    fn default() -> Self {
-        Self {
-            width: default_thumbnail_width(),
-            height: default_thumbnail_height(),
-            fps: default_thumbnail_fps(),
-            bitrate_kbps: default_thumbnail_bitrate_kbps(),
-        }
-    }
-}
-
 /// Camera capture/encode settings. Matches the Python `CameraConfig`.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct CameraConfig {
@@ -125,7 +84,7 @@ pub struct CameraConfig {
     /// above ARE the hero profile; this is what the drone falls back to while
     /// the operator's attention is on a different aircraft.
     #[serde(default)]
-    pub thumbnail: CameraProfile,
+    pub thumbnail: EncoderSettings,
     /// Clockwise image rotation in degrees — 0 | 90 | 180 | 270, default 0.
     /// This is an IMAGE transform applied before encode, distinct from the
     /// coarse physical-mount `orientation` metadata (which the pipeline ignores).
@@ -169,7 +128,7 @@ impl Default for CameraConfig {
             height: default_height(),
             fps: default_fps(),
             bitrate_kbps: default_bitrate_kbps(),
-            thumbnail: CameraProfile::default(),
+            thumbnail: EncoderSettings::default(),
             rotation: default_rotation(),
             hflip: default_flip(),
             vflip: default_flip(),

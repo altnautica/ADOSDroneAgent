@@ -38,7 +38,7 @@ const RETRY: Duration = Duration::from_secs(2);
 
 /// The broadcast socket under the run directory.
 pub fn default_depth_socket() -> PathBuf {
-    ados_protocol::paths::run_dir().join("vision-depth.sock")
+    ados_protocol::paths::vision_depth_sock()
 }
 
 /// The wall-clock milliseconds of a host-monotonic instant.

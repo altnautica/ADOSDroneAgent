@@ -2,19 +2,13 @@
 
 use ados_protocol::paths;
 use ados_protocol::paths::run_dir;
-use ados_protocol::sidecar::read_fresh_at;
+use ados_protocol::sidecar::read_fresh_from;
 use serde_json::Map;
 use serde_json::Value;
 use std::path::Path;
 
 /// The CRSF/ExpressLRS RC control-lane state sidecar filename under the run dir.
 pub(crate) const CRSF_STATS_SIDECAR: &str = paths::CRSF_STATS_JSON;
-
-/// A CRSF sidecar not re-written within this window reads as absent, so a dead
-/// lane's lingering tmpfs file never keeps the status carrying a frozen state.
-/// One window for every reader of the sidecar: the ground-station CRSF route's.
-pub(crate) const CRSF_STATS_STALE: std::time::Duration =
-    ados_control_gs::routes::gs_crsf::CRSF_STATS_STALE;
 
 /// The CRSF RC-lane status block for the consolidated body, or `None` (the key
 /// omitted) when the lane service is not running, its sidecar is stale, or the
@@ -37,7 +31,7 @@ pub(crate) fn read_crsf_status() -> Option<Value> {
 /// shared best-effort version-drift warning (never rejects), then serves the
 /// object verbatim.
 pub(crate) fn read_crsf_status_in(path: &Path, now: std::time::SystemTime) -> Option<Value> {
-    let doc = read_fresh_at::<Map<String, Value>>(path, Some(CRSF_STATS_STALE), now).fresh()?;
+    let doc = read_fresh_from::<Map<String, Value>>(path, "crsf-stats", now).fresh()?;
     let doc = Value::Object(doc);
     // Best-effort drift signal (never reject): warn on a producer/reader version
     // mismatch, then serve the sidecar anyway. The writer const lives in the

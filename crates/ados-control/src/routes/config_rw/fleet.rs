@@ -12,7 +12,7 @@ const FLEET_KEYS: [&str; 2] = ["video.wfb.fleet_id", "video.wfb.fleet_slot"];
 /// A write to one half of the fleet address, applied as the whole address.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FleetWrite {
-    pub(super) identity: ados_supervisor::bind::keys::FleetIdentity,
+    pub(super) identity: ados_link_model::config::FleetIdentity,
     pub(super) ground_station: bool,
     /// Whether the radio comes up on the resulting address, so a restart onto
     /// it is worth owing (a half-provisioned node stays parked either way).
@@ -58,7 +58,7 @@ pub(super) fn fleet_write(
     current: &Value,
     candidate: &Value,
 ) -> Result<Option<FleetWrite>, String> {
-    use ados_radio::config::{fleet_identity_error, FIRST_DRONE_SLOT, SLOT_GROUND};
+    use ados_link_model::config::{fleet_identity_error, FIRST_DRONE_SLOT, SLOT_GROUND};
     if with_fleet_id.is_some() && key != FLEET_KEYS[1] {
         return Err(format!(
             "fleet_id is written only together with {}",
@@ -68,9 +68,9 @@ pub(super) fn fleet_write(
     if !FLEET_KEYS.contains(&key) {
         return Ok(None);
     }
-    let ground_station = ados_radio::config::profile_is_ground_station(
+    let ground_station = ados_link_model::config::profile_is_ground_station(
         config_path,
-        Path::new(ados_radio::config::PROFILE_CONF),
+        Path::new(ados_link_model::config::PROFILE_CONF),
     );
     let (candidate_id, fleet_slot) = fleet_address(candidate);
     let fleet_id = with_fleet_id.unwrap_or(candidate_id);
@@ -98,7 +98,7 @@ pub(super) fn fleet_write(
         }
     }
     Ok(Some(FleetWrite {
-        identity: ados_supervisor::bind::keys::FleetIdentity {
+        identity: ados_link_model::config::FleetIdentity {
             fleet_id,
             fleet_slot,
         },

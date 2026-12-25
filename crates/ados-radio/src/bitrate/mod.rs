@@ -62,11 +62,13 @@ use std::time::Duration;
 
 use tokio::sync::Mutex;
 
-use crate::config::WfbConfig;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::tiers::{BitrateTier, DEFAULT_TIERS};
+
 use crate::video_queue::VideoQueue;
 
 pub use controller::{resolve_sample, BitrateController, ResolvedSample, SampleSource};
-pub use tiers::{BitrateTier, Hysteresis, LinkSample, TierAction, DEFAULT_TIERS};
+pub use tiers::{Hysteresis, LinkSample, TierAction};
 
 /// Step-down trip thresholds + the consecutive bad-sample count required.
 const STEP_DOWN_LOSS_PCT: f64 = 5.0;
@@ -172,7 +174,7 @@ impl BitrateSnapshot {
             snr_db: 0.0,
             sample_source: SampleSource::None.as_str(),
             sample_loss_percent: None,
-            mcs_ladder_cap: crate::mcs_ladder::clamp_cap(cfg.adaptive_mcs_max),
+            mcs_ladder_cap: ados_link_model::mcs::clamp_cap(cfg.adaptive_mcs_max),
             encoder_bitrate_kbps: None,
             tx_cmd_applies: 0,
             respawn_applies: 0,
@@ -245,7 +247,7 @@ mod tests {
         // encoder state observed yet (which is NOT the same as "no ceiling").
         assert_eq!(
             snap.mcs_ladder_cap,
-            crate::mcs_ladder::DEFAULT_LADDER_MAX_MCS
+            ados_link_model::mcs::DEFAULT_LADDER_MAX_MCS
         );
         assert_eq!(snap.snr_db, 0.0);
         assert!(snap.encoder_bitrate_kbps.is_none());
@@ -262,7 +264,7 @@ mod tests {
             ..WfbConfig::default()
         };
         let snap = BitrateSnapshot::initial(&cfg, &DEFAULT_TIERS, 0);
-        assert_eq!(snap.mcs_ladder_cap, crate::mcs_ladder::LADDER_MAX_MCS);
+        assert_eq!(snap.mcs_ladder_cap, ados_link_model::mcs::LADDER_MAX_MCS);
     }
 
     #[test]

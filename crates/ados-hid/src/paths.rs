@@ -23,7 +23,7 @@ pub use ados_protocol::paths::{buttons_sock, hid_cmd_sock, pic_sock, pic_state_j
 
 /// The native controller's runtime sidecar under the resolved runtime dir.
 pub fn gs_input_state_json() -> PathBuf {
-    ados_protocol::paths::run_path(crate::pilot_input::status::GS_INPUT_STATE)
+    ados_protocol::paths::run_path(ados_protocol::paths::GS_INPUT_STATE_JSON)
 }
 
 #[cfg(test)]

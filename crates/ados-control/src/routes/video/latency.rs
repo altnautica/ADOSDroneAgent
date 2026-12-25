@@ -95,15 +95,10 @@ pub(super) fn read_latency_live() -> VideoLatency {
 /// probe that is genuinely in the byte path refreshes it ten times inside this
 /// window while a probe that has been switched off stops refreshing it
 /// immediately. The durable store's sidecar tailer applies the same registry
-/// window to this exact file, and [`LINK_STALE_AFTER_S`] applies the same
-/// ceiling to `wfb-stats.json`, so the store path, the live path and the link
+/// window to this exact file, and `wfb-stats` registers the same window for the
+/// link block, so the store path, the live path and the link
 /// block all flip at one moment instead of three.
 pub(super) const LATENCY_STALE_AFTER_S: f64 = paths::LCD_LATENCY_MAX_AGE_MS as f64 / 1000.0;
-
-/// A window in seconds as a [`Duration`].
-pub(super) fn secs(s: f64) -> Duration {
-    Duration::from_secs_f64(s)
-}
 
 /// Project a latency state file into the route body.
 ///
@@ -126,8 +121,7 @@ pub(super) fn secs(s: f64) -> Duration {
 /// `latency_ms: null` is a running probe with no sample yet and reads as `"sei"`.
 pub(super) fn project_latency_live(path: &Path) -> VideoLatency {
     let now = SystemTime::now();
-    let window = Some(secs(LATENCY_STALE_AFTER_S));
-    let map = match read_fresh_at::<Map<String, Value>>(path, window, now) {
+    let map = match read_fresh_from::<Map<String, Value>>(path, "lcd-latency", now) {
         Reading::Fresh(map) => map,
         Reading::Absent => return VideoLatency::bare("unavailable"),
         Reading::Malformed(_) => return VideoLatency::bare("read_failed"),

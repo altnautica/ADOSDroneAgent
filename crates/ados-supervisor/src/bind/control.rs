@@ -30,46 +30,21 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ados_protocol::commands::{self, SupervisorCommand};
 use tokio::sync::{mpsc, oneshot};
 
-use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::keys::FleetIdentity;
 use super::orchestrator::{BindOrchestrator, BindStartError};
 use super::BindRole;
 use crate::role::RoleRequest;
+use ados_link_model::config::FleetIdentity;
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
 /// Fixed wait between attempts to bind a command socket that failed to bind.
 pub const SOCKET_BIND_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
-
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    role: Option<String>,
-    #[serde(default)]
-    peer_device_id: Option<String>,
-    #[serde(default)]
-    source: Option<String>,
-    /// The fleet this bind joins. Optional; present only when the caller (the
-    /// GCS, which just received the assignment from the ground station's pair
-    /// route) has one to deliver.
-    #[serde(default)]
-    fleet_id: Option<u16>,
-    /// The slot the ground station's `FleetRegistry` issued for this device.
-    /// Slots are provisioned, never negotiated: a drone that picked its own
-    /// could collide with a flying peer's `channel_id`.
-    #[serde(default)]
-    fleet_slot: Option<u8>,
-    /// Why a `set_role` was requested (`rest`, `factory_reset`), recorded on the
-    /// `role_changed` event.
-    #[serde(default)]
-    reason: Option<String>,
-}
 
 /// Build the fleet assignment to persist with the key, or `None` when the
 /// caller supplied no complete assignment.
@@ -141,21 +116,23 @@ async fn dispatch(
     orch: &Arc<BindOrchestrator>,
     roles: &mpsc::Sender<RoleRequest>,
 ) -> Value {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => return json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}),
-    };
-    match req.op.as_str() {
-        "start_bind" => {
-            let Some(role) = req.role.as_deref().and_then(BindRole::parse) else {
+    match commands::parse(line) {
+        Ok(SupervisorCommand::StartBind {
+            role,
+            peer_device_id,
+            source,
+            fleet_id,
+            fleet_slot,
+        }) => {
+            let Some(role) = role.as_deref().and_then(BindRole::parse) else {
                 return json!({"ok": false, "error": "E_BAD_ROLE"});
             };
-            let source = req.source.as_deref().unwrap_or("operator");
-            let fleet = fleet_from_request(req.fleet_id, req.fleet_slot);
+            let source = source.as_deref().unwrap_or("operator");
+            let fleet = fleet_from_request(fleet_id, fleet_slot);
             match orch
                 .start_local_bind(
                     role,
-                    req.peer_device_id,
+                    peer_device_id,
                     source,
                     fleet,
                     std::future::pending::<()>(),
@@ -168,19 +145,19 @@ async fn dispatch(
                 }
             }
         }
-        "bind_status" => json!({"ok": true, "session": orch.status().await}),
-        "cancel_bind" => {
+        Ok(SupervisorCommand::BindStatus {}) => json!({"ok": true, "session": orch.status().await}),
+        Ok(SupervisorCommand::CancelBind {}) => {
             orch.cancel_current();
             json!({"ok": true})
         }
-        "set_role" => {
-            let Some(target) = req.role.filter(|r| !r.is_empty()) else {
+        Ok(SupervisorCommand::SetRole { role, reason }) => {
+            let Some(target) = role.filter(|r| !r.is_empty()) else {
                 return json!({"ok": false, "error": "E_MISSING_ROLE"});
             };
             let (reply, answer) = oneshot::channel();
             let request = RoleRequest {
                 target,
-                reason: req.reason.unwrap_or_else(|| "operator".to_string()),
+                reason: reason.unwrap_or_else(|| "operator".to_string()),
                 reply,
             };
             if roles.send(request).await.is_err() {
@@ -190,7 +167,7 @@ async fn dispatch(
                 .await
                 .unwrap_or_else(|_| json!({"ok": false, "error": "E_SUPERVISOR_STOPPING"}))
         }
-        other => json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")}),
+        Err(e) => e.reply(),
     }
 }
 

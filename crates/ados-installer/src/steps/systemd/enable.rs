@@ -35,7 +35,7 @@ pub(crate) fn deploy_units_in(systemd_src: &Path, systemd_dir: &Path) -> anyhow:
         let rewritten = body.replace("/opt/ados/venv", env::VENV_DIR);
         let dest = systemd_dir.join(name);
         // Whole or not at all: a node that loses power here has to boot.
-        write_atomic(&dest, rewritten)
+        ados_protocol::sidecar::write_atomic(&dest, rewritten.as_bytes(), 0o644)
             .map_err(|e| anyhow::anyhow!("write {} failed: {e}", dest.display()))?;
         crate::fault::point();
         count += 1;
@@ -128,17 +128,6 @@ pub(super) fn deploy_udev_rules(udev_src: &Path) -> usize {
         let _ = exec::run("udevadm", &["trigger", "--subsystem-nomatch=net"]);
     }
     count
-}
-
-/// Write `contents` to `path` atomically (a temp file in the same directory,
-/// then rename). A process killed mid-write then leaves either the old file or
-/// the complete new one — never a truncated/0-byte file. The front-cutover
-/// drop-ins use this so an interrupted install can never strand the control
-/// surface on the wrong LAN port with an empty `ADOS_CONTROL_PORT`.
-pub(super) fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, contents)?;
-    std::fs::rename(&tmp, path)
 }
 
 /// Create `/run/ados` (+ tmpfiles rule) so the Unix sockets have a home that

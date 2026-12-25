@@ -20,8 +20,8 @@ name = "ados-control"
 path = "src/main.rs"
 
 [dependencies]
-# The front's core: serve loop, LAN-edge auth, route table, residual proxy, the
-# shared app state and the route seams every domain builds on.
+# The front's core: serve loop, LAN-edge auth, route table, the shared app
+# state and the route seams every domain builds on.
 ados-control-core = { path = "../ados-control-core" }
 # The ground-station domain: the `/api/v1/ground-station/*` routes and the
 # fleet reconcilers.
@@ -40,17 +40,22 @@ ados-lora = { workspace = true }
 ados-rtcm = { workspace = true }
 ados-swarm = { workspace = true }
 # Shared wire contracts: the versioned IPC frames the status/command chunks
-# decode, reused so the native surface speaks the exact same seams the Python API
+# decode, reused so the native surface speaks the exact same seams every service
 # does. The `mavlink` feature pulls in the ardupilotmega codec the command route
 # builds its COMMAND_LONG frames with (the same codec the router serializes the
 # FC send path with), so a frame this surface writes to the MAVLink socket is
 # byte-identical to one the router would have written.
-ados-protocol = { workspace = true, features = ["log-filter", "mavlink"] }
+ados-protocol = { workspace = true, features = ["mavlink"] }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 # The canonical perception-tier decision (pick_tier) so the status surfaces
 # report the same tier the drone runs on, not a second implementation.
 ados-offload = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
+# The board profiles, the board fingerprint match and the camera probe the
+# setup and peripherals routes read the hardware through.
+ados-hal-probe = { workspace = true }
 # Tailscale remote access: status, install, login, HTTPS publish, logout.
 ados-tailscale = { path = "../ados-tailscale" }
 # The sensor bus: rig validation against the capture contract, RTCM
@@ -62,7 +67,7 @@ ados-net = { path = "../ados-net" }
 # The shared MAC-pin engine: the canonical .link filename, the .link removal, the
 # gated live re-tag, and the state/networkd paths the mac-pin write routes reuse,
 # so a pin the native surface writes resolves to the exact same .link + state the
-# supervisor reconciler and the Python route produced. Linux-target legs inside
+# supervisor reconciler produces. Linux-target legs inside
 # the crate are cfg-gated, so a non-Linux dev build keeps the safe fallbacks.
 ados-macpin = { workspace = true }
 # The ground-station video recorder lifecycle, reused by the recording write
@@ -78,22 +83,6 @@ ados-groundlink = { path = "../ados-groundlink" }
 # The LoRa region table, plan validation and status shapes the lora routes
 # serve; the library only, without the lane daemon.
 ados-lora-service = { path = "../ados-lora-service", default-features = false }
-# The ground-station role table (`role::role_units` / `ALL_ROLE_UNITS`) the role
-# read reports, and the control-socket name the role write forwards `set_role`
-# to: the supervisor executes role transitions, so both halves read its
-# definitions rather than a copy. Already linked through ados-groundlink.
-ados-supervisor = { path = "../ados-supervisor" }
-# The radio's link-tuning tables: the bitrate/FEC ladder (`bitrate::DEFAULT_TIERS`)
-# a pinned tier index resolves against, and the named link-preset trio table
-# (`config::link_preset_trio`). The video-config write reads the radio's own
-# definitions rather than a copy. Already linked through ados-groundlink.
-ados-radio = { path = "../ados-radio" }
-# The swarm state bus: this surface serves its published neighbour table on
-# `GET /api/swarm/neighbors` and folds it into `/api/status/full`. Depended on for
-# the PUBLISHED SHAPE (`publish::normalise_payload` + `empty_payload`), so the
-# producer and the HTTP surface cannot drift apart on a contract Mission Control is
-# typed against. No radio code is reachable from here.
-ados-swarmbus = { path = "../ados-swarmbus" }
 # Non-poisoning blocking locks for the IPC snapshot cells. No guard crosses an
 # await; async coordination stays on `tokio::sync`.
 parking_lot = { workspace = true }
@@ -106,11 +95,10 @@ rmpv = { workspace = true }
 rmp-serde = { workspace = true }
 # YAML reader for the slice of /etc/ados/config.yaml the pairing-info route
 # projects (device identity, profile, the radio peer). The same reader the cloud
-# relay uses, so a config the Python agent wrote reads identically here.
+# relay uses.
 serde_norway = { workspace = true }
 # Random bytes for the pairing API key + pairing code the claim/unpair writers
-# mint, matching the Python `secrets` source in format (the bytes are random
-# either way; the encoding + length + charset match byte-for-byte).
+# mint.
 getrandom = { workspace = true }
 hex = { workspace = true }
 # sha256 for the signing-enroll key fingerprint (the first 8 hex of sha256(key)
@@ -125,19 +113,25 @@ sha2 = { workspace = true }
 time = { version = "0.3", features = ["std", "formatting", "parsing"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
+# Peripheral manifests match devices by regular expression.
+regex = "1"
+# The framebuffer snapshot the panel preview answers with.
+png = { workspace = true }
+# The check that the public tunnel address answers: rustls with the ring
+# provider and the bundled webpki roots, the one TLS posture the agent's other
+# HTTPS clients use.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots-no-provider"] }
 # HTTP framework + per-connection serving. The same axum Router is served on the
 # trusted unix socket and the LAN TCP port; hyper + the tokio glue carry the
 # per-connection accept loop, http the request/response types. The `client`
-# feature adds hyper's client-side connection driver the reverse-proxy front uses
-# to forward un-migrated routes to the residual FastAPI over its internal Unix
-# socket (a per-request HTTP/1.1 handshake on a fresh `UnixStream`).
+# feature adds hyper's client-side connection driver the media proxy routes
+# use (a per-request HTTP/1.1 handshake on a fresh connection).
 hyper = { workspace = true, features = ["client"] }
 # The `ws` feature adds the native WebSocket extractor the nav, pilot and
-# fc-setup streams use, so those upgrades are served by the front directly
-# rather than proxied to the residual. The `multipart` feature adds the
-# streaming multipart
+# fc-setup streams use. The `multipart` feature adds the streaming multipart
 # extractor the custom-model upload route reads the file + metadata parts with.
 axum = { workspace = true, features = ["ws", "multipart"] }
 hyper-util = { workspace = true }
@@ -159,6 +153,10 @@ sysinfo = { workspace = true }
 mdns-sd = "0.13"
 
 [dev-dependencies]
+# A drone side for the auto-pair end-to-end test, and a neighbour table for the
+# swarm route test.
+ados-supervisor = { path = "../ados-supervisor" }
+ados-swarmbus = { path = "../ados-swarmbus" }
 # The IPC snapshot seams the route tests prime without a socket.
 ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
 # The relay-lane test drone the auto-pair end-to-end test drives.
@@ -170,11 +168,8 @@ tower = { workspace = true, features = ["util"] }
 # Paused-clock tests (the gimbal rate lease, the video pipeline end to end).
 tokio = { workspace = true, features = ["test-util"] }
 
-# Linux-only edge: systemd readiness/watchdog notify + journald log layer for
-# the daemon, and the nix group-ownership helper for the trusted socket. Confined
-# to a target section so the pure surface still builds and tests on a non-Linux
-# dev host.
-[target.'cfg(target_os = "linux")'.dependencies]
-sd-notify = { workspace = true }
-tracing-journald = { workspace = true }
-nix = { workspace = true }
+# Unix-only edge: the interface address list (`getifaddrs`), the group
+# ownership of the trusted socket, and the serial and I2C probes. Confined to a
+# target section so the pure surface still builds and tests elsewhere.
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["net"] }

@@ -176,9 +176,7 @@ class WfbConfig(BaseModel):
     #
     # Default 3, not the ladder's ceiling of 5, on purpose: the rung
     # table is arithmetic from standard 802.11n required-SNR figures,
-    # not a measurement of the vendored rtl8812eu driver, and OpenIPC's
-    # adaptive-link (the working production reference for this loop)
-    # ships a profile table that tops out at MCS 2 in the field.
+    # not a measurement of the rtl8812eu driver.
     # Anything above 3 is bench-only until an MCS characterisation sweep
     # measures which rungs this driver actually applies and holds.
     adaptive_mcs_max: int = Field(default=3, ge=0, le=U8_MAX)

@@ -204,9 +204,8 @@ fn control_is_hard_on_every_profile() {
         .iter()
         .find(|b| b.service == "ados-control")
         .expect("ados-control must be in the catalog");
-    // The control surface is the LAN front on :8080 (the residual Python
-    // API sits behind it on an internal socket), so a node without it cannot
-    // be paired or reached: a fetch miss must fail the install.
+    // The control surface is the LAN front on :8080, so a node without it
+    // cannot be paired or reached: a fetch miss must fail the install.
     assert_eq!(control.gate, Gate::Hard);
     // Cross-profile: it serves both the drone and ground-station agents.
     assert!(for_profile("drone")

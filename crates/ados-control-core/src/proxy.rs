@@ -1,32 +1,21 @@
-//! The reverse-proxy passthrough to the residual Python.
+//! Forwarding a request to another local HTTP service: a plugin's own API or
+//! the media server's playback, over a Unix socket or loopback TCP.
 //!
-//! The front owns the LAN port and answers the routes it has taken over
-//! ([`crate::routing::is_native`]). The router fallback (in the `ados-control`
-//! binary crate) dispatches everything else on [`crate::routing::classify`]:
-//! only the permanent-Python prefixes are forwarded byte-faithfully to the
-//! residual API over its internal Unix socket (`ADOS_API_INTERNAL_SOCKET`,
-//! default `/run/ados/api-internal.sock`) through [`proxy_with_socket`].
-//!
-//! The forward is transparent: the same method, the same path + query, every
-//! request header verbatim (the `X-ADOS-Key` / `Origin` / `Referer` / `Cookie` /
-//! `Content-Type` the residual auth reads are all preserved, plus the trustworthy
-//! `X-ADOS-Onbox` the edge stamped), and the request body STREAMED so a large
-//! upload passes through without buffering. The upstream response comes back
-//! verbatim — status, headers (minus hop-by-hop), body streamed — so an SSE
-//! stream relays unbroken (no `Content-Length`, the body just flows).
+//! The forward is transparent: the same method, path, query and headers, and
+//! the request body STREAMED so a large upload passes through without
+//! buffering. The upstream response comes back verbatim — status, headers
+//! (minus hop-by-hop), body streamed — so an SSE stream relays unbroken (no
+//! `Content-Length`, the body just flows).
 //!
 //! A `Connection: upgrade` + `Upgrade: websocket` request is handled by a
 //! transport-level upgrade passthrough: the handshake is forwarded, the `101` and
 //! its headers are relayed back, and the two upgraded byte streams are spliced
 //! with [`tokio::io::copy_bidirectional`].
 //!
-//! When the upstream socket is ABSENT or unconnectable (the zero-Python headless
-//! profile runs no residual FastAPI), the proxy returns a clean FastAPI-shaped
-//! `{"detail": "Not Found"}` — `501` for a known permanent-Python prefix (the
-//! feature is absent on this profile) and `404` otherwise. It NEVER `500`s on an
-//! absent upstream.
+//! An absent service is the caller's answer to give (`on_absent`); one that
+//! fails or stays silent mid-request is a `502` or a `504`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ados_protocol::local_socket::UnixStream;
 use axum::body::Body;
@@ -37,13 +26,6 @@ use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
 
 use crate::routes::detail;
-use crate::routing;
-
-/// The env var that points the proxy at the residual API's internal Unix socket.
-/// When set it wins as an absolute path; otherwise the default resolves under the
-/// runtime dir. The residual Python binds the same path from the same variable
-/// (`ados.api.internal_socket.API_INTERNAL_SOCKET_ENV`).
-pub const API_INTERNAL_SOCKET_ENV: &str = "ADOS_API_INTERNAL_SOCKET";
 
 /// Hop-by-hop response headers stripped before relaying the upstream response:
 /// they describe THIS connection, not the proxied payload, so forwarding them
@@ -59,29 +41,7 @@ const HOP_BY_HOP: [&str; 6] = [
     "proxy-authorization",
 ];
 
-/// The default internal-socket path, honouring `ADOS_API_INTERNAL_SOCKET` (an
-/// absolute override) and otherwise resolving under the run directory the same
-/// way the sibling sockets do.
-pub fn default_internal_socket() -> PathBuf {
-    if let Ok(explicit) = std::env::var(API_INTERNAL_SOCKET_ENV) {
-        let trimmed = explicit.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-    ados_protocol::paths::api_internal_sock()
-}
-
-/// The testable core: forward `request` to the residual API at `socket`. Split
-/// out from `proxy_to_residual` so a test can point it at a mock Unix backend.
-pub async fn proxy_with_socket(socket: &Path, request: Request) -> Response {
-    if is_websocket_upgrade(request.headers()) {
-        return proxy_upgrade(socket, request).await;
-    }
-    proxy_plain(socket, request).await
-}
-
-/// How long the residual API has to send a response HEAD. The head of an SSE
+/// How long the upstream has to send a response HEAD. The head of an SSE
 /// stream arrives at once and its body then flows unbounded, so this bounds a
 /// wedged handler without cutting a live stream.
 const UPSTREAM_HEAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -91,35 +51,13 @@ const UPSTREAM_HEAD_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// could not meet a fixed deadline; those run unbounded.
 const HEAD_DEADLINE_MAX_BODY: u64 = 1024 * 1024;
 
-/// Forward a plain (non-upgrade) request: open a fresh HTTP/1.1 connection on the
-/// upstream Unix socket, send the request with its body STREAMED, and relay the
-/// upstream response (status + non-hop-by-hop headers + streamed body) back. SSE
-/// works for free: the streamed body carries no `Content-Length` we set, so it
-/// just flows. A request with at most a small body must get its response head
-/// within [`UPSTREAM_HEAD_TIMEOUT`], else `504`: a wedged residual handler must
-/// not hold the front's connection and file descriptor forever.
-async fn proxy_plain(socket: &Path, request: Request) -> Response {
-    proxy_plain_within(socket, request, UPSTREAM_HEAD_TIMEOUT).await
-}
-
-async fn proxy_plain_within(
-    socket: &Path,
-    request: Request,
-    head_timeout: std::time::Duration,
-) -> Response {
-    // The LAN edge has already rewritten an encoded spelling to the canonical
-    // encoding of the path it authorized, so this is the path auth decided on.
-    let permanent = routing::is_permanent_python_path(request.uri().path());
-    forward_within(socket, request, head_timeout, move || {
-        absent_reply(permanent)
-    })
-    .await
-}
-
-/// Forward a plain request to another local HTTP-over-Unix-socket service with
-/// the same streaming and head deadline as the residual proxy, answering
-/// `on_absent()` when nothing serves the socket, and 502 when the service
-/// accepted the request but failed before answering.
+/// Forward a plain (non-upgrade) request to a local HTTP-over-Unix-socket
+/// service: a fresh HTTP/1.1 connection, the body streamed both ways. A request
+/// with at most a small body must get its response head within
+/// [`UPSTREAM_HEAD_TIMEOUT`], else `504`: a wedged handler must not hold the
+/// front's connection and file descriptor forever. Answers `on_absent()` when
+/// nothing serves the socket, and 502 when the service accepted the request
+/// but failed before answering.
 pub async fn forward_plain(
     socket: &Path,
     request: Request,
@@ -179,7 +117,7 @@ async fn forward_within(
                 conn_task.abort();
                 return detail(
                     StatusCode::GATEWAY_TIMEOUT,
-                    "the residual API did not answer in time",
+                    "the upstream service did not answer in time",
                 );
             }
         }
@@ -266,14 +204,6 @@ pub fn is_websocket_upgrade(headers: &http::HeaderMap) -> bool {
 /// `copy_bidirectional`. Both legs register an `on_upgrade` callback; once the
 /// `101` is in flight in both directions the upgraded streams carry the WebSocket
 /// frames verbatim. The front does not parse the frames — it is a byte pipe.
-async fn proxy_upgrade(socket: &Path, request: Request) -> Response {
-    let permanent = routing::is_permanent_python_path(request.uri().path());
-    proxy_upgrade_within(socket, request, UPSTREAM_HEAD_TIMEOUT, move || {
-        absent_reply(permanent)
-    })
-    .await
-}
-
 async fn proxy_upgrade_within(
     socket: &Path,
     request: Request,
@@ -330,7 +260,7 @@ where
     // forward to the upstream verbatim.
     let downstream_on_upgrade = hyper::upgrade::on(&mut request);
 
-    // The handshake answer is bounded like a plain request's head: a residual
+    // The handshake answer is bounded like a plain request's head: a
     // handler that never answers the upgrade must not hold this connection, the
     // upstream socket and the driver task forever.
     let upstream = match tokio::time::timeout(head_timeout, sender.send_request(request)).await {
@@ -384,17 +314,6 @@ where
     switching
 }
 
-/// The graceful-degradation reply when the residual upstream is absent,
-/// unconnectable, or breaks the exchange: a FastAPI-shaped `{"detail": "Not
-/// Found"}`. A path under a known permanent-Python prefix gets `501` (the feature
-/// is absent on this profile); anything else gets `404`. Never a `500`.
-fn absent_reply(permanent: bool) -> Response {
-    if permanent {
-        return detail(StatusCode::NOT_IMPLEMENTED, "Not Found");
-    }
-    detail(StatusCode::NOT_FOUND, "Not Found")
-}
-
 /// Whether a response header is hop-by-hop (describes the connection, not the
 /// payload) and so must not be relayed. Compared case-insensitively against the
 /// already-lowercase [`HOP_BY_HOP`] set.
@@ -444,10 +363,15 @@ mod tests {
             .to_vec()
     }
 
+    /// What a caller answers when nothing serves the socket.
+    fn absent() -> Response {
+        detail(StatusCode::NOT_FOUND, "Not Found")
+    }
+
     #[tokio::test]
     async fn forwards_and_relays_byte_faithfully() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("api-internal.sock");
+        let path = dir.path().join("upstream.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let canned = r#"{"ok": true, "value": 42}"#;
         let server = serve_once(listener, http_ok(canned));
@@ -457,7 +381,7 @@ mod tests {
             .uri("/api/flights")
             .body(Body::empty())
             .unwrap();
-        let resp = proxy_with_socket(&path, request).await;
+        let resp = forward(&path, request, absent).await;
 
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(
@@ -474,7 +398,7 @@ mod tests {
     #[tokio::test]
     async fn relays_a_non_200_status_verbatim() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("api-internal.sock");
+        let path = dir.path().join("upstream.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let resp_bytes =
             b"HTTP/1.1 418 I'm a teapot\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbrew"
@@ -485,7 +409,7 @@ mod tests {
             .uri("/api/anything")
             .body(Body::empty())
             .unwrap();
-        let resp = proxy_with_socket(&path, request).await;
+        let resp = forward(&path, request, absent).await;
         assert_eq!(resp.status(), StatusCode::IM_A_TEAPOT);
         let body = body_bytes(resp).await;
         assert_eq!(body, b"brew");
@@ -493,43 +417,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn absent_socket_yields_404_not_500_for_an_unknown_path() {
+    async fn an_absent_socket_is_the_callers_answer() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("absent.sock");
         let request = http::Request::builder()
             .uri("/api/flights")
             .body(Body::empty())
             .unwrap();
-        let resp = proxy_with_socket(&path, request).await;
+        let resp = forward(&path, request, absent).await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
         let body = body_bytes(resp).await;
         assert_eq!(body, br#"{"detail":"Not Found"}"#);
     }
 
     #[tokio::test]
-    async fn absent_socket_yields_501_for_a_permanent_python_prefix() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("absent.sock");
-        let request = http::Request::builder()
-            .uri("/api/v1/setup/state")
-            .body(Body::empty())
-            .unwrap();
-        let resp = proxy_with_socket(&path, request).await;
-        // The headless profile runs no residual Python; a permanent-Python feature
-        // is absent, not unknown.
-        assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED);
-        let body = body_bytes(resp).await;
-        assert_eq!(body, br#"{"detail":"Not Found"}"#);
-    }
-
-    #[tokio::test]
     async fn an_upstream_that_drops_mid_request_is_a_502_not_a_404() {
-        // The residual accepts the connection, reads the request, then closes
+        // The service accepts the connection, reads the request, then closes
         // without answering: the request may have had a side effect, so it must
         // not read as "route does not exist".
         use tokio::io::AsyncReadExt;
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("api-internal.sock");
+        let path = dir.path().join("upstream.sock");
         let listener = UnixListener::bind(&path).unwrap();
         tokio::spawn(async move {
             if let Ok((mut stream, _)) = listener.accept().await {
@@ -542,15 +450,15 @@ mod tests {
             .uri("/api/unknown/thing")
             .body(Body::from("{}"))
             .unwrap();
-        let resp = proxy_with_socket(&path, request).await;
+        let resp = forward(&path, request, absent).await;
         assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
     }
 
     #[tokio::test]
     async fn a_wedged_upstream_is_a_504_not_a_hang() {
-        // The residual API accepts and reads the request, then never answers.
+        // The service accepts and reads the request, then never answers.
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("api-internal.sock");
+        let path = dir.path().join("upstream.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let _wedged = tokio::spawn(async move {
             let (mut conn, _) = listener.accept().await.unwrap();
@@ -564,7 +472,12 @@ mod tests {
             .unwrap();
         let resp = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            proxy_plain_within(&path, request, std::time::Duration::from_millis(200)),
+            forward_within(
+                &path,
+                request,
+                std::time::Duration::from_millis(200),
+                absent,
+            ),
         )
         .await
         .expect("the proxy must not wait on a wedged upstream");
@@ -574,7 +487,7 @@ mod tests {
     #[tokio::test]
     async fn a_wedged_upgrade_handshake_is_a_504_not_a_hang() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("api-internal.sock");
+        let path = dir.path().join("upstream.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let _wedged = tokio::spawn(async move {
             let (mut conn, _) = listener.accept().await.unwrap();
@@ -594,7 +507,7 @@ mod tests {
                 &path,
                 request,
                 std::time::Duration::from_millis(200),
-                || absent_reply(false),
+                absent,
             ),
         )
         .await
@@ -625,15 +538,6 @@ mod tests {
             HeaderValue::from_static("chunked"),
         );
         assert!(!has_small_body(&chunked));
-    }
-
-    #[test]
-    fn default_socket_prefers_the_absolute_env_override() {
-        // The env override wins as an absolute path; without it the default
-        // resolves under the runtime dir. We assert only the filename of the
-        // default to avoid touching the process env in a shared test runner.
-        let p = default_internal_socket();
-        assert!(p.ends_with("api-internal.sock") || p.is_absolute());
     }
 
     #[test]

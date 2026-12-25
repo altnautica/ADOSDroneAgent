@@ -160,7 +160,6 @@ def _collectors() -> list[tuple[str, Callable[[], str | None]]]:
     units = [
         "ados-supervisor",
         "ados-control",
-        "ados-api",
         "ados-wfb",
         "ados-wfb-rx",
         "ados-video",

@@ -6,7 +6,7 @@ impl GsPresenceCache {
     }
 
     /// The drone's RadioCaps as the control-plane listener heard them.
-    pub fn caps(&self) -> &ados_radio::hop::caps::CapsExchange {
+    pub fn caps(&self) -> &ados_link_model::hop::caps::CapsExchange {
         &self.caps
     }
 

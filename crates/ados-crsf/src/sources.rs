@@ -51,14 +51,8 @@ use std::time::{Duration, Instant};
 
 use ados_crsf_codec::bank::{BankError, ChannelBank};
 use ados_crsf_codec::channels::CHANNEL_COUNT;
-pub use ados_hid::pilot_input::status::ControlMode;
-
-// The PIC-verdict authority half lives in `ados-hid::pic_view` (ground-profile,
-// so the same verdict propagates over every bearer). Re-exported here so this
-// crate's public API is unchanged: these names remain at `crate::sources::*`.
-pub use ados_hid::pic_view::{
-    read_pic_view, resolve_authority, Authority, ChannelSourceMode, PicView, PIC_STALE_AFTER,
-};
+use ados_link_model::control_mode::ControlMode;
+use ados_link_model::pic_view::{resolve_authority, Authority, ChannelSourceMode, PicView};
 
 /// Default injection time-to-live when a write does not carry one.
 pub const DEFAULT_INJECT_TTL: Duration = Duration::from_millis(1000);
@@ -315,6 +309,7 @@ impl SourceMerge {
 mod tests {
     use super::*;
     use ados_crsf_codec::channels::{CHANNEL_MAX, CHANNEL_MID, CHANNEL_MIN};
+    use ados_link_model::pic_view::read_pic_view;
 
     fn t0() -> Instant {
         Instant::now()

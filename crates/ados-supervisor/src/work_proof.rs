@@ -55,14 +55,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use ados_protocol::paths::run_dir;
+use ados_protocol::sidecar::read_fresh_from;
+use ados_protocol::vision_status::VisionStatus;
 use serde_json::Value;
 
 // `tokio::time::Instant`, not `std::time::Instant`: identical in production,
 // but a paused-clock test can drive the stall window deterministically instead
-// of sleeping through 30 s of real time. Same reason `sdnotify` uses it.
+// of sleeping through 30 s of real time. Same reason
+// `ados_service::progress` uses it.
 use tokio::time::Instant;
 
 /// How long a unit's work counter may stay flat before it is judged stalled.
@@ -115,7 +117,7 @@ const SOCKET_READ_TIMEOUT: Duration = Duration::from_secs(1);
 /// The router's vehicle-state socket, honouring the `ADOS_RUN_DIR` override
 /// the router binds under.
 pub fn router_state_sock() -> PathBuf {
-    run_dir().join("state.sock")
+    ados_protocol::paths::state_sock()
 }
 
 /// The vision engine's unit.
@@ -123,7 +125,7 @@ pub const VISION_UNIT: &str = "ados-vision";
 
 /// The vision engine's work sidecar under the run directory.
 pub fn vision_status_path() -> PathBuf {
-    run_dir().join(ados_protocol::vision_status::VISION_STATUS_FILE)
+    ados_protocol::paths::vision_status_json()
 }
 
 /// The vision engine's work counter: the frames it consumed, while one of its
@@ -133,10 +135,9 @@ pub fn vision_status_path() -> PathBuf {
 /// The sidecar is not age-gated on purpose. The engine rewrites it every
 /// second, so a file that stopped changing belongs to an engine that stopped
 /// running its own timers; its frozen count reads as flat, which is a stall.
-pub async fn read_vision_work_counter(path: &Path) -> Option<u64> {
-    let text = tokio::fs::read_to_string(path).await.ok()?;
-    serde_json::from_str::<ados_protocol::vision_status::VisionStatus>(&text)
-        .ok()?
+pub fn read_vision_work_counter(path: &Path) -> Option<u64> {
+    read_fresh_from::<VisionStatus>(path, "vision-status", SystemTime::now())
+        .last_written()?
         .work_counter()
 }
 
@@ -180,7 +181,7 @@ pub async fn read_router_work_counter(sock: &Path) -> Option<u64> {
 
 /// The swarm bus's table socket under the run directory.
 pub fn swarm_sock() -> PathBuf {
-    run_dir().join("swarm.sock")
+    ados_protocol::paths::swarm_sock()
 }
 
 /// The swarm bus's work counter from one published table: beacons sent plus
@@ -234,7 +235,7 @@ pub async fn read_swarm_work_counter(sock: &Path) -> Option<u64> {
 
 /// The CRSF lane's stats sidecar under the run directory.
 pub fn crsf_stats_path() -> PathBuf {
-    run_dir().join("crsf-stats.json")
+    ados_protocol::paths::crsf_stats_json()
 }
 
 /// The CRSF lane's work counter from its stats sidecar: RC frames written to
@@ -249,10 +250,11 @@ pub fn crsf_work_counter(stats: &Value) -> Option<u64> {
 }
 
 /// Read the CRSF lane's stats sidecar and lift its work counter (see
-/// [`crsf_work_counter`]). `None` when the sidecar is absent or unreadable.
-pub async fn read_crsf_work_counter(path: &Path) -> Option<u64> {
-    let text = tokio::fs::read_to_string(path).await.ok()?;
-    crsf_work_counter(&serde_json::from_str::<Value>(&text).ok()?)
+/// [`crsf_work_counter`]). `None` when the sidecar is absent or unreadable. Not
+/// age-gated, for the reason [`read_vision_work_counter`] gives.
+pub fn read_crsf_work_counter(path: &Path) -> Option<u64> {
+    let stats = read_fresh_from::<Value>(path, "crsf-stats", SystemTime::now()).last_written()?;
+    crsf_work_counter(&stats)
 }
 
 /// The current work counter of a work-proven `unit`, read from wherever that
@@ -262,8 +264,8 @@ pub async fn read_work_counter(unit: &str) -> Option<u64> {
     match unit {
         ROUTER_UNIT => read_router_work_counter(&router_state_sock()).await,
         SWARMBUS_UNIT => read_swarm_work_counter(&swarm_sock()).await,
-        CRSF_UNIT => read_crsf_work_counter(&crsf_stats_path()).await,
-        VISION_UNIT => read_vision_work_counter(&vision_status_path()).await,
+        CRSF_UNIT => read_crsf_work_counter(&crsf_stats_path()),
+        VISION_UNIT => read_vision_work_counter(&vision_status_path()),
         _ => None,
     }
 }

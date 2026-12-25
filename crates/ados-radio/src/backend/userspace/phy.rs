@@ -45,7 +45,7 @@ pub fn land_width(number: u8, want_mhz: u8) -> u8 {
     if sec_offset(number, want_mhz).is_some() {
         want_mhz
     } else {
-        crate::hop::caps::BASELINE_WIDTH_MHZ
+        ados_link_model::hop::caps::BASELINE_WIDTH_MHZ
     }
 }
 
@@ -59,7 +59,7 @@ pub fn fw_for_width(width_mhz: u8) -> FwKind {
     }
 }
 
-pub use crate::hop::caps::is_narrowband;
+pub use ados_link_model::hop::caps::is_narrowband;
 
 #[cfg(test)]
 mod tests {

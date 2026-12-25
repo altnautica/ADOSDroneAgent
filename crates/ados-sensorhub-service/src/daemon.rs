@@ -7,10 +7,9 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use ados_protocol::shutdown::Shutdown;
-use tokio::sync::Notify;
+use ados_service::signals;
 
 use crate::config::HubConfig;
 use crate::link::{has_target, run_link, LinkParams};
@@ -19,7 +18,7 @@ use crate::session::Stop;
 
 /// The binary's entry point.
 pub fn run() -> ExitCode {
-    init_logging();
+    ados_service::logging::init_stdout("ados-sensorhub");
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -35,22 +34,16 @@ pub fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-
-    let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
-    let _ = tracing_subscriber::registry()
-        .with(filter)
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-sensorhub"))
-        .try_init();
-}
-
 async fn serve() {
     let shutdown = Shutdown::new();
-    let reload = Arc::new(Notify::new());
-    spawn_signals(shutdown.clone(), reload.clone());
+    let reload = signals::reload_requests();
+    {
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            signals::stop_requested().await;
+            shutdown.trigger();
+        });
+    }
     let tty_root = PathBuf::from(ados_hal_probe::sensor_hub::TTY_CLASS_DIR);
     loop {
         let cfg = HubConfig::load_from(&ados_protocol::paths::config_path());
@@ -72,31 +65,4 @@ async fn serve() {
         }
     }
     tracing::info!("sensorhub_service_stopped");
-}
-
-fn spawn_signals(shutdown: Shutdown, reload: Arc<Notify>) {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        if let Ok(mut hup) = signal(SignalKind::hangup()) {
-            tokio::spawn(async move {
-                while hup.recv().await.is_some() {
-                    reload.notify_one();
-                }
-            });
-        }
-        let stop = shutdown.clone();
-        if let Ok(mut term) = signal(SignalKind::terminate()) {
-            tokio::spawn(async move {
-                term.recv().await;
-                stop.trigger();
-            });
-        }
-    }
-    #[cfg(not(unix))]
-    drop(reload);
-    tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
-        shutdown.trigger();
-    });
 }

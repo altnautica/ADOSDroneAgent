@@ -59,7 +59,10 @@ fn a_box_starts_transmitting_and_says_so_on_the_sidecar() {
 
 #[test]
 fn the_holder_window_is_the_drones_peer_stale_threshold() {
-    assert_eq!(HOLDER_STALE.as_secs_f64(), ados_radio::hop::PEER_STALE_SECS);
+    assert_eq!(
+        HOLDER_STALE.as_secs_f64(),
+        ados_link_model::hop::PEER_STALE_SECS
+    );
 }
 
 #[test]
@@ -268,18 +271,22 @@ async fn a_silent_holder_loses_the_uplink_after_the_stale_window_and_not_before(
 
 #[test]
 fn the_watcher_hears_grounds_and_hop_acks_and_nothing_unsigned() {
-    let key = ados_radio::hop::derive_pair_key(None);
-    let phone = ados_radio::hop::build_presence_beacon("a1b2c3d4e5f6", false, 149, 0, 1, &key);
+    let key = ados_link_model::hop::derive_pair_key(None);
+    let phone = ados_link_model::hop::build_presence_beacon("a1b2c3d4e5f6", false, 149, 0, 1, &key);
     assert_eq!(
         classify(&phone, &key),
         GroundFrame::Beacon("a1b2c3d4e5f6".into())
     );
-    let drone = ados_radio::hop::build_presence_beacon("drone-1", true, 149, 0, 1, &key);
+    let drone = ados_link_model::hop::build_presence_beacon("drone-1", true, 149, 0, 1, &key);
     assert_eq!(classify(&drone, &key), GroundFrame::Unverified);
     let other_fleet = [7u8; 32];
     assert_eq!(classify(&phone, &other_fleet), GroundFrame::Unverified);
-    let ack =
-        ados_radio::hop::build_hop_announce(0, 157, ados_radio::hop::HopTrigger::Periodic, &key);
+    let ack = ados_link_model::hop::build_hop_announce(
+        0,
+        157,
+        ados_link_model::hop::HopTrigger::Periodic,
+        &key,
+    );
     assert_eq!(classify(&ack, &key), GroundFrame::HopAck);
     assert_eq!(classify(b"noise", &key), GroundFrame::Unverified);
 }

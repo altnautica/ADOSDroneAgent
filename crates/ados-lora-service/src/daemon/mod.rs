@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use ados_protocol::sidecar::Reading;
+use ados_service::signals::{reload_requests, StopSignals};
 use serde_json::{json, Value};
-use tokio::sync::Notify;
 
 use crate::frame::{Frame, Kind, Status};
 use crate::paths;
@@ -71,31 +71,10 @@ pub(crate) fn now_at(origin: Instant, origin_mono_ns: i64, trusted: bool) -> Now
 
 #[tokio::main]
 async fn serve() -> std::process::ExitCode {
-    {
-        use ados_protocol::logd::layer::LogdLayer;
-        use tracing_subscriber::prelude::*;
-        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
-        let _ = tracing_subscriber::registry()
-            .with(filter)
-            .with(tracing_subscriber::fmt::layer())
-            .with(LogdLayer::new("ados-lora"))
-            .try_init();
-    }
+    ados_service::logging::init_stdout("ados-lora");
     let config = ados_protocol::paths::config_path();
-    let reload = Arc::new(Notify::new());
-    {
-        let reload = reload.clone();
-        tokio::spawn(async move {
-            use tokio::signal::unix::{signal, SignalKind};
-            let Ok(mut hup) = signal(SignalKind::hangup()) else {
-                return;
-            };
-            while hup.recv().await.is_some() {
-                reload.notify_one();
-            }
-        });
-    }
-    let mut term = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+    let reload = reload_requests();
+    let mut stop = match StopSignals::new() {
         Ok(s) => s,
         Err(e) => {
             tracing::error!(error = %e, "lora_signal_setup_failed");
@@ -114,8 +93,7 @@ async fn serve() -> std::process::ExitCode {
                 tokio::select! {
                     _ = tokio::time::sleep(RETRY_INTERVAL) => continue,
                     _ = reload.notified() => continue,
-                    _ = term.recv() => return std::process::ExitCode::SUCCESS,
-                    _ = tokio::signal::ctrl_c() => return std::process::ExitCode::SUCCESS,
+                    _ = stop.recv() => return std::process::ExitCode::SUCCESS,
                 }
             }
         };
@@ -127,8 +105,7 @@ async fn serve() -> std::process::ExitCode {
                 }
             }
             _ = reload.notified() => tracing::info!("lora_config_reload"),
-            _ = term.recv() => return std::process::ExitCode::SUCCESS,
-            _ = tokio::signal::ctrl_c() => return std::process::ExitCode::SUCCESS,
+            _ = stop.recv() => return std::process::ExitCode::SUCCESS,
         }
     }
 }

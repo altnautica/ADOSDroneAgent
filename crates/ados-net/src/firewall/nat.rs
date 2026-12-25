@@ -14,7 +14,7 @@ impl ShareUplinkFirewall {
         if std::fs::read_to_string(&self.sysctl_dropin).is_ok_and(|cur| cur == body) {
             return Ok(());
         }
-        sidecar::write_atomic(&self.sysctl_dropin, body.as_bytes())
+        ados_protocol::sidecar::write_durable(&self.sysctl_dropin, body.as_bytes())
     }
 
     pub(super) async fn apply_sysctl_runtime(&self, enabled: bool) -> Option<String> {
@@ -99,7 +99,9 @@ impl ShareUplinkFirewall {
             return Some(non_empty(&out.stderr, "iptables_save_failed"));
         }
         let body = format!("{}\n", out.stdout);
-        if let Err(exc) = sidecar::write_atomic(&self.iptables_rules_v4, body.as_bytes()) {
+        if let Err(exc) =
+            ados_protocol::sidecar::write_durable(&self.iptables_rules_v4, body.as_bytes())
+        {
             return Some(format!("iptables_save_write_failed: {exc}"));
         }
         None
@@ -220,7 +222,8 @@ impl ShareUplinkFirewall {
             return Some(non_empty(&out.stderr, "nft_save_failed"));
         }
         let body = render_nft_include(&out.stdout);
-        if let Err(exc) = sidecar::write_atomic(&self.nft_include, body.as_bytes()) {
+        if let Err(exc) = ados_protocol::sidecar::write_durable(&self.nft_include, body.as_bytes())
+        {
             return Some(format!("nft_save_write_failed: {exc}"));
         }
         None

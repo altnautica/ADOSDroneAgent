@@ -3,7 +3,7 @@
 //!
 //! It carries the dual-listener serve loop and its LAN-edge auth ([`serve`],
 //! [`auth`], [`proxy_auth`]), the native route table and its matcher
-//! ([`routes::table`], [`routing`]), the forward to the residual Python app
+//! ([`routes::table`], [`routing`]), the forward to another local service
 //! ([`proxy`]), the shared app state ([`state`]) with its IPC clients ([`ipc`])
 //! and the navigation hub ([`nav`]), and the route seams the domain crates build
 //! on ([`routes`]: error bodies, the profile gate, the WebSocket handshake and
@@ -53,7 +53,7 @@ pub mod paths {
     /// Control socket: the trusted local plane (the on-box CLI), under the run
     /// directory.
     pub fn control_socket() -> PathBuf {
-        ados_protocol::paths::run_path("control.sock")
+        ados_protocol::paths::control_sock()
     }
     /// The LAN TCP port the native front owns. `ADOS_CONTROL_PORT` overrides it.
     pub const FRONT_TCP_PORT: u16 = 8080;

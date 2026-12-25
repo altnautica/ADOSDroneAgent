@@ -12,7 +12,7 @@
 //!   file is **unlinked**, so the legacy `.is_file()` reader sees no uplink.
 //! * The body is a richer JSON snapshot for consumers that parse it
 //!   (`active_uplink`, `internet_reachable`, `timestamp_ms`). It is written
-//!   atomically (tmp sibling + rename) so a reader never sees a torn file.
+//!   atomically so a reader never sees a torn file.
 //! * The writer fires on every active-uplink change and on every
 //!   internet-reachable transition; the FSM calls [`ActiveFlagWriter::sync`]
 //!   with the current state and this module decides write-vs-unlink + dedup.
@@ -28,7 +28,6 @@ use tracing::{debug, warn};
 
 use crate::paths;
 use crate::router::events::DataCapState;
-use crate::sidecar;
 use crate::sidecar::json_object_to_fields;
 
 /// The JSON body written to `/run/ados/uplink-active`.
@@ -196,7 +195,7 @@ impl ActiveFlagWriter {
 
     /// Async sync: do the in-memory bookkeeping + body encode on the caller's
     /// task (sub-microsecond), then run the one blocking filesystem op
-    /// (`write_atomic` / `remove_file`) on the blocking thread pool so a stalled
+    /// (`write_durable` / `remove_file`) on the blocking thread pool so a stalled
     /// `/run` or `/sys` op never blocks the tokio reactor. The dedup/`last`
     /// bookkeeping is applied only when the disk op reports success, identical
     /// to [`sync`](ActiveFlagWriter::sync).
@@ -211,8 +210,10 @@ impl ActiveFlagWriter {
             FlagOp::None => false,
             FlagOp::Write { bytes, key } => {
                 let path = self.path.clone();
-                let res =
-                    tokio::task::spawn_blocking(move || sidecar::write_atomic(&path, &bytes)).await;
+                let res = tokio::task::spawn_blocking(move || {
+                    ados_protocol::sidecar::write_durable(&path, &bytes)
+                })
+                .await;
                 match res {
                     Ok(Ok(())) => {
                         self.last = Some(key);
@@ -291,7 +292,7 @@ impl ActiveFlagWriter {
         last: &mut Option<(String, bool, String)>,
         key: (String, bool, String),
     ) -> bool {
-        match sidecar::write_atomic(path, bytes) {
+        match ados_protocol::sidecar::write_durable(path, bytes) {
             Ok(()) => {
                 *last = Some(key);
                 true

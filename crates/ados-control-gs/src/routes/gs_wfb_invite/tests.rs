@@ -49,7 +49,7 @@ async fn body_json(resp: Response) -> Value {
 fn material() -> InviteMaterial {
     InviteMaterial {
         rx_key: (0u8..64).map(|i| i.wrapping_mul(7)).collect(),
-        hop_key: ados_radio::hop::derive_pair_key(Some(&[0x5Au8; 64])),
+        hop_key: ados_link_model::hop::derive_pair_key(Some(&[0x5Au8; 64])),
         fleet_id: 7,
         slots: vec![(1, "drone-a1b2c3".into()), (2, "drone-d4e5f6".into())],
         channel: 149,

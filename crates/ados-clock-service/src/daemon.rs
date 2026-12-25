@@ -7,7 +7,7 @@ use std::time::Duration;
 use ados_clock::chrony::ChronySink;
 use ados_protocol::paths::run_path;
 use ados_sensorbus::{time::mono_ns, Kind, Origin, Publisher};
-use tokio::signal::unix::{signal, SignalKind};
+use ados_service::{logging, notify, signals::StopSignals};
 use tokio::task::JoinHandle;
 
 use crate::engine::{write_sidecar, Engine};
@@ -18,48 +18,6 @@ pub const TICK: Duration = Duration::from_secs(1);
 pub const CLOCK_SRC: &str = "clock";
 /// The socket chrony binds for the refclock the installer configures.
 const CHRONY_SOCK: &str = "/run/chrony.ados.sock";
-
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-clock"))
-                .try_init();
-            return;
-        }
-    }
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-clock"))
-        .try_init();
-}
-
-#[cfg(target_os = "linux")]
-fn sd_ready() {
-    if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
-        tracing::debug!(error = %e, "sd_notify READY failed");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_ready() {}
-
-#[cfg(target_os = "linux")]
-fn sd_watchdog() {
-    let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
-}
-
-#[cfg(not(target_os = "linux"))]
-fn sd_watchdog() {}
 
 /// The `ados-clock` binary's entry point.
 pub fn run() -> ExitCode {
@@ -124,7 +82,7 @@ impl Outputs {
 
 #[tokio::main]
 async fn run_async() -> anyhow::Result<()> {
-    init_logging();
+    logging::init("ados-clock");
     let socket = ados_sensorbus::socket_path();
     let config = ados_protocol::paths::config_path();
     let sim_floor = crate::config::sim_floor(&config);
@@ -151,23 +109,21 @@ async fn run_async() -> anyhow::Result<()> {
         writer: None,
         write_failing: false,
     };
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
+    let mut stop = StopSignals::new()?;
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-    sd_ready();
+    notify::ready();
     tracing::info!(socket = %socket.display(), "clock_ready");
     loop {
         tokio::select! {
-            _ = sigterm.recv() => { tracing::info!("received SIGTERM"); break; }
-            _ = sigint.recv() => { tracing::info!("received SIGINT"); break; }
+            signal = stop.recv() => { tracing::info!(signal, "stop signal received"); break; }
             Some(frame) = tap.recv() => engine.ingest(&frame, mono_ns()),
             _ = tick.tick() => {
                 let now = mono_ns();
                 engine.clock.track(now);
                 out.publish(&engine, now).await;
-                sd_watchdog();
+                notify::watchdog();
             }
         }
     }

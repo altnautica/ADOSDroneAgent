@@ -6,7 +6,7 @@
 //! has queued the bytes and says nothing back on the socket, so a plugin used to
 //! read `sent: true` for a command the flight controller never saw. The host now
 //! asks the same question first, from the same arbiter sidecar and the same
-//! decision ([`ados_hid::pic_view::injector_refused`]), and answers
+//! decision ([`ados_link_model::pic_view::injector_refused`]), and answers
 //! `sent: false, reason: "pic_refused"` instead of queueing.
 //!
 //! The router's own gate still enforces; this only makes its verdict visible.
@@ -17,7 +17,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use ados_hid::pic_view::{injector_refused, read_pic_view};
+use ados_link_model::pic_view::{injector_refused, read_pic_view};
 
 /// The host's view of the router's PIC gate for one declared injector identity.
 pub struct PicGate {
@@ -29,7 +29,7 @@ impl PicGate {
     /// A gate for the injector `injector_id` the host declares, reading the PIC
     /// arbiter's sidecar at its runtime path.
     pub fn new(injector_id: impl Into<String>) -> Self {
-        Self::with_path(ados_hid::paths::pic_state_json(), injector_id)
+        Self::with_path(ados_protocol::paths::pic_state_json(), injector_id)
     }
 
     /// A gate reading the sidecar at `pic_state_path`.

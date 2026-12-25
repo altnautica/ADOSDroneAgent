@@ -11,9 +11,13 @@ use crate::geo::{deg_to_e7, GeoOrigin, Ned};
 /// Ceiling on any commanded speed, m/s.
 ///
 /// Every control law is a proportional term over an error that can be hundreds
-/// of metres, so each saturates here. An autopilot's guided default
-/// brakes at about 2.5 m/s², so at this speed a vehicle stops within a second
-/// of starting to, inside the repulsion radius.
+/// of metres, so each saturates here.
+///
+/// The braking law is built on this one number, so it is a constant and not a
+/// setting: it decides how far out a head-on pair must start to slow
+/// ([`crate::barrier::scan_radius`]) and how far a neighbour can have gone since
+/// its last beacon ([`crate::NeighborState::uncertainty_m`]). Both hold only if
+/// every aircraft of the fleet keeps to the same ceiling.
 pub const MAX_COMMAND_SPEED_MPS: f64 = 2.5;
 
 /// `MAV_FRAME_GLOBAL_RELATIVE_ALT_INT`. Relative altitude, matching

@@ -211,7 +211,7 @@ async fn tx_health_watchdog_cancels_promptly() {
     let cancel = Shutdown::new();
     cancel.trigger();
     let backend: crate::backend::DynBackend = Arc::new(crate::backend::KernelMonitorBackend::new(
-        crate::config::WfbConfig::default(),
+        ados_link_model::config::WfbConfig::default(),
     ));
     let fired = tx_health_watchdog(
         &backend,

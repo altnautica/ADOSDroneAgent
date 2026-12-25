@@ -14,7 +14,7 @@ use super::{
     measure_write, mono_ns, probe_due, run_pass, write_sidecar, CaptureSources, PassMode, PassTime,
     SizeCache, PROBE_BYTES,
 };
-use crate::sdnotify::MonitorProgress;
+use ados_service::progress::MonitorProgress;
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct CaptureRuntime {

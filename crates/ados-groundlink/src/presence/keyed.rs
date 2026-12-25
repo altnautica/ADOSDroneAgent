@@ -5,8 +5,8 @@
 //! the drone goes quiet or stops hearing this station the group returns to the
 //! rendezvous channel, where the drone's presence beacon finds it.
 
-use ados_radio::hop::caps::slot_clock_us_at;
-use ados_radio::hop::keyed::{schedule_key, KeyedPhase, KeyedSchedule, KeyedStart};
+use ados_link_model::hop::caps::slot_clock_us_at;
+use ados_link_model::hop::keyed::{schedule_key, KeyedPhase, KeyedSchedule, KeyedStart};
 
 use super::*;
 use crate::wfb_rx::{GroundRadio, RadioGroup};

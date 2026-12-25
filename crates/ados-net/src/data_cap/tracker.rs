@@ -127,7 +127,7 @@ impl DataCapTracker {
     /// the cap counter back.
     pub(super) fn save_state(&self) {
         let body = self.state.render_json();
-        if let Err(exc) = sidecar::write_atomic_fsync(&self.state_path, body.as_bytes()) {
+        if let Err(exc) = ados_protocol::sidecar::write_durable(&self.state_path, body.as_bytes()) {
             warn!(error = %exc, "uplink.datacap_save_failed");
         }
     }

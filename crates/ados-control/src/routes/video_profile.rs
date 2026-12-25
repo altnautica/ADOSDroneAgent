@@ -30,7 +30,7 @@
 //! one drone streams full video (`hero`, 1280x720/30 fps/4000 kbps) and every
 //! other registered drone streams 320x180/1 fps/50 kbps. The airtime arithmetic
 //! that fixes those numbers, and the reason 24 drones do NOT fit at MCS 1, lives
-//! on `ados_video::profile`.
+//! on `ados_link_model::encoder`.
 //!
 //! This route is a thin REST surface over `ados-video`'s encoder command socket
 //! — the one entry point both this route and the adaptive-bitrate ladder in
@@ -56,8 +56,8 @@ use axum::Json;
 use serde::Serialize;
 use serde_json::Value;
 
-use ados_video::profile::lease::{check_lease_holder, lease_seconds_in_range, LEASE_DEFAULT_S};
-use ados_video::profile::{EncoderState, VideoProfile};
+use ados_link_model::encoder::{check_lease_holder, lease_seconds_in_range, LEASE_DEFAULT_S};
+use ados_link_model::encoder::{EncoderState, VideoProfile};
 
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
@@ -116,7 +116,7 @@ pub async fn get_video_profile(
         return Err(ados_control_core::routes::error::profile_mismatch());
     }
     respond(
-        ados_video::profile::state().await,
+        ados_link_model::encoder::state().await,
         "video pipeline state is unavailable",
     )
 }
@@ -140,11 +140,11 @@ pub async fn post_video_profile(
         Err(message) => return Err(detail(StatusCode::BAD_REQUEST, message)),
     };
     let result = match &request {
-        ProfileRequest::Set(profile) => ados_video::profile::set_profile(*profile).await,
+        ProfileRequest::Set(profile) => ados_link_model::encoder::set_profile(*profile).await,
         ProfileRequest::Lease { holder, lease_s } => {
-            ados_video::profile::set_lease(holder, *lease_s).await
+            ados_link_model::encoder::set_lease(holder, *lease_s).await
         }
-        ProfileRequest::Release { holder } => ados_video::profile::release_lease(holder).await,
+        ProfileRequest::Release { holder } => ados_link_model::encoder::release_lease(holder).await,
     };
     if let Err(e) = &result {
         tracing::warn!(error = %e, request = ?request, "video_profile_set_failed");
@@ -166,7 +166,7 @@ pub async fn delete_video_profile(
         Ok(holder) => holder,
         Err(message) => return Err(detail(StatusCode::BAD_REQUEST, message)),
     };
-    let result = ados_video::profile::release_lease(&holder).await;
+    let result = ados_link_model::encoder::release_lease(&holder).await;
     if let Err(e) = &result {
         tracing::warn!(error = %e, holder = %holder, "video_profile_release_failed");
     }

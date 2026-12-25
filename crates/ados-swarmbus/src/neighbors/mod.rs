@@ -18,7 +18,7 @@ pub mod replay;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use ados_radio::config::SLOT_GROUND;
+use ados_link_model::config::SLOT_GROUND;
 use ados_swarm::table::SwarmOwn;
 use ados_swarm::{Directive, FleetOrders, FleetState, Merged};
 
@@ -33,7 +33,7 @@ pub use replay::{SenderMarks, REPLAY_STATE_PATH};
 use ados_swarm::NEIGHBOR_STALE;
 
 /// Hard cap on table size. A legal fleet cannot reach it
-/// ([`ados_radio::config::FLEET_MAX_SLOTS`] is 24); it bounds the table against a garbage or hostile
+/// ([`ados_link_model::config::FLEET_MAX_SLOTS`] is 24); it bounds the table against a garbage or hostile
 /// slot flood, since `slot` is a `u8` and 255 distinct values are expressible.
 pub const MAX_NEIGHBORS: usize = 64;
 
@@ -346,7 +346,7 @@ impl NeighborTable {
     /// conflict. Dropping it as loopback would leave two same-slot drones blind to
     /// each other, which is the one pair separation most needs to see.
     ///
-    /// A slot above [`ados_radio::config::FLEET_MAX_SLOTS`] is deliberately **accepted**. It is a
+    /// A slot above [`ados_link_model::config::FLEET_MAX_SLOTS`] is deliberately **accepted**. It is a
     /// misprovisioned fleet member, and the honest response is to make it visible
     /// on the operator's screen — a silent drop would hide the exact
     /// misconfiguration that causes the FEC thrash the slot registry exists to

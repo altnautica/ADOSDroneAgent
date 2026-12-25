@@ -126,22 +126,11 @@ pub struct RelayedPeer {
 /// The path + clock injectable core, so a test drives the freshness gates
 /// deterministically against a tempdir.
 fn read_status(path: &Path, now: f64) -> crate::routes::wire::Reply<RelayedStatus> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Some(obj) =
+        ados_control_core::sidecar::read_versioned(path, "relayed-status", SystemTime::now())
+    else {
         return Err(not_running());
     };
-    let Ok(doc) = serde_json::from_str::<Value>(&text) else {
-        return Err(not_running());
-    };
-    let Some(obj) = doc.as_object() else {
-        return Err(not_running());
-    };
-
-    // Best-effort drift signal, then read anyway: the same posture the sibling
-    // sidecar readers take.
-    let version = obj.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
-    if let Some(expected) = ados_protocol::contracts::sidecar_version("relayed-status") {
-        ados_protocol::sidecar::check_sidecar_version("relayed-status", version, expected);
-    }
 
     // Gate one: is the writer alive? A sidecar left behind by a stopped receive
     // process must not keep answering for the nodes it used to hear.

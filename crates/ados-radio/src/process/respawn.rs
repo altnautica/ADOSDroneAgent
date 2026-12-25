@@ -17,7 +17,7 @@ impl RadioProcesses {
     pub async fn respawn_group(
         &mut self,
         cfg: &WfbConfig,
-        link: std::sync::Arc<tokio::sync::Mutex<crate::link_quality::LinkStats>>,
+        link: std::sync::Arc<tokio::sync::Mutex<ados_link_model::link_quality::LinkStats>>,
     ) -> bool {
         self.kill_all().await;
         let data_cfg =
@@ -190,24 +190,26 @@ impl RadioProcesses {
 }
 
 impl UplinkFeed {
-    pub(super) fn new(link: Arc<tokio::sync::Mutex<crate::link_quality::LinkStats>>) -> Arc<Self> {
+    pub(super) fn new(
+        link: Arc<tokio::sync::Mutex<ados_link_model::link_quality::LinkStats>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
-            agg: tokio::sync::Mutex::new(crate::link_quality::UplinkAggregator::new()),
+            agg: tokio::sync::Mutex::new(ados_link_model::link_quality::UplinkAggregator::new()),
             link,
         })
     }
 
     pub(super) async fn observe(
         &self,
-        plane: crate::link_quality::UplinkPlane,
-        stats: crate::link_quality::LinkStats,
+        plane: ados_link_model::link_quality::UplinkPlane,
+        stats: ados_link_model::link_quality::LinkStats,
     ) {
         let mut agg = self.agg.lock().await;
         let block = agg.observe(plane, stats, std::time::Instant::now());
         *self.link.lock().await = block;
     }
 
-    pub(super) async fn plane_closed(&self, plane: crate::link_quality::UplinkPlane) {
+    pub(super) async fn plane_closed(&self, plane: ados_link_model::link_quality::UplinkPlane) {
         let mut agg = self.agg.lock().await;
         let block = agg.plane_closed(plane, std::time::Instant::now());
         *self.link.lock().await = block;
@@ -224,15 +226,15 @@ impl UplinkFeed {
 pub(super) async fn stats_reader_loop(
     stdout: tokio::process::ChildStdout,
     uplink: Arc<UplinkFeed>,
-    plane: crate::link_quality::UplinkPlane,
+    plane: ados_link_model::link_quality::UplinkPlane,
     epochs: PlaneEpochs,
     rx_stats_lines: Option<Arc<AtomicU64>>,
 ) {
     let mut lines = ados_proc::lines::BoundedLines::new(stdout);
-    let mut mon = crate::link_quality::LinkQualityMonitor::new();
+    let mut mon = ados_link_model::link_quality::LinkQualityMonitor::new();
     while let Some(line) = lines.next_line().await {
         epochs.on_stats_line(&line).await;
-        let now_iso = crate::link_quality::now_iso();
+        let now_iso = ados_link_model::link_quality::now_iso();
         if let Some(stats) = mon.feed_line(&line, &now_iso) {
             if let Some(n) = &rx_stats_lines {
                 n.fetch_add(1, Ordering::Relaxed);

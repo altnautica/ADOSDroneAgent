@@ -28,6 +28,7 @@ from typing import Any
 import click
 import yaml
 
+from ados.cli import _profile_switch
 from ados.core.paths import CONFIG_YAML, PROFILE_CONF
 from ados.core.profile import _read_profile_conf_value, current_profile_and_role
 
@@ -115,9 +116,7 @@ def set_profile(value: str, role: str | None, no_restart: bool, as_json: bool) -
     # unit of the old profile into the new one.
     switch: dict[str, Any] | None = None
     if not no_restart:
-        from ados.setup.profile import dispatch_profile_switch
-
-        ok, message = dispatch_profile_switch(wait=True)
+        ok, message = _profile_switch.run_profile_switch()
         switch = {"ok": ok, "message": message}
 
     payload = {

@@ -1,16 +1,6 @@
 use super::*;
 
 #[test]
-fn bind_state_sidecar_version_matches_registry() {
-    // The per-file const and the sidecar registry are the two sources of
-    // truth for this sidecar's schema version; a drift is caught here.
-    assert_eq!(
-        BIND_STATE_SIDECAR_VERSION,
-        ados_protocol::contracts::sidecar_version("bind-state").unwrap()
-    );
-}
-
-#[test]
 fn role_round_trips_and_maps_units() {
     assert_eq!(BindRole::parse("drone"), Some(BindRole::Drone));
     assert_eq!(BindRole::parse("gs"), Some(BindRole::Gs));
@@ -35,10 +25,13 @@ fn role_round_trips_and_maps_units() {
 
 #[test]
 fn only_a_sidecar_naming_the_userspace_backend_picks_its_tunnel() {
-    assert!(backend_is_userspace(Some(br#"{"backend":"userspace"}"#)));
-    assert!(!backend_is_userspace(Some(br#"{"backend":"kernel"}"#)));
-    assert!(!backend_is_userspace(Some(br#"{"backend":null}"#)));
-    assert!(!backend_is_userspace(Some(b"not json")));
+    let runs = |backend: serde_json::Value| {
+        backend_is_userspace(Some(&serde_json::json!({ "backend": backend })))
+    };
+    assert!(runs("userspace".into()));
+    assert!(!runs("kernel".into()));
+    assert!(!runs(serde_json::Value::Null));
+    assert!(!backend_is_userspace(Some(&serde_json::json!({}))));
     assert!(!backend_is_userspace(None));
 }
 

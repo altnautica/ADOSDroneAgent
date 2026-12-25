@@ -178,11 +178,9 @@ fn the_latency_window_matches_the_other_two_gates_on_the_same_file() {
     // path disagree about whether there is a reading, which is the same
     // healthy-looking-dead-surface failure with an extra step. All three read
     // the one registry window.
-    assert_eq!(LATENCY_STALE_AFTER_S, LINK_STALE_AFTER_S);
-    assert_eq!(
-        Some(secs(LATENCY_STALE_AFTER_S)),
-        paths::max_age("lcd-latency")
-    );
+    let window = paths::max_age("lcd-latency").unwrap();
+    assert_eq!(Some(window), paths::max_age("wfb-stats"));
+    assert_eq!(window.as_secs_f64(), LATENCY_STALE_AFTER_S);
     let tailer = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../ados-logd/src/taps/sidecar.rs")
         .canonicalize()
@@ -287,11 +285,9 @@ fn adaptive_block_carries_the_live_controller_state_from_wfb_stats() {
     // real fault was the file.
     //
     // Scope, stated because it is not obvious: this covers the PROJECTION,
-    // not which file the caller reads. Two other things cover that -- the
-    // dead path's helper is deleted, so re-pointing at it takes a
-    // hand-written join rather than an existing affordance, and the
-    // api-conformance `video-config` case diffs this route against its Python
-    // twin, so a one-sided repoint shows up there (on a live agent).
+    // not which file the caller reads. The dead path's helper is deleted, so
+    // re-pointing at it takes a hand-written join rather than an existing
+    // affordance.
     let mut stats = Map::new();
     stats.insert("adaptive_bitrate_enabled".into(), json!(true));
     stats.insert("recommended_bitrate_kbps".into(), json!(3000));
@@ -339,8 +335,9 @@ fn a_stale_stats_sidecar_is_not_read_into_the_adaptive_block() {
     assert_eq!(fresh.get("adaptive_bitrate_enabled"), Some(&json!(true)));
 
     // Older than the ceiling: nothing is read, so the block falls to the stub.
-    let stale =
-        std::time::SystemTime::now() - std::time::Duration::from_secs_f64(LINK_STALE_AFTER_S + 5.0);
+    let stale = std::time::SystemTime::now()
+        - paths::max_age("wfb-stats").unwrap()
+        - std::time::Duration::from_secs(5);
     std::fs::File::options()
         .write(true)
         .open(&path)

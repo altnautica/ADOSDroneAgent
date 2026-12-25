@@ -477,7 +477,7 @@ impl DashboardPin {
     fn persist(&self, doc: &DashboardPinDoc) -> std::io::Result<()> {
         let body =
             serde_json::to_vec_pretty(doc).map_err(|e| std::io::Error::other(e.to_string()))?;
-        crate::pairing_store::atomic_write_0600(&self.path, &body)
+        ados_protocol::sidecar::write_atomic(&self.path, &body, 0o600)
     }
 }
 

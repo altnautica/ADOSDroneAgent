@@ -48,15 +48,19 @@ pub async fn put_network_ethernet(
     }
 
     let request = if is_static {
-        json!({
-            "op": "eth_config",
-            "mode": "static",
-            "ip": update.ip,
-            "gateway": update.gateway,
-            "dns": update.dns.clone().unwrap_or_default(),
-        })
+        NetCommand::EthConfig {
+            mode: Some("static".into()),
+            ip: update.ip,
+            gateway: update.gateway,
+            dns: update.dns,
+        }
     } else {
-        json!({"op": "eth_config", "mode": "dhcp"})
+        NetCommand::EthConfig {
+            mode: Some("dhcp".into()),
+            ip: None,
+            gateway: None,
+            dns: None,
+        }
     };
 
     // The unreachable / server-error codes differ between the static + dhcp apply
@@ -152,13 +156,12 @@ pub async fn put_network_modem(
         .cap_gb
         .or_else(|| update.cap_mb.map(|mb| mb as f64 / 1024.0));
 
-    let mut request = Map::new();
-    request.insert("op".to_string(), json!("modem_config"));
-    request.insert("apn".to_string(), json!(update.apn));
-    request.insert("cap_gb".to_string(), json!(cap_gb));
-    request.insert("enabled".to_string(), json!(update.enabled));
-
-    match net_cmd(&Value::Object(request)).await {
+    let request = NetCommand::ModemConfig {
+        apn: update.apn,
+        cap_gb,
+        enabled: update.enabled,
+    };
+    match net_cmd(&request).await {
         NetCmd::Reply(_) => {}
         NetCmd::Error(msg) => {
             return Err(ados_control_core::routes::error::coded(

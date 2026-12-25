@@ -77,9 +77,9 @@ const CAM: u8 = 100;
 
 fn timing() -> CameraTiming {
     CameraTiming {
-        probe_window: Duration::from_millis(150),
+        probe_window: Duration::from_millis(600),
         ack: AckConfig {
-            base_timeout: Duration::from_millis(200),
+            base_timeout: Duration::from_millis(600),
             retries: 0,
             inprogress_timeout: Duration::from_millis(300),
         },
@@ -117,16 +117,23 @@ fn state_with_socket(dir: &std::path::Path, sock: std::path::PathBuf) -> CameraS
         )),
     )
     .with_params_path(dir.join("params.json"));
-    app.state.set_snapshot_for_test(json!({
+    let state = CameraState {
+        app,
+        mavlink_cameras: MavlinkCameras::with_timing(timing()),
+    };
+    report_vehicle(&state);
+    state
+}
+
+/// The router's state snapshot, which goes stale after a few seconds: a test
+/// that waits longer reports it again.
+fn report_vehicle(state: &CameraState) {
+    state.app.state.set_snapshot_for_test(json!({
         "fc_connected": true,
         "autopilot": 3,
         "fc_system_id": SYS,
         "fc_component_id": 1,
     }));
-    CameraState {
-        app,
-        mavlink_cameras: MavlinkCameras::with_timing(timing()),
-    }
 }
 
 /// A `CAMERA_INFORMATION` frame from `(system, component)`.

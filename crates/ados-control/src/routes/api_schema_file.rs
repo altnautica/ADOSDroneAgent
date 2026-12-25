@@ -16,10 +16,6 @@ use serde_json::{json, Value};
 
 use super::describe;
 
-/// Schema files in `schemas/api/` that other producers own (the residual app's
-/// emitter), never written here.
-const FOREIGN: &[&str] = &["setup-status.schema.json"];
-
 /// `StatusFull` -> `status-full.schema.json`.
 fn file_name(type_name: &str) -> String {
     let mut out = String::new();
@@ -95,13 +91,13 @@ fn schema_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/api")
 }
 
-/// The files in `dir` this test owns: everything but the foreign schemas.
+/// The JSON files in `dir`, all owned by this test.
 fn owned_on_disk(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(Result::ok)
                 .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".json") && !FOREIGN.contains(&n.as_str()))
+                .filter(|n| n.ends_with(".json"))
                 .collect()
         })
         .unwrap_or_default();

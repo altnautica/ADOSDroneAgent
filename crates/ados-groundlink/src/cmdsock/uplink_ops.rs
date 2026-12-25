@@ -3,26 +3,11 @@
 //! caller (an approved phone, or the box's own operator) and forwards here;
 //! this side applies the transition against the process's uplink.
 
-use serde::Deserialize;
+use ados_protocol::commands::GroundlinkCommand;
 use serde_json::Value;
 
 use crate::uplink::ops::{self, TakeContext, TakeRequest};
 use crate::uplink::{uplink, Uplink};
-
-#[derive(Debug, Deserialize)]
-struct UplinkRequest {
-    op: String,
-    #[serde(default)]
-    holder_device_id: Option<String>,
-    #[serde(default)]
-    holder_name: Option<String>,
-    #[serde(default)]
-    phone_key: Option<String>,
-    #[serde(default)]
-    yield_url: Option<String>,
-    #[serde(default)]
-    phone_confirmed: bool,
-}
 
 /// A parsed uplink op.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,73 +25,81 @@ pub(super) enum UplinkCommand {
     Status,
 }
 
-/// `None` for a line that is not an uplink op (the other ops' parser takes
-/// it); otherwise the command or its terminal reply.
-pub(super) fn parse(line: &[u8]) -> Option<Result<UplinkCommand, Value>> {
-    let req: UplinkRequest = serde_json::from_slice(line).ok()?;
-    let missing = |field: &str| {
-        Err(ops::refusal(
-            "E_BAD_REQUEST",
-            &format!("The request is missing {field}."),
-        ))
-    };
-    let parsed = match req.op.as_str() {
-        "uplink_take" => {
-            let (Some(holder_device_id), Some(phone_key)) = (
-                req.holder_device_id,
-                req.phone_key.filter(|k| !k.is_empty()),
-            ) else {
-                return Some(missing("holder_device_id or phone_key"));
+/// Check an uplink op's fields: the command, or its terminal refusal.
+pub(super) fn validate(cmd: GroundlinkCommand) -> Result<UplinkCommand, Value> {
+    let bad = |detail: &str| Err(ops::refusal("E_BAD_REQUEST", detail));
+    const NO_HOLDER: &str = "The request is missing holder_device_id or phone_key.";
+    match cmd {
+        GroundlinkCommand::UplinkTake {
+            holder_device_id,
+            holder_name,
+            phone_key,
+            yield_url,
+        } => {
+            let (Some(holder_device_id), Some(phone_key)) =
+                (holder_device_id, phone_key.filter(|k| !k.is_empty()))
+            else {
+                return bad(NO_HOLDER);
             };
-            let holder_name = req
-                .holder_name
+            let holder_name = holder_name
                 .filter(|n| !n.trim().is_empty())
                 .unwrap_or_else(|| holder_device_id.clone());
             Ok(UplinkCommand::Take(TakeRequest {
                 holder_device_id,
                 holder_name,
                 phone_key,
-                yield_url: req.yield_url.filter(|u| !u.is_empty()),
+                yield_url: yield_url.filter(|u| !u.is_empty()),
             }))
         }
-        "uplink_give_back" => match (req.holder_device_id, req.phone_key) {
-            (Some(holder_device_id), Some(phone_key)) => Ok(UplinkCommand::GiveBack {
-                holder_device_id,
-                phone_key,
-            }),
-            _ => missing("holder_device_id or phone_key"),
-        },
-        "uplink_take_back" => Ok(UplinkCommand::TakeBack {
-            phone_key: req.phone_key.filter(|k| !k.is_empty()),
-            phone_confirmed: req.phone_confirmed,
+        GroundlinkCommand::UplinkGiveBack {
+            holder_device_id: Some(holder_device_id),
+            phone_key: Some(phone_key),
+        } => Ok(UplinkCommand::GiveBack {
+            holder_device_id,
+            phone_key,
         }),
-        "uplink_status" => Ok(UplinkCommand::Status),
-        _ => return None,
-    };
-    Some(parsed)
+        GroundlinkCommand::UplinkGiveBack { .. } => bad(NO_HOLDER),
+        GroundlinkCommand::UplinkTakeBack {
+            phone_key,
+            phone_confirmed,
+        } => Ok(UplinkCommand::TakeBack {
+            phone_key: phone_key.filter(|k| !k.is_empty()),
+            phone_confirmed: phone_confirmed.unwrap_or(false),
+        }),
+        GroundlinkCommand::UplinkStatus {} => Ok(UplinkCommand::Status),
+        GroundlinkCommand::SetGatewayPreference { .. }
+        | GroundlinkCommand::PairKeypair { .. }
+        | GroundlinkCommand::Unpair {} => bad("The request is not an uplink operation."),
+    }
 }
 
-/// Serve one line if it is an uplink op.
-pub(super) async fn dispatch(line: &[u8], direct_role: bool) -> Option<Value> {
-    dispatch_on(uplink(), line, || TakeContext {
-        bind_active: ados_supervisor::bind::orchestrator::read_sentinel_active(),
+/// Apply an uplink op to the process's uplink.
+pub(super) async fn apply(cmd: UplinkCommand, direct_role: bool) -> Value {
+    apply_on(uplink(), cmd, || TakeContext {
+        bind_active: ados_link_model::bind_state::bind_active(),
         direct_role,
     })
     .await
 }
 
-/// Serve one line if it is an uplink op, against `u`; `take_context` is read
-/// only for a take.
+/// Serve one uplink op against `u`; `take_context` is read only for a take.
 pub async fn dispatch_on(
     u: &Uplink,
-    line: &[u8],
+    cmd: GroundlinkCommand,
     take_context: impl FnOnce() -> TakeContext,
-) -> Option<Value> {
-    let cmd = match parse(line)? {
-        Ok(cmd) => cmd,
-        Err(reply) => return Some(reply),
-    };
-    Some(match cmd {
+) -> Value {
+    match validate(cmd) {
+        Ok(cmd) => apply_on(u, cmd, take_context).await,
+        Err(reply) => reply,
+    }
+}
+
+async fn apply_on(
+    u: &Uplink,
+    cmd: UplinkCommand,
+    take_context: impl FnOnce() -> TakeContext,
+) -> Value {
+    match cmd {
         UplinkCommand::Take(req) => ops::take(u, req, take_context()).await,
         UplinkCommand::GiveBack {
             holder_device_id,
@@ -117,7 +110,7 @@ pub async fn dispatch_on(
             phone_confirmed,
         } => ops::take_back(u, phone_key.as_deref(), phone_confirmed).await,
         UplinkCommand::Status => ops::status(u),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -125,10 +118,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn parse(line: &[u8]) -> Result<UplinkCommand, Value> {
+        validate(ados_protocol::commands::parse(line).unwrap())
+    }
+
     #[test]
-    fn other_ops_fall_through_to_the_existing_parser() {
-        assert!(parse(br#"{"op":"unpair"}"#).is_none());
-        assert!(parse(b"not json").is_none());
+    fn another_op_is_refused_rather_than_applied() {
+        let refused = validate(GroundlinkCommand::Unpair {}).unwrap_err();
+        assert_eq!(refused["error"], json!("E_BAD_REQUEST"));
     }
 
     #[test]
@@ -138,12 +135,12 @@ mod tests {
         );
         assert_eq!(
             got,
-            Some(Ok(UplinkCommand::Take(TakeRequest {
+            Ok(UplinkCommand::Take(TakeRequest {
                 holder_device_id: "a1b2c3d4e5f6".into(),
                 holder_name: "Pixel".into(),
                 phone_key: "AB12-CD34-EF56-7890".into(),
                 yield_url: Some("http://192.168.1.40:47811/uplink/yield".into()),
-            })))
+            }))
         );
     }
 
@@ -151,7 +148,7 @@ mod tests {
     fn a_take_without_a_name_is_named_by_its_device_id() {
         let got = parse(br#"{"op":"uplink_take","holder_device_id":"a1b2","phone_key":"k"}"#);
         match got {
-            Some(Ok(UplinkCommand::Take(t))) => assert_eq!(t.holder_name, "a1b2"),
+            Ok(UplinkCommand::Take(t)) => assert_eq!(t.holder_name, "a1b2"),
             other => panic!("{other:?}"),
         }
     }
@@ -163,7 +160,7 @@ mod tests {
             br#"{"op":"uplink_give_back","holder_device_id":"a1b2"}"#.as_slice(),
         ] {
             match parse(line) {
-                Some(Err(v)) => assert_eq!(v["error"], json!("E_BAD_REQUEST")),
+                Err(v) => assert_eq!(v["error"], json!("E_BAD_REQUEST")),
                 other => panic!("{other:?}"),
             }
         }
@@ -173,21 +170,21 @@ mod tests {
     fn take_back_and_status_parse() {
         assert_eq!(
             parse(br#"{"op":"uplink_take_back","phone_key":"FP-1","phone_confirmed":true}"#),
-            Some(Ok(UplinkCommand::TakeBack {
+            Ok(UplinkCommand::TakeBack {
                 phone_key: Some("FP-1".into()),
                 phone_confirmed: true
-            }))
+            })
         );
         assert_eq!(
             parse(br#"{"op":"uplink_take_back","phone_key":null,"phone_confirmed":false}"#),
-            Some(Ok(UplinkCommand::TakeBack {
+            Ok(UplinkCommand::TakeBack {
                 phone_key: None,
                 phone_confirmed: false
-            }))
+            })
         );
         assert_eq!(
             parse(br#"{"op":"uplink_status"}"#),
-            Some(Ok(UplinkCommand::Status))
+            Ok(UplinkCommand::Status)
         );
     }
 }

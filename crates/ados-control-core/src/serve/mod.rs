@@ -81,18 +81,7 @@ use ws_ticket::*;
 
 use caller::{arrival_of, classify, host_accepted, live_cors_origins, WRONG_HOST_MESSAGE};
 pub use edge_util::PeerKeyHint;
-use edge_util::{
-    canonical_uri, config_unreadable, is_mutating, keying_peer, proxied_ws_scope, unix_edge,
-};
-
-/// The header the front stamps on a request that passes its on-box loopback
-/// check, so the residual Python (which does not see the TCP peer) can honour the
-/// same on-box trust the native edge applies. It is STRIPPED from every inbound
-/// request first, then set only when the edge classified the caller
-/// [`CallerClass::OnBox`], so a value arriving from off-box can never be spoofed
-/// in. See `tcp_edge`. Native handlers read the [`CallerClass`] request
-/// extension instead.
-pub const ONBOX_HEADER: &str = "x-ados-onbox";
+use edge_util::{canonical_uri, config_unreadable, is_mutating, keying_peer};
 
 /// The peer address of the accepted TCP connection, attached to each LAN-edge
 /// request as an extension so `tcp_edge` can classify the caller. Absent on
@@ -217,9 +206,8 @@ impl Drop for ConnSlot {
     }
 }
 
-/// The HMAC/replay gate, then the handler (or the proxy). Applied to native and
-/// proxied mutations alike, so `security.hmac_enabled` means every mutation is
-/// signed rather than only the ones the residual API happens to serve.
+/// The HMAC/replay gate, then the handler. Applied on both lanes alike, so
+/// `security.hmac_enabled` means every mutation is signed.
 ///
 /// The body is buffered only when the gate is active for this method and path,
 /// and only up to [`HMAC_BODY_LIMIT`]: a larger body is a `413` rather than an
@@ -282,11 +270,10 @@ async fn hmac_then_run(
         .await
 }
 
-/// Run the ported proxied-route auth decision, then forward to the proxy on an
-/// accept. The on-box header has already been stamped on `request` by the
-/// caller, so the residual still sees the trustworthy on-box signal. The HMAC
-/// gate then runs through [`hmac_then_run`], the same one the native lane uses.
-async fn proxied_auth_then_forward(
+/// The posture lane: decide on the node's credential posture
+/// ([`ProxiedAuth::decide_api_key`]), then run the request. The HMAC gate then
+/// runs through [`hmac_then_run`], the same one the native lane uses.
+async fn posture_then_run(
     edge: &EdgeAuth,
     on_box: bool,
     hmac_exempt: bool,
@@ -306,9 +293,9 @@ async fn proxied_auth_then_forward(
     let pairing = edge.pairing.current();
 
     // The API-key gate first, then the HMAC check. A rejection is
-    // reversed only by a valid dashboard session token — the SPA also hits
-    // proxied routes (setup status, WHEP, etc.), so the session must be an
-    // alternative credential here too, symmetric with the native edge.
+    // reversed only by a valid dashboard session token — the SPA also reads the
+    // setup status and the HLS playlist, so the session must be an alternative
+    // credential here too, symmetric with the native edge.
     if let Decision::Reject {
         status,
         field,
@@ -324,13 +311,7 @@ async fn proxied_auth_then_forward(
             && presented_session(&path, &request)
                 .map(|tok| edge.dashboard_pin.session_valid(&pairing, &tok))
                 .unwrap_or(false);
-        // A browser cannot set `X-ADOS-Key` on a WebSocket handshake, so a
-        // proxied WS route (e.g. the vision-detections stream) authenticates via
-        // a one-shot HMAC ticket in the `Sec-WebSocket-Protocol` list, minted
-        // for the scope bound to this path. The proxied Python route
-        // re-verifies the ticket and its scope as well.
-        let ws_ticket_ok = ws_upgrade_ticket_admits(request.headers(), &pairing, &path);
-        if !session_ok && !ws_ticket_ok {
+        if !session_ok {
             return reject_response(status, field, message);
         }
     }
@@ -381,13 +362,6 @@ fn reject_response(status: StatusCode, field: BodyField, message: &str) -> Respo
     }
 }
 
-/// Build the Unix-edge app: the bare Router, no auth (the socket is the trust
-/// boundary). Every caller here is on-box, so the residual sees
-/// `x-ados-onbox: 1` on every request, whatever the client sent.
-pub fn unix_app(router: Router) -> Router {
-    router.layer(middleware::from_fn(unix_edge))
-}
-
 /// The router behind the LAN edge: `router` mounted as the fallback of an
 /// outer router that carries [`tcp_edge`]. A layer on a router runs after that
 /// router has matched a route, so the edge has to sit outside the router it
@@ -399,8 +373,8 @@ fn edge_router(router: Router, edge: EdgeAuth) -> Router {
 }
 
 /// Build the LAN-edge app: the same Router wrapped with the rate-limit + auth
-/// layer keyed on the shared pairing reader. `proxied` carries the ported
-/// proxied-route auth decision the front runs on every forwarded request;
+/// layer keyed on the shared pairing reader. `proxied` carries the auth
+/// decision of the posture lane;
 /// `dashboard_pin` lets the edge accept a valid dashboard session token as an
 /// alternative to `X-ADOS-Key`; `security` is the live `security:` posture the
 /// CORS allow-list and the unreadable-config refusal read per request.
@@ -436,10 +410,8 @@ pub fn tcp_app(
     // not. `/api/pairing/{info,code}` are public by necessity, so
     // `Access-Control-Allow-Origin: *` let ANY page the operator happened to
     // visit walk the local network, read an unclaimed agent's pairing code
-    // and claim the aircraft from the browser. The allow-list is the same
-    // one the residual Python half enforces, read from the same config keys
-    // (per request, so an edit applies without a restart), so the two
-    // surfaces cannot disagree about who may call this agent.
+    // and claim the aircraft from the browser. The allow-list is read from the
+    // config per request, so an edit applies without a restart.
     //
     // `expose_headers(Any)` is also gone: nothing on this edge needs a
     // non-simple response header readable cross-origin.

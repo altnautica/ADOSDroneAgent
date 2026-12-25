@@ -56,6 +56,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_protocol::commands::{RadioCommand, WfbCommand};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -129,7 +130,10 @@ fn radio_failure_response(failure: CmdFailure) -> Response {
 
 /// One exchange with a radio command socket (both radio sockets speak the shared
 /// one-line JSON framing), bounded by [`RADIO_CMD_TIMEOUT`].
-async fn radio_cmd_roundtrip(socket: &Path, request: &Value) -> Result<Value, CmdFailure> {
+async fn radio_cmd_roundtrip(
+    socket: &Path,
+    request: &(impl serde::Serialize + ?Sized),
+) -> Result<Value, CmdFailure> {
     cmd::roundtrip(socket, request, RADIO_CMD_TIMEOUT).await
 }
 
@@ -171,7 +175,7 @@ pub struct ChannelHopStarted {
 /// public handler resolves the path from the runtime dir; this takes it directly
 /// so a test can point it at a temp socket without mutating process-global env.
 #[allow(clippy::result_large_err)]
-async fn set_wfb_channel_at(
+pub(crate) async fn set_wfb_channel_at(
     socket: &Path,
     channel: i64,
 ) -> Result<(StatusCode, Json<ChannelHopStarted>), Response> {
@@ -194,7 +198,9 @@ async fn set_wfb_channel_at(
     // 2. Forward the coordinated hop to the radio command socket. The front has no
     //    in-process manager, so a reachable reply is authoritative and an
     //    unreachable socket is the no-manager 503.
-    let request = json!({"op": "hop", "channel": channel});
+    let request = RadioCommand::Hop {
+        channel: u8::try_from(channel).ok(),
+    };
     match radio_cmd_roundtrip(socket, &request).await {
         Ok(reply) => channel_reply_response(&reply, channel, ch.frequency_mhz),
         Err(failure) => Err(radio_failure_response(failure)),
@@ -299,7 +305,7 @@ pub struct TxPowerApplied {
 /// path. The public handler resolves both from the runtime/etc dirs; this takes
 /// them directly so a test can point them at temp paths without mutating env.
 #[allow(clippy::result_large_err)]
-async fn set_wfb_tx_power_at(
+pub(crate) async fn set_wfb_tx_power_at(
     socket: &Path,
     config_path: &Path,
     requested: i64,
@@ -326,7 +332,9 @@ async fn set_wfb_tx_power_at(
     // 3. Forward to the radio command socket. The front has no in-process manager,
     //    so an unreachable socket is the no-manager 503; neither it nor a silent or
     //    garbled socket persists; only an accepted apply persists.
-    let request = json!({"op": "set_tx_power", "tx_power_dbm": requested});
+    let request = WfbCommand::SetTxPower {
+        tx_power_dbm: i8::try_from(requested).ok(),
+    };
     let effective: Value = match radio_cmd_roundtrip(socket, &request).await {
         Ok(reply) => match tx_power_effective_from_reply(&reply) {
             Ok(eff) => eff,

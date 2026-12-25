@@ -200,9 +200,7 @@ pub(crate) fn default_buttons(profile: &str, encoder: bool) -> Map<String, Value
 /// Whether the HAL board sidecar (`board.json`) declares a rotary encoder. An
 /// absent or unreadable sidecar means no encoder.
 pub(crate) fn board_has_encoder(board_path: &Path) -> bool {
-    std::fs::read_to_string(board_path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    ados_control_core::sidecar::read_object(board_path, "board", std::time::SystemTime::now())
         .is_some_and(|board| board.get("encoder").is_some_and(Value::is_object))
 }
 

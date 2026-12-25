@@ -48,6 +48,7 @@ allow crates/ados-pilot/src/world/source.rs thread::sleep -- the voxel map file 
 allow crates/ados-swarm/src/sim.rs Instant::now() -- the anchor of the simulated world's own Instant domain; every later read is the anchor plus its ticks
 allow crates/ados-swarmbus/src/schedule.rs SystemTime::now -- entropy for the beacon jitter when the OS random source fails, not a time
 allow crates/ados-swarmbus/src/service/command.rs tokio::time::timeout( -- how long a command client has to send its line is real time
+allow crates/ados-swarmbus/src/service/radio.rs SystemTime::now -- the radio sidecar's age is judged against the file's modification time
 allow crates/ados-swarmbus/src/service/radio.rs tokio::time::sleep( -- the radio reopen and fleet key re-read pacing is real time
 allow crates/ados-swarmbus/src/service/replay.rs tokio::time::sleep( -- the replay window and the fleet orders are written to disk at a fixed wall rate
 allow crates/ados-swarmbus/src/service/state_reader.rs tokio::time::sleep( -- the state socket reconnect pacing is real time

@@ -1926,16 +1926,6 @@
       "type": "integer"
     },
     {
-      "default": "/etc/ados/pairing.json",
-      "description": "State Path",
-      "enum": null,
-      "key": "pairing.state_path",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
       "default": "brake",
       "description": "Avoid",
       "enum": [
@@ -3082,16 +3072,6 @@
       "description": "Enabled",
       "enum": null,
       "key": "swarm.enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
-    },
-    {
-      "default": false,
-      "description": "Experimental Motion",
-      "enum": null,
-      "key": "swarm.experimental_motion",
       "maximum": null,
       "minimum": null,
       "secret": false,

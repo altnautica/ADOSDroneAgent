@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ados_protocol::service_notify::LoopWatchdog;
 use ados_protocol::shutdown::Shutdown;
+use ados_service::notify::LoopWatchdog;
 
 use super::startup::{demo_enabled, CADENCE_REPORT_INTERVAL};
 use super::Tasks;

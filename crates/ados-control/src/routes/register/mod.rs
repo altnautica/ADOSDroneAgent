@@ -10,6 +10,7 @@ mod pairing;
 mod remote_access;
 mod security;
 mod sensing;
+mod setup;
 mod system;
 mod video;
 mod wfb;
@@ -36,6 +37,7 @@ pub(super) fn register_all(r: Routes<FrontState>, hid_native: bool) -> Routes<Fr
     let r = ados_control_flight::register::register(r);
     let r = security::register(r);
     let r = remote_access::register(r);
+    let r = setup::register(r);
     if hid_native {
         ados_control_gs::register::hid::register(r)
     } else {

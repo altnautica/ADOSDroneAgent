@@ -146,8 +146,8 @@ pub(super) fn parse_display_page(args: &Value) -> Result<DisplayPage, HostError>
     Ok(DisplayPage { title, rows, zones })
 }
 
-/// Serialize a display page to JSON and write `path` via an atomic
-/// temp-then-rename, creating the parent. The sidecar is read by the display
+/// Serialize a display page to JSON and write `path` atomically, creating the
+/// parent. The sidecar is read by the display
 /// service (a separate process), so it uses default file perms like the other
 /// `/run/ados/lcd-*.json` sidecars, not the owner-only mode the config store
 /// uses for its secret-bearing file.
@@ -155,32 +155,7 @@ pub(super) fn write_display_page(
     path: &std::path::Path,
     page: &DisplayPage,
 ) -> std::io::Result<()> {
-    use std::io::Write;
-    let json = serde_json::to_vec(page).map_err(std::io::Error::other)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let write_result = (|| -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp)?;
-        f.write_all(&json)?;
-        f.flush()?;
-        f.sync_all()?;
-        Ok(())
-    })();
-    if write_result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return write_result;
-    }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    Ok(())
+    ados_protocol::sidecar::write_json_atomic(path, page, 0o644)
 }
 
 /// A process-global watcher for touch-zone taps on the reserved plugin OLED
@@ -203,7 +178,7 @@ impl DisplayTapWatcher {
         // Seed with the record already on disk, read before the first
         // subscriber exists, so a tap left over from before this host started
         // is never delivered as a new one.
-        let seen = read_tap_record_sync(&path);
+        let seen = read_tap_record(&path);
         tokio::spawn(display_tap_poll_loop(task_tx, path, seen));
         Self { tx }
     }
@@ -216,19 +191,19 @@ impl DisplayTapWatcher {
 pub(super) static DISPLAY_TAP_CLIENT: std::sync::OnceLock<DisplayTapWatcher> =
     std::sync::OnceLock::new();
 
-/// Parse a display-tap record into `(ts_ms, key)`. `None` for a malformed one.
-pub(super) fn parse_tap_record(record: &str) -> Option<(u64, String)> {
-    let v = serde_json::from_str::<serde_json::Value>(record).ok()?;
+/// The tap record currently on disk as `(ts_ms, key)`; `None` when there is none
+/// or it is malformed.
+pub(super) fn read_tap_record(path: &std::path::Path) -> Option<(u64, String)> {
+    let v: serde_json::Value = ados_protocol::sidecar::read_fresh_from(
+        path,
+        "lcd-plugin-tap",
+        std::time::SystemTime::now(),
+    )
+    .fresh()?;
     Some((
         v.get("ts_ms")?.as_u64()?,
         v.get("key")?.as_str()?.to_string(),
     ))
-}
-
-/// The tap record currently on disk. One small tmpfs read, done once when the
-/// watcher starts.
-pub(super) fn read_tap_record_sync(path: &std::path::Path) -> Option<(u64, String)> {
-    parse_tap_record(&std::fs::read_to_string(path).ok()?)
 }
 
 /// Poll the display-tap sidecar and broadcast each changed `key`, forever.
@@ -243,15 +218,13 @@ pub(super) async fn display_tap_poll_loop(
     mut seen: Option<(u64, String)>,
 ) {
     loop {
-        if let Ok(record) = tokio::fs::read_to_string(&path).await {
-            if let Some(tap) = parse_tap_record(&record) {
-                if seen.as_ref() != Some(&tap) {
-                    // `send` fails only when nobody is subscribed, the normal
-                    // resting state; not an error. Lagged subscribers drop
-                    // oldest by design (human-rate taps).
-                    let _ = tx.send(tap.1.clone().into_bytes());
-                    seen = Some(tap);
-                }
+        if let Some(tap) = read_tap_record(&path) {
+            if seen.as_ref() != Some(&tap) {
+                // `send` fails only when nobody is subscribed, the normal
+                // resting state; not an error. Lagged subscribers drop
+                // oldest by design (human-rate taps).
+                let _ = tx.send(tap.1.clone().into_bytes());
+                seen = Some(tap);
             }
         }
         tokio::time::sleep(DISPLAY_TAP_POLL_INTERVAL).await;

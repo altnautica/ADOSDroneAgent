@@ -228,7 +228,7 @@ fn session_id_is_uuid_shaped_and_unique() {
 
 #[test]
 fn pending_apply_round_trips_through_the_sentinel() {
-    use crate::bind::keys::FleetIdentity;
+    use ados_link_model::config::FleetIdentity;
     let with_slot = PendingApply {
         fingerprint: "0011223344556677".to_string(),
         fleet: Some(FleetIdentity {

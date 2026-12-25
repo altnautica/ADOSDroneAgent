@@ -222,8 +222,8 @@ fn radio_accepts_drone(root: &Mapping) -> bool {
         .and_then(|v| v.get("wfb"))
         .cloned()
         .unwrap_or(Value::Mapping(Mapping::new()));
-    let cfg: ados_radio::config::WfbConfig = serde_norway::from_value(wfb).unwrap();
-    ados_radio::config::fleet_identity_error(cfg.fleet_id, cfg.fleet_slot, false).is_none()
+    let cfg: ados_link_model::config::WfbConfig = serde_norway::from_value(wfb).unwrap();
+    ados_link_model::config::fleet_identity_error(cfg.fleet_id, cfg.fleet_slot, false).is_none()
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn an_auto_paired_drone_takes_the_first_slot_instead_of_parking() {
     assert_eq!(wfb_u64(&root, "fleet_id"), Some(1));
     assert_eq!(
         wfb_u64(&root, "fleet_slot"),
-        Some(u64::from(ados_radio::config::FIRST_DRONE_SLOT))
+        Some(u64::from(ados_link_model::config::FIRST_DRONE_SLOT))
     );
     assert!(radio_accepts_drone(&root), "the radio comes up on it");
 }
@@ -257,7 +257,7 @@ fn an_auto_paired_drone_waits_where_a_ground_on_any_fleet_listens() {
     // The bind carries no fleet id, so a ground on another fleet cannot hear
     // the drone on that fleet's first slot. It hears the default fleet's first
     // slot instead, and that is exactly the address the drone takes.
-    use ados_radio::config::{link_id, provisional_fleet, DEFAULT_FLEET_ID, FIRST_DRONE_SLOT};
+    use ados_link_model::config::{link_id, provisional_fleet, DEFAULT_FLEET_ID, FIRST_DRONE_SLOT};
     let mut root = Mapping::new();
     apply_pair_fields(
         &mut root,

@@ -28,6 +28,8 @@ pub mod socat;
 
 use std::time::Duration;
 
+use ados_link_model::roles;
+
 // ── Upstream wfb-ng artifacts (provisioned by install.sh). ──────────────────
 /// Upstream bind public key. Preflight requires it before touching the radio.
 pub const UPSTREAM_BIND_KEY: &str = "/etc/bind.key";
@@ -58,29 +60,18 @@ pub const USERSPACE_DRONE_BIND_UNIT: &str = "ados-radio-bind@drone_bind.service"
 pub const USERSPACE_GS_BIND_UNIT: &str = "ados-radio-bind@gs_bind.service";
 
 /// Whether the link runs on the userspace radio backend, read from the radio
-/// service's own `wfb-stats` sidecar before the bind stops it. Anything
-/// unreadable means the kernel radio, the path every older install runs.
+/// service's own `wfb-stats` sidecar before the bind stops it. The backend the
+/// radio last ran on is the answer whatever the file's age: a radio that
+/// crashed before the bind still holds the adapter's setup. Anything unreadable
+/// means the kernel radio, the path every older install runs.
 pub fn link_runs_userspace() -> bool {
-    backend_is_userspace(
-        std::fs::read(ados_protocol::paths::wfb_stats_json())
-            .ok()
-            .as_deref(),
-    )
+    let stats = ados_protocol::sidecar::read_fresh("wfb-stats", std::time::SystemTime::now());
+    backend_is_userspace(stats.last_written().as_ref())
 }
 
-fn backend_is_userspace(sidecar: Option<&[u8]>) -> bool {
-    sidecar
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
-        .is_some_and(|v| v["backend"] == "userspace")
+fn backend_is_userspace(stats: Option<&serde_json::Value>) -> bool {
+    stats.is_some_and(|v| v["backend"] == "userspace")
 }
-
-/// Agent-managed normal-operation wfb TX unit (drone profile).
-pub const ADOS_WFB_DRONE_UNIT: &str = "ados-wfb.service";
-/// Agent-managed normal-operation wfb RX unit (gs profile).
-pub const ADOS_WFB_GS_UNIT: &str = "ados-wfb-rx.service";
-/// The swarm state bus. Its beacon key derives from `/etc/drone.key`, which a
-/// bind rewrites, so it is restarted with the radio after every bind attempt.
-pub const ADOS_SWARMBUS_UNIT: &str = "ados-swarmbus.service";
 
 // ── Bind tunnel (10.5.99.x L3 over WFB). ────────────────────────────────────
 /// L3 bind tunnel interface created by the drone bind profile.
@@ -100,12 +91,6 @@ pub const RX_KEY_PATH: &str = "/etc/ados/wfb/rx.key";
 /// Setup-complete sentinel — the captive portal (`ados-captive`) stands down
 /// once it exists.
 pub const SETUP_COMPLETE_PATH: &str = "/var/lib/ados/setup-complete";
-
-/// Schema version of the `bind-state.json` sentinel sidecar. Bump on an
-/// incompatible field-set change; a reader compares it best-effort via
-/// `ados_protocol::sidecar::check_sidecar_version`. Kept in step with the
-/// registry in `contracts.toml`.
-pub const BIND_STATE_SIDECAR_VERSION: u16 = 1;
 
 // ── Timeouts. ───────────────────────────────────────────────────────────────
 /// Tunnel bring-up budget (`OPENING_TUNNEL`).
@@ -169,8 +154,8 @@ impl BindRole {
     /// The normal-operation wfb unit to stop before / restart after bind.
     pub fn normal_unit(&self) -> &'static str {
         match self {
-            BindRole::Drone => ADOS_WFB_DRONE_UNIT,
-            BindRole::Gs => ADOS_WFB_GS_UNIT,
+            BindRole::Drone => roles::ADOS_WFB_DRONE_UNIT,
+            BindRole::Gs => roles::ADOS_WFB_GS_UNIT,
         }
     }
 

@@ -18,6 +18,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ados_protocol::commands::SupervisorCommand;
 use ados_protocol::local_socket::UnixStream;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -78,12 +79,13 @@ pub async fn post_local_bind(
         Some(r @ ("drone" | "gs")) => r,
         _ => ados_control_core::wfb_pair_state::bind_role(&state.pairing_paths),
     };
-    let request = json!({
-        "op": "start_bind",
-        "role": role,
-        "peer_device_id": req.peer_device_id,
-        "source": "operator",
-    });
+    let request = SupervisorCommand::StartBind {
+        role: Some(role.to_string()),
+        peer_device_id: req.peer_device_id,
+        source: Some("operator".into()),
+        fleet_id: None,
+        fleet_slot: None,
+    };
     match start_bind(&supervisor_sock(), &request, LOCAL_BIND_CAP).await {
         Ok(session) => Json(session).into_response(),
         Err(BindFailure::Busy) => ados_control_core::routes::error::coded(
@@ -107,7 +109,11 @@ pub async fn post_local_bind(
 /// Run one `start_bind` exchange, capped at `cap`. On the cap, cancel the
 /// session on a second connection and return the terminal session the first
 /// connection reports (or the latest status snapshot if it reports none).
-async fn start_bind(sock: &Path, request: &Value, cap: Duration) -> Result<Value, BindFailure> {
+async fn start_bind(
+    sock: &Path,
+    request: &(impl serde::Serialize + ?Sized),
+    cap: Duration,
+) -> Result<Value, BindFailure> {
     let stream = match tokio::time::timeout(CONNECT_TIMEOUT, UnixStream::connect(sock)).await {
         Ok(Ok(stream)) => stream,
         _ => {
@@ -135,7 +141,7 @@ async fn start_bind(sock: &Path, request: &Value, cap: Duration) -> Result<Value
     // session the server answers the original connection with.
     let cancel = ados_control_core::ipc::cmd::roundtrip(
         sock,
-        &json!({"op": "cancel_bind"}),
+        &SupervisorCommand::CancelBind {},
         CONNECT_TIMEOUT,
     )
     .await;
@@ -187,7 +193,7 @@ fn session_of(reply: &Value) -> Value {
 async fn bind_status(sock: &Path) -> Value {
     match ados_control_core::ipc::cmd::roundtrip(
         sock,
-        &json!({"op": "bind_status"}),
+        &SupervisorCommand::BindStatus {},
         CONNECT_TIMEOUT,
     )
     .await
@@ -233,7 +239,7 @@ pub async fn post_cancel_local_bind() -> Result<Json<BindCancelled>, Response> {
 /// Ask the supervisor to abort the in-flight bind session. A cancel with no
 /// session in flight is a no-op the socket still acknowledges.
 async fn cancel_bind(sock: &Path) -> Result<(), ()> {
-    ados_control_core::ipc::cmd::roundtrip(sock, &json!({"op": "cancel_bind"}), CONNECT_TIMEOUT)
+    ados_control_core::ipc::cmd::roundtrip(sock, &SupervisorCommand::CancelBind {}, CONNECT_TIMEOUT)
         .await
         .map(|_| ())
         .map_err(|e| tracing::debug!(?e, "bind cancel failed"))

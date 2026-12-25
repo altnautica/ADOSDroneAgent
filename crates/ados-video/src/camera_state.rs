@@ -160,33 +160,10 @@ impl CameraStateSnapshot {
         self
     }
 
-    /// Atomically write the snapshot to `path` (tmp sibling + rename), creating
-    /// the parent. Best-effort: an I/O error is returned for the caller to log
+    /// Atomically write the snapshot to `path` , creating the parent. Best-effort: an I/O error is returned for the caller to log
     /// and discard, never fatal.
     pub fn write_to(&self, path: &Path) -> std::io::Result<()> {
-        use std::io::Write;
-        #[cfg(unix)]
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        // Python uses `path.with_suffix(".tmp")` → replaces `.json` with `.tmp`.
-        let tmp = path.with_extension("tmp");
-        let body = serde_json::to_vec(self).map_err(std::io::Error::other)?;
-        {
-            let mut opts = std::fs::OpenOptions::new();
-            opts.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            opts.mode(0o644);
-            let mut f = opts.open(&tmp)?;
-            f.write_all(&body)?;
-            f.sync_all()?;
-        }
-        #[cfg(unix)]
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        ados_protocol::sidecar::write_json_atomic(path, self, 0o644)
     }
 
     /// [`Self::write_to`] on the blocking pool.

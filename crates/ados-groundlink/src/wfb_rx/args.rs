@@ -20,21 +20,21 @@ pub const DEFAULT_REG_DOMAIN: &str = "US";
 /// interleave into an undecodable mux. The fan-out reads the served
 /// slot's port.
 pub const fn video_rx_port(slot: u8) -> u16 {
-    ados_radio::config::VIDEO_RX_PORT_BASE + slot as u16
+    ados_link_model::config::VIDEO_RX_PORT_BASE + slot as u16
 }
 
 /// Per-slot loopback egress port for a drone's aux application lane
 /// (`wfb_rx -p 2`): MAVLink, relayed status, and RPC responses. One aux
 /// consumer binds each of these.
 pub const fn aux_rx_port(slot: u8) -> u16 {
-    ados_radio::config::AUX_RX_PORT_BASE + slot as u16
+    ados_link_model::config::AUX_RX_PORT_BASE + slot as u16
 }
 
 /// Per-slot loopback egress port for a drone's control lane (`wfb_rx -p 1`):
 /// decoded HopAnnounce / PresenceBeacon frames. The presence listener binds one
 /// of these per registered slot.
 pub const fn control_rx_port(slot: u8) -> u16 {
-    ados_radio::config::CONTROL_RX_PORT_BASE + slot as u16
+    ados_link_model::config::CONTROL_RX_PORT_BASE + slot as u16
 }
 
 /// GS tx-control loopback ingress (HopAck/Presence out over the air). NOT
@@ -255,7 +255,7 @@ pub fn gs_tx_control_args(iface: &str, rx_key: &Path, mcs_index: u8, link_id: u3
 /// files carry both crypto_box halves so one file authenticates frames in both
 /// directions).
 pub(super) fn rx_key_path() -> PathBuf {
-    ados_radio::paths::wfb_rx_key()
+    ados_link_model::keys::wfb_rx_key()
 }
 
 #[cfg(test)]

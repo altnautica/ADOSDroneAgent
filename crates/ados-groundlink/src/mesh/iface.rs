@@ -7,34 +7,22 @@
 //! bound driver, never by the racing kernel interface name.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
+use ados_protocol::paths;
+use ados_protocol::sidecar::read_fresh_from;
 use ados_protocol::wfb_tables::{DENY_DRIVER_PREFIXES, WFB_COMPATIBLE_DRIVERS};
 use serde_json::Value;
-
-/// The freshness window of the relay / receiver sidecars; an older file is a
-/// stopped writer, not a current assignment.
-pub const ROLE_SIDECAR_MAX_AGE: Duration = Duration::from_secs(10);
-
-/// The sidecar the native loop for `role` writes.
-pub fn role_sidecar(role: &str) -> Option<&'static str> {
-    match role {
-        "relay" => Some("wfb-relay.json"),
-        "receiver" => Some("wfb-receiver.json"),
-        _ => None,
-    }
-}
 
 /// The adapter the native resolver assigned to the mesh, from this role's
 /// sidecar in `run_dir`, judged fresh against `now`.
 pub fn published_mesh_adapter(role: &str, run_dir: &Path, now: SystemTime) -> Option<String> {
-    let path = run_dir.join(role_sidecar(role)?);
-    let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
-    let age = now.duration_since(modified).ok()?;
-    if age > ROLE_SIDECAR_MAX_AGE {
-        return None;
-    }
-    let body: Value = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+    let (file, id) = match role {
+        "relay" => (paths::WFB_RELAY_JSON, "wfb-relay"),
+        "receiver" => (paths::WFB_RECEIVER_JSON, "wfb-receiver"),
+        _ => return None,
+    };
+    let body: Value = read_fresh_from(&run_dir.join(file), id, now).fresh()?;
     body.get("mesh_adapter")
         .and_then(Value::as_str)
         .filter(|a| !a.is_empty())

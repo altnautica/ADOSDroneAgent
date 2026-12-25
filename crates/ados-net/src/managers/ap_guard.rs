@@ -213,7 +213,8 @@ impl SetupApGuard {
         });
         match serde_json::to_vec(&body) {
             Ok(bytes) => {
-                if let Err(exc) = crate::sidecar::write_atomic(&self.sidecar_path, &bytes) {
+                if let Err(exc) = ados_protocol::sidecar::write_durable(&self.sidecar_path, &bytes)
+                {
                     warn!(error = %exc, "ap_guard_sidecar_write_failed");
                 }
             }

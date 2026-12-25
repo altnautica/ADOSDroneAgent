@@ -134,6 +134,8 @@ impl VideoSample {
             mtx_serving,
             wfb: ados_control_core::sidecar::read_object(
                 &run_dir.join(ados_protocol::paths::WFB_STATS_JSON),
+                "wfb-stats",
+                std::time::SystemTime::now(),
             ),
         }
     }

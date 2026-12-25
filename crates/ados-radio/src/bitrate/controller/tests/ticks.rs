@@ -2,11 +2,11 @@
 
 use super::*;
 use crate::bitrate::new_snapshot;
-use crate::config::WfbConfig;
-use crate::hop::caps::LinkPhy;
-use crate::link_quality::LinkStats;
 use crate::process::{plane_handle, ApplyCounters, PlaneControl, TxPlaneCounters, TxPlaneTotals};
 use crate::watchdog::new_counters;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::hop::caps::LinkPhy;
+use ados_link_model::link_quality::LinkStats;
 
 /// A data plane that applies whatever it is told.
 struct FakePlane {

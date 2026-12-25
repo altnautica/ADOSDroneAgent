@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::modules::{ModuleConfig, ModuleSection};
-use crate::sources::ChannelSourceMode;
+use ados_link_model::pic_view::ChannelSourceMode;
 
 /// Default RC frame cadence when the config does not pin one: the standard
 /// mid rate — comfortably inside a USB-serial RC module bridge's budget

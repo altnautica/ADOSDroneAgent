@@ -5,7 +5,7 @@
 use ados_radio_wire::RateKind;
 use ados_wfb_engine::{AntennaStats, RxStats};
 
-use crate::link_quality::{LinkQualityMonitor, LinkStats, RxInterval, RxSignal};
+use ados_link_model::link_quality::{LinkQualityMonitor, LinkStats, RxInterval, RxSignal};
 
 /// One receive plane's interval state.
 #[derive(Debug, Default)]
@@ -89,7 +89,7 @@ pub(super) async fn uplink_loop(
     links: super::planes::RxLinks,
     link: std::sync::Arc<tokio::sync::Mutex<LinkStats>>,
 ) {
-    use crate::link_quality::{UplinkAggregator, UplinkPlane};
+    use ados_link_model::link_quality::{UplinkAggregator, UplinkPlane};
     use std::time::{Duration, Instant};
     const PLANES: [(u8, UplinkPlane); 2] = [(1, UplinkPlane::Control), (3, UplinkPlane::Aux)];
     let mut agg = UplinkAggregator::new();

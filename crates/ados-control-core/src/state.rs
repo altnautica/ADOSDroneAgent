@@ -86,15 +86,7 @@ pub fn board_name(board_path: &std::path::Path) -> String {
 /// absent / unreadable / not a JSON object / carries no non-empty `name`. Pure
 /// (path in), so it is unit-testable without mutating the process environment.
 fn board_name_at(path: &std::path::Path) -> Option<String> {
-    // The sidecar is a small board dict; bound the read so a corrupt or tampered
-    // file can never balloon memory on the pairing-info hot path.
-    const MAX_BYTES: u64 = 1024 * 1024;
-    if std::fs::metadata(path).ok()?.len() > MAX_BYTES {
-        return None;
-    }
-    let bytes = std::fs::read(path).ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    value
+    crate::sidecar::read_object(path, "board", std::time::SystemTime::now())?
         .get("name")
         .and_then(serde_json::Value::as_str)
         .filter(|s| !s.is_empty())
@@ -102,7 +94,7 @@ fn board_name_at(path: &std::path::Path) -> Option<String> {
 }
 
 mod paths;
-pub use paths::{NodePaths, PairingPaths};
+pub use paths::{agent_state_dir, NodePaths, PairingPaths};
 
 /// State shared across all routes. Cloned per connection by the axum router, so
 /// every field is an `Arc` or a small owned value.

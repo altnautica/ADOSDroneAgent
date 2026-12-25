@@ -48,7 +48,8 @@ pub enum StderrMode {
     Inherit,
     /// Appended to this file, emptied at spawn. The `O_APPEND` descriptor lets
     /// [`crate::logcap::cap_log`] truncate the file under a running child: every
-    /// write lands at the current end, so the file restarts small.
+    /// write lands at the current end, so the file restarts small. A file that
+    /// cannot be opened costs the log, never the child.
     AppendLog(PathBuf),
 }
 
@@ -62,7 +63,7 @@ pub struct Spec<'a> {
 }
 
 impl Spec<'_> {
-    fn command(&self) -> io::Result<Command> {
+    fn command(&self) -> Command {
         let mut cmd = Command::new(self.program);
         cmd.args(self.args)
             .stdin(Stdio::null())
@@ -74,10 +75,16 @@ impl Spec<'_> {
                 StderrMode::Null => Stdio::null(),
                 StderrMode::Piped => Stdio::piped(),
                 StderrMode::Inherit => Stdio::inherit(),
-                StderrMode::AppendLog(path) => Stdio::from(append_log(path)?),
+                StderrMode::AppendLog(path) => match append_log(path) {
+                    Ok(file) => Stdio::from(file),
+                    Err(error) => {
+                        tracing::warn!(path = %path.display(), %error, "stderr log not opened; discarding stderr");
+                        Stdio::null()
+                    }
+                },
             })
             .kill_on_drop(true);
-        Ok(cmd)
+        cmd
     }
 }
 
@@ -121,7 +128,7 @@ impl GroupChild {
         spec: Spec<'_>,
         configure: impl FnOnce(&mut Command),
     ) -> io::Result<Self> {
-        let mut cmd = spec.command()?;
+        let mut cmd = spec.command();
         configure(&mut cmd);
         #[cfg(target_os = "linux")]
         // Safety: setpgid() is async-signal-safe and is the only call in the hook.
@@ -154,7 +161,7 @@ impl GroupChild {
     /// terminate, kill and `Drop` reach it too. `stdin_piped` pipes its stdin
     /// (otherwise null). The returned child is the caller's to wait on.
     pub fn spawn_joined(&self, spec: Spec<'_>, stdin_piped: bool) -> io::Result<Child> {
-        let mut cmd = spec.command()?;
+        let mut cmd = spec.command();
         if stdin_piped {
             cmd.stdin(Stdio::piped());
         }

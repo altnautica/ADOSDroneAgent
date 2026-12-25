@@ -49,10 +49,6 @@ pub const QUIET_BEFORE_DOWNLOAD: Duration = Duration::from_secs(3);
 pub const ITEM_TIMEOUT: Duration = Duration::from_secs(1);
 /// Retries per request before the download fails.
 pub const RETRIES: u8 = 3;
-/// The mirror file under the runtime directory, rewritten on every change of
-/// the mirror. The mission state is not in it: that lives in the state
-/// snapshot, which is current to 100 ms.
-pub const MIRROR_FILE: &str = "mission-mirror.json";
 /// Largest mission the mirror holds.
 pub const MAX_ITEMS: usize = 1024;
 

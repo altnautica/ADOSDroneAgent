@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "request_id": {
+      "type": "string"
+    },
+    "requested": {
+      "type": "boolean"
+    },
+    "target_count": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "requested",
+    "target_count",
+    "request_id"
+  ],
+  "title": "CalibrationStarted",
+  "type": "object"
+}

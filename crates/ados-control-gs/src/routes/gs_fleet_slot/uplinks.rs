@@ -44,7 +44,7 @@ impl Uplinks {
     /// ground on the default fleet reaches such a drone on its own uplink).
     pub fn lanes(&self, fleet_id: u16, waiting: bool) -> Vec<Arc<AuxRpcProxy>> {
         let mut lanes = vec![Arc::clone(&self.fleet)];
-        if waiting && ados_radio::config::provisional_fleet(fleet_id).is_some() {
+        if waiting && ados_link_model::config::provisional_fleet(fleet_id).is_some() {
             lanes.extend(self.provisional.iter().cloned());
         }
         lanes

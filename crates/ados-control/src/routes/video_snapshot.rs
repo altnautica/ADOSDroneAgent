@@ -26,11 +26,12 @@
 //! {"error":"E_NO_FRAME","message":...}` rather than an old picture.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use ados_link_model::encoder::EncoderState;
 use ados_proc::{Cmd, Outcome};
+use ados_protocol::sidecar::read_fresh_from;
 use ados_video::mediamtx::DEFAULT_RTSP_PORT;
-use ados_video::profile::EncoderState;
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -63,17 +64,15 @@ const FFMPEG: &str = "ffmpeg";
 /// E_NO_FRAME`.
 pub async fn get_video_snapshot() -> Response {
     let url = format!("rtsp://127.0.0.1:{DEFAULT_RTSP_PORT}/main");
-    let fps = live_stream_fps(&ados_protocol::paths::video_profile_json()).await;
+    let fps = live_stream_fps(&ados_protocol::paths::video_profile_json());
     capture_snapshot(Path::new(FFMPEG), &url, fps, snapshot_deadline(fps)).await
 }
 
 /// The encoder's live frame rate from the video profile sidecar, or the slowest
 /// profile's rate when the sidecar is absent, unreadable or reports zero.
-async fn live_stream_fps(sidecar: &Path) -> u32 {
-    tokio::fs::read_to_string(sidecar)
-        .await
-        .ok()
-        .and_then(|text| serde_json::from_str::<EncoderState>(&text).ok())
+fn live_stream_fps(sidecar: &Path) -> u32 {
+    read_fresh_from::<EncoderState>(sidecar, "video-profile", SystemTime::now())
+        .fresh()
         .map(|state| state.fps)
         .filter(|fps| *fps > 0)
         .unwrap_or(SLOWEST_STREAM_FPS)
@@ -294,8 +293,8 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn the_stream_rate_comes_from_the_profile_sidecar_and_defaults_to_the_slowest() {
+    #[test]
+    fn the_stream_rate_comes_from_the_profile_sidecar_and_defaults_to_the_slowest() {
         let dir = tempfile::tempdir().unwrap();
         let sidecar = dir.path().join("video-profile.json");
         let write = |fps: u32| {
@@ -309,14 +308,14 @@ mod tests {
             )
             .unwrap();
         };
-        assert_eq!(live_stream_fps(&sidecar).await, SLOWEST_STREAM_FPS);
+        assert_eq!(live_stream_fps(&sidecar), SLOWEST_STREAM_FPS);
         write(30);
-        assert_eq!(live_stream_fps(&sidecar).await, 30);
+        assert_eq!(live_stream_fps(&sidecar), 30);
         write(1);
-        assert_eq!(live_stream_fps(&sidecar).await, 1);
+        assert_eq!(live_stream_fps(&sidecar), 1);
         write(0);
-        assert_eq!(live_stream_fps(&sidecar).await, SLOWEST_STREAM_FPS);
+        assert_eq!(live_stream_fps(&sidecar), SLOWEST_STREAM_FPS);
         std::fs::write(&sidecar, "not json").unwrap();
-        assert_eq!(live_stream_fps(&sidecar).await, SLOWEST_STREAM_FPS);
+        assert_eq!(live_stream_fps(&sidecar), SLOWEST_STREAM_FPS);
     }
 }

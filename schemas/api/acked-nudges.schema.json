@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/setup/nudges`.",
+  "properties": {
+    "acked": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "acked"
+  ],
+  "title": "AckedNudges",
+  "type": "object"
+}

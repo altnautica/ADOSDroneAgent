@@ -29,9 +29,7 @@
 //!   off the agent config, with the same defaults the config model carries when
 //!   the section is absent. Always 200 on a ground station.
 //!
-//! The websocket routes (`/ws/uplink`, `/ws/mesh`) and the write routes
-//! (`PUT /role`, `PUT /mesh/gateway_preference`, `PUT /mesh/config`) stay on the
-//! residual surface; only the exact-path GET reads move here.
+//! The streams are in [`super::gs_ws`], the writes in [`super::gs_mesh_write`].
 
 use std::path::{Path, PathBuf};
 
@@ -43,8 +41,8 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use ados_groundlink::gs_config::MeshConfig;
-use ados_supervisor::config::VALID_ROLES;
-use ados_supervisor::role::{role_units, ALL_ROLE_UNITS};
+use ados_link_model::roles::VALID_ROLES;
+use ados_link_model::roles::{role_units, ALL_ROLE_UNITS};
 
 use ados_control_core::state::AppState;
 
@@ -164,14 +162,11 @@ async fn current_mesh_snapshot(state: &AppState) -> Map<String, Value> {
     )
 }
 
-/// The mesh-state sidecar when its mtime is inside [`mesh_fresh_window`] of
+/// The mesh-state sidecar when its mtime is inside its registered window of
 /// `now`, else the empty object.
 fn fresh_mesh_sidecar(path: &Path, now: std::time::SystemTime) -> Map<String, Value> {
     // Absent, aged out, or future-dated (an unprovable age) all read as no mesh.
-    if !ados_protocol::sidecar::file_age(path, now).is_some_and(|age| age <= mesh_fresh_window()) {
-        return Map::new();
-    }
-    ados_control_core::sidecar::read_versioned(path, "mesh-state").unwrap_or_default()
+    ados_control_core::sidecar::read_versioned(path, "mesh-state", now).unwrap_or_default()
 }
 
 /// `GET /mesh/neighbors`: the snapshot's neighbour list. The entries are the

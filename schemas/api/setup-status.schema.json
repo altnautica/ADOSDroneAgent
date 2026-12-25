@@ -1,29 +1,24 @@
 {
   "$defs": {
     "HardwareCheckItem": {
-      "description": "One row in the hardware-check step's per-component readout.",
+      "description": "One row of the hardware check.",
       "properties": {
         "detail": {
           "default": "",
-          "title": "Detail",
           "type": "string"
         },
         "fix_hint": {
           "default": "",
-          "title": "Fix Hint",
           "type": "string"
         },
         "id": {
-          "title": "Id",
           "type": "string"
         },
         "label": {
-          "title": "Label",
           "type": "string"
         },
         "required": {
           "default": false,
-          "title": "Required",
           "type": "boolean"
         },
         "state": {
@@ -35,409 +30,322 @@
             "checking",
             "unknown"
           ],
-          "title": "State",
           "type": "string"
         }
       },
       "required": [
-        "detail",
-        "fix_hint",
         "id",
         "label",
         "required",
-        "state"
+        "state",
+        "detail",
+        "fix_hint"
       ],
-      "title": "HardwareCheckItem",
       "type": "object"
     },
     "HardwareCheckStatus": {
-      "description": "Profile-aware hardware presence + readiness snapshot.",
+      "description": "The per-profile hardware readout. Also the persisted snapshot\n`ados hardware show` prints.",
       "properties": {
         "ground_role": {
           "default": "",
-          "title": "Ground Role",
           "type": "string"
         },
         "items": {
+          "default": [],
           "items": {
             "$ref": "#/$defs/HardwareCheckItem"
           },
-          "title": "Items",
           "type": "array"
         },
         "last_run": {
           "default": "",
-          "title": "Last Run",
+          "description": "ISO 8601.",
           "type": "string"
         },
         "profile": {
-          "title": "Profile",
           "type": "string"
         }
       },
       "required": [
+        "profile",
         "ground_role",
         "items",
-        "last_run",
-        "profile"
+        "last_run"
       ],
-      "title": "HardwareCheckStatus",
       "type": "object"
     },
     "MavlinkAccess": {
       "properties": {
         "authenticated_websocket_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Authenticated Websocket Path"
+          "description": "Always null: there is no second, gated WebSocket.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "authenticated_websocket_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Authenticated Websocket Url"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "baud": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Baud"
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "connected": {
-          "default": false,
-          "title": "Connected",
           "type": "boolean"
         },
         "port": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Port"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "public_websocket_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Public Websocket Url"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tcp_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Tcp Url"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "websocket_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Websocket Url"
+          "description": "The raw MAVLink WebSocket, which takes a ticket on every profile.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
-        "authenticated_websocket_path",
-        "authenticated_websocket_url",
-        "baud",
         "connected",
         "port",
+        "baud",
+        "websocket_url",
         "public_websocket_url",
         "tcp_url",
-        "websocket_url"
+        "authenticated_websocket_path",
+        "authenticated_websocket_url"
       ],
-      "title": "MavlinkAccess",
       "type": "object"
     },
     "NetworkStatus": {
       "properties": {
         "api_port": {
-          "default": 8080,
-          "title": "Api Port",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
           "type": "integer"
         },
         "hostname": {
-          "default": "",
-          "title": "Hostname",
           "type": "string"
         },
         "hotspot_enabled": {
-          "default": false,
-          "title": "Hotspot Enabled",
           "type": "boolean"
         },
         "hotspot_ssid": {
-          "default": "",
-          "title": "Hotspot Ssid",
           "type": "string"
         },
         "ip_addresses": {
           "additionalProperties": {
             "type": "string"
           },
-          "title": "Ip Addresses",
           "type": "object"
         },
         "local_ips": {
           "items": {
             "type": "string"
           },
-          "title": "Local Ips",
           "type": "array"
         },
         "mdns_host": {
-          "default": "",
-          "title": "Mdns Host",
           "type": "string"
         },
         "rssi_dbm": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Rssi Dbm"
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "uplink_kind": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Uplink Kind"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "wifi_ssid": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Wifi Ssid"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
-        "api_port",
         "hostname",
+        "mdns_host",
+        "api_port",
         "hotspot_enabled",
         "hotspot_ssid",
-        "ip_addresses",
         "local_ips",
-        "mdns_host",
-        "rssi_dbm",
         "uplink_kind",
-        "wifi_ssid"
+        "wifi_ssid",
+        "rssi_dbm",
+        "ip_addresses"
       ],
-      "title": "NetworkStatus",
       "type": "object"
     },
     "ProfileSuggestion": {
-      "description": "Result of the boot-time hardware fingerprint surfaced to the wizard.\n\nThe wizard's profile step pre-selects ``detected`` and shows the per-\nsignal map so the operator can sanity-check the auto-pick before\nconfirming. ``confirmed`` flips true once the operator submits the\nprofile step at least once for the active config value. ``source``\nmarks which branch of the decision tail produced the profile so the\ndashboard can show \"auto\" vs \"needs review\" affordances cleanly.",
+      "description": "The stored hardware fingerprint, shaped for the wizard's profile step.",
       "properties": {
         "air_score": {
-          "default": 0,
-          "title": "Air Score",
+          "format": "int64",
           "type": "integer"
         },
         "confirmed": {
-          "default": false,
-          "title": "Confirmed",
+          "description": "The operator set an explicit profile.",
           "type": "boolean"
         },
         "detected": {
-          "default": "drone",
+          "description": "A profile the wizard offers and the detector picks from.",
           "enum": [
             "drone",
             "ground_station",
             "visor"
           ],
-          "title": "Detected",
           "type": "string"
         },
         "detected_at": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Detected At"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "ground_role_hint": {
-          "default": "direct",
+          "description": "A ground station's receive role.",
           "enum": [
             "direct",
             "relay",
             "receiver"
           ],
-          "title": "Ground Role Hint",
           "type": "string"
         },
         "ground_score": {
-          "default": 0,
-          "title": "Ground Score",
+          "format": "int64",
           "type": "integer"
         },
         "signals": {
           "additionalProperties": {
             "type": "boolean"
           },
-          "title": "Signals",
           "type": "object"
         },
         "source": {
-          "default": "detected",
-          "enum": [
-            "detected",
-            "tiebreaker",
-            "override",
-            "default"
-          ],
-          "title": "Source",
-          "type": "string"
+          "description": "Which branch of the detection picked the profile.",
+          "oneOf": [
+            {
+              "enum": [
+                "detected",
+                "tiebreaker",
+                "default"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "override",
+              "description": "Part of the contract: a stored detection may carry it.",
+              "type": "string"
+            }
+          ]
         },
         "visor_score": {
-          "default": 0,
-          "title": "Visor Score",
+          "format": "int64",
           "type": "integer"
         }
       },
       "required": [
-        "air_score",
-        "confirmed",
         "detected",
-        "detected_at",
+        "source",
         "ground_role_hint",
         "ground_score",
+        "air_score",
+        "visor_score",
         "signals",
-        "source",
-        "visor_score"
+        "confirmed",
+        "detected_at"
       ],
-      "title": "ProfileSuggestion",
       "type": "object"
     },
     "RemoteAccessStatus": {
       "properties": {
         "configured": {
-          "default": false,
-          "title": "Configured",
           "type": "boolean"
         },
         "enabled": {
-          "default": false,
-          "title": "Enabled",
           "type": "boolean"
         },
         "error": {
-          "default": "",
-          "title": "Error",
           "type": "string"
         },
         "provider": {
-          "default": "none",
           "enum": [
             "none",
             "tailscale",
             "cloudflare"
           ],
-          "title": "Provider",
           "type": "string"
         },
         "public_urls": {
           "items": {
             "type": "string"
           },
-          "title": "Public Urls",
           "type": "array"
         },
         "status": {
-          "default": "disabled",
-          "enum": [
-            "disabled",
-            "configured",
-            "running",
-            "stopped",
-            "error"
-          ],
-          "title": "Status",
-          "type": "string"
+          "oneOf": [
+            {
+              "enum": [
+                "disabled",
+                "running",
+                "stopped",
+                "error"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "configured",
+              "description": "Part of the contract; the tunnel is always read as running or stopped.",
+              "type": "string"
+            }
+          ]
         }
       },
       "required": [
-        "configured",
-        "enabled",
-        "error",
         "provider",
+        "enabled",
+        "configured",
+        "status",
         "public_urls",
-        "status"
+        "error"
       ],
-      "title": "RemoteAccessStatus",
       "type": "object"
     },
     "SetupAccessUrl": {
+      "description": "One address a client can open or dial.",
       "properties": {
         "codec": {
-          "default": "",
-          "title": "Codec",
           "type": "string"
         },
         "id": {
-          "default": "",
-          "title": "Id",
+          "description": "The video leg this address plays, empty when it names none.",
           "type": "string"
         },
         "kind": {
@@ -450,21 +358,16 @@
             "cloud",
             "remote"
           ],
-          "title": "Kind",
           "type": "string"
         },
         "label": {
-          "title": "Label",
           "type": "string"
         },
         "primary": {
-          "default": false,
-          "title": "Primary",
+          "description": "The one setup address a client should lead with.",
           "type": "boolean"
         },
         "role": {
-          "default": "",
-          "title": "Role",
           "type": "string"
         },
         "source": {
@@ -477,53 +380,43 @@
             "configured",
             "tailscale"
           ],
-          "title": "Source",
           "type": "string"
         },
         "url": {
-          "title": "Url",
           "type": "string"
         }
       },
       "required": [
-        "codec",
-        "id",
         "kind",
         "label",
-        "primary",
-        "role",
+        "url",
         "source",
-        "url"
+        "primary",
+        "id",
+        "role",
+        "codec"
       ],
-      "title": "SetupAccessUrl",
       "type": "object"
     },
     "SetupStep": {
       "properties": {
         "action_label": {
-          "default": "",
-          "title": "Action Label",
           "type": "string"
         },
         "detail": {
-          "default": "",
-          "title": "Detail",
           "type": "string"
         },
         "href": {
-          "default": "",
-          "title": "Href",
           "type": "string"
         },
         "id": {
-          "title": "Id",
           "type": "string"
         },
         "label": {
-          "title": "Label",
           "type": "string"
         },
         "state": {
+          "description": "Where one onboarding step stands.",
           "enum": [
             "complete",
             "needs_action",
@@ -531,230 +424,153 @@
             "blocked",
             "not_applicable"
           ],
-          "title": "State",
           "type": "string"
         }
       },
       "required": [
-        "action_label",
-        "detail",
-        "href",
         "id",
         "label",
-        "state"
+        "state",
+        "detail",
+        "action_label",
+        "href"
       ],
-      "title": "SetupStep",
       "type": "object"
     },
     "VideoAccess": {
+      "description": "The video block. The pipeline's own verdict outranks the media server's\nreadiness, and only a `running` state carries playable addresses.",
       "properties": {
         "encoder": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Encoder"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "encoder_hw": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Encoder Hw"
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "hls_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Hls Url"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "pipeline_state": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Pipeline State"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "public_hls_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Public Hls Url"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "public_whep_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Public Whep Url"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reason": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Reason"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "recording": {
-          "default": false,
-          "title": "Recording",
           "type": "boolean"
         },
         "state": {
-          "default": "not_initialized",
-          "title": "State",
           "type": "string"
         },
         "streams": {
           "items": {
             "$ref": "#/$defs/VideoStreamAccess"
           },
-          "title": "Streams",
           "type": "array"
         },
         "whep_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Whep Url"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
-        "encoder",
-        "encoder_hw",
-        "hls_url",
-        "pipeline_state",
-        "public_hls_url",
-        "public_whep_url",
-        "reason",
-        "recording",
         "state",
+        "whep_url",
+        "public_whep_url",
+        "hls_url",
+        "public_hls_url",
+        "recording",
         "streams",
-        "whep_url"
+        "pipeline_state",
+        "reason",
+        "encoder",
+        "encoder_hw"
       ],
-      "title": "VideoAccess",
       "type": "object"
     },
     "VideoStreamAccess": {
-      "description": "One video leg the node exposes: its stable id, role, codec, and the WHEP /\nHLS URLs a viewer connects to. On a single-leg node this is just the `main`\nstream; a multi-stream node (a smart pod) lists one per leg.",
+      "description": "One video leg the node serves, with the front's own WHEP and HLS paths.",
       "properties": {
         "codec": {
-          "default": "",
-          "title": "Codec",
           "type": "string"
         },
         "hls_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Hls Url"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
-          "default": "main",
-          "title": "Id",
           "type": "string"
         },
         "role": {
-          "default": "",
-          "title": "Role",
           "type": "string"
         },
         "whep_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Whep Url"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
-        "codec",
-        "hls_url",
         "id",
         "role",
-        "whep_url"
+        "codec",
+        "whep_url",
+        "hls_url"
       ],
-      "title": "VideoStreamAccess",
       "type": "object"
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/setup/status`.",
   "properties": {
     "access_urls": {
       "items": {
         "$ref": "#/$defs/SetupAccessUrl"
       },
-      "title": "Access Urls",
       "type": "array"
     },
     "completion_percent": {
-      "title": "Completion Percent",
+      "format": "int64",
       "type": "integer"
     },
     "device_id": {
-      "title": "Device Id",
       "type": "string"
     },
     "device_name": {
-      "title": "Device Name",
       "type": "string"
     },
     "ground_role": {
-      "default": "",
-      "title": "Ground Role",
       "type": "string"
     },
     "hardware_check": {
@@ -765,12 +581,10 @@
         {
           "type": "null"
         }
-      ],
-      "default": null
+      ]
     },
     "lan_host": {
-      "default": "",
-      "title": "Lan Host",
+      "description": "The host a client elsewhere on the network should dial; empty when the\nnode has none to offer.",
       "type": "string"
     },
     "mavlink": {
@@ -780,20 +594,16 @@
       "$ref": "#/$defs/NetworkStatus"
     },
     "next_action": {
-      "title": "Next Action",
       "type": "string"
     },
     "paired": {
-      "default": false,
-      "title": "Paired",
       "type": "boolean"
     },
     "profile": {
-      "title": "Profile",
       "type": "string"
     },
     "profile_source": {
-      "default": "detected",
+      "description": "Who chose the profile the node reports.",
       "enum": [
         "detected",
         "tiebreaker",
@@ -801,7 +611,6 @@
         "default",
         "user"
       ],
-      "title": "Profile Source",
       "type": "string"
     },
     "profile_suggestion": {
@@ -811,45 +620,37 @@
       "$ref": "#/$defs/RemoteAccessStatus"
     },
     "setup_complete": {
-      "title": "Setup Complete",
       "type": "boolean"
     },
     "setup_finalized": {
-      "default": false,
-      "title": "Setup Finalized",
       "type": "boolean"
     },
     "setup_skipped": {
-      "default": false,
-      "title": "Setup Skipped",
+      "description": "The operator left the wizard for Home without finishing it.",
       "type": "boolean"
     },
     "setup_state": {
-      "default": "auto",
+      "description": "Whether the wizard has nothing left to decide.",
       "enum": [
         "auto",
         "needs_review",
         "configured"
       ],
-      "title": "Setup State",
       "type": "string"
     },
     "skipped_steps": {
       "items": {
         "type": "string"
       },
-      "title": "Skipped Steps",
       "type": "array"
     },
     "steps": {
       "items": {
         "$ref": "#/$defs/SetupStep"
       },
-      "title": "Steps",
       "type": "array"
     },
     "version": {
-      "title": "Version",
       "type": "string"
     },
     "video": {
@@ -857,29 +658,29 @@
     }
   },
   "required": [
-    "access_urls",
-    "completion_percent",
+    "version",
     "device_id",
     "device_name",
-    "ground_role",
-    "hardware_check",
-    "lan_host",
-    "mavlink",
-    "network",
-    "next_action",
-    "paired",
     "profile",
-    "profile_source",
-    "profile_suggestion",
-    "remote_access",
+    "ground_role",
     "setup_complete",
     "setup_finalized",
     "setup_skipped",
     "setup_state",
-    "skipped_steps",
+    "profile_source",
+    "completion_percent",
+    "next_action",
     "steps",
-    "version",
-    "video"
+    "access_urls",
+    "network",
+    "mavlink",
+    "video",
+    "remote_access",
+    "profile_suggestion",
+    "hardware_check",
+    "skipped_steps",
+    "paired",
+    "lan_host"
   ],
   "title": "SetupStatus",
   "type": "object"

@@ -294,7 +294,7 @@
       "path": "/api/peripherals",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -303,7 +303,7 @@
       "path": "/api/peripherals/scan",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -825,7 +825,7 @@
       "path": "/api/v1/display/calibrate/start",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -834,7 +834,7 @@
       "path": "/api/v1/display/calibrate/status",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -843,7 +843,7 @@
       "path": "/api/v1/display/page",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -852,7 +852,7 @@
       "path": "/api/v1/display/page",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -861,7 +861,7 @@
       "path": "/api/v1/display/snapshot",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -1959,7 +1959,7 @@
       "path": "/api/v1/peripherals",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -1968,7 +1968,7 @@
       "path": "/api/v1/peripherals/{peripheral_id}",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -1977,7 +1977,7 @@
       "path": "/api/v1/peripherals/{peripheral_id}/action",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -1986,7 +1986,7 @@
       "path": "/api/v1/peripherals/{peripheral_id}/config",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2076,16 +2076,16 @@
       "path": "/api/v1/setup/apply",
       "public": false,
       "relay_forbidden": true,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
       "method": "WS",
-      "notes": null,
+      "notes": "unauthenticated by design",
       "path": "/api/v1/setup/cloudflare/logs",
-      "public": false,
+      "public": true,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": true
     },
     {
@@ -2094,7 +2094,7 @@
       "path": "/api/v1/setup/cloudflare/verify",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2103,7 +2103,7 @@
       "path": "/api/v1/setup/display/calibrate/start",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2112,7 +2112,7 @@
       "path": "/api/v1/setup/display/install",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2121,7 +2121,7 @@
       "path": "/api/v1/setup/display/job/{job_id}",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2130,7 +2130,7 @@
       "path": "/api/v1/setup/display/options",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2139,7 +2139,7 @@
       "path": "/api/v1/setup/finish",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2148,7 +2148,7 @@
       "path": "/api/v1/setup/hardware-check",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2157,7 +2157,7 @@
       "path": "/api/v1/setup/hardware-check/refresh",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2166,7 +2166,7 @@
       "path": "/api/v1/setup/nudges",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2175,7 +2175,7 @@
       "path": "/api/v1/setup/nudges/{nudge_id}/ack",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2184,7 +2184,7 @@
       "path": "/api/v1/setup/profile",
       "public": false,
       "relay_forbidden": true,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2193,7 +2193,7 @@
       "path": "/api/v1/setup/profile/redetect",
       "public": false,
       "relay_forbidden": true,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2202,7 +2202,7 @@
       "path": "/api/v1/setup/reboot",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2211,7 +2211,7 @@
       "path": "/api/v1/setup/remote-access/cloudflare",
       "public": false,
       "relay_forbidden": true,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2220,7 +2220,7 @@
       "path": "/api/v1/setup/reset",
       "public": false,
       "relay_forbidden": true,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2229,7 +2229,7 @@
       "path": "/api/v1/setup/shutdown",
       "public": false,
       "relay_forbidden": true,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2238,7 +2238,7 @@
       "path": "/api/v1/setup/skip",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2247,7 +2247,7 @@
       "path": "/api/v1/setup/status",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2256,7 +2256,7 @@
       "path": "/api/v1/setup/step/{step_id}/skip",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {

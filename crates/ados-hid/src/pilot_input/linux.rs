@@ -9,7 +9,7 @@ use evdev::{
 
 use super::feedback::Pulse;
 use super::pad::{AbsAxis, Driver, RawPad};
-use super::status::Controller;
+use ados_link_model::control_mode::Controller;
 
 /// One open pad.
 pub struct OpenPad {
@@ -73,7 +73,7 @@ impl OpenPad {
             .unwrap_or(255);
         Ok(Self {
             name: dev.name().unwrap_or("unknown").to_string(),
-            driver: if super::rc::is_rc_transmitter(
+            driver: if ados_link_model::rc_identity::is_rc_transmitter(
                 dev.input_id().vendor(),
                 dev.input_id().product(),
             ) {

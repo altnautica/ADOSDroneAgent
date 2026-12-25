@@ -41,6 +41,8 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
+use crate::sidecar::{read_fresh_from, Reading};
+
 mod link_state;
 mod radio_block;
 mod reg_domain;
@@ -167,13 +169,9 @@ impl Default for WfbStatusConfig {
 // ---------------------------------------------------------------------------
 
 /// Beyond this age (microseconds) a stored status event is treated as stale,
-/// mirroring the sidecar path's `mtime > 10 s` flip.
-pub const WFB_STALE_AGE_US: i64 = 10_000_000;
-
-/// The staleness ceiling in seconds, the same number [`WFB_STALE_AGE_US`] carries.
-/// A snapshot older than this renders a dead link as if it were live, so every
-/// transport gates on it.
-pub const WFB_STALE_AGE_S: f64 = 10.0;
+/// the `wfb-stats` sidecar's own freshness window. An older snapshot renders a
+/// dead link as if it were live, so every transport gates on it.
+pub const WFB_STALE_AGE_US: i64 = crate::paths::WFB_STATS_MAX_AGE_MS as i64 * 1000;
 
 /// The config-seeded zero-default WFB status block both read paths merge over.
 /// `regulatory_domain` is the live (TTL-cached) `iw reg get` value.
@@ -239,28 +237,19 @@ pub fn derive_wfb_status(detail: &Map<String, Value>, ts_us: i64, cfg: &WfbStatu
 }
 
 /// Compose a status body from a `wfb-stats.json` sidecar at `path`: merge the file
-/// payload over the config-seeded base, [`mark_stale`] when the file is older than
-/// [`WFB_STALE_AGE_S`], re-assert the live regulatory domain, and finalize.
+/// payload over the config-seeded base, [`mark_stale`] when the file is past
+/// its registered window, re-assert the live regulatory domain, and finalize.
 ///
 /// An absent / unreadable / unparseable / non-object body degrades to the bare
 /// base block (no finalize legs) — the shape a caller with no producer must see.
 pub fn build_status_from_stats_file_at(cfg: &WfbStatusConfig, path: &Path) -> Value {
     let base = wfb_base_block(cfg);
 
-    // The mtime drives the staleness flip. A future mtime (a clock that stepped
-    // backwards) is an unprovable age, so it is stale.
-    let age_s = match std::fs::metadata(path).and_then(|m| m.modified()) {
-        Ok(mtime) => mtime.elapsed().map_or(f64::INFINITY, |d| d.as_secs_f64()),
-        Err(_) => return Value::Object(base),
-    };
-
-    let payload = match std::fs::read_to_string(path) {
-        Ok(text) => match serde_json::from_str::<Value>(&text) {
-            Ok(Value::Object(map)) => map,
-            Ok(_) => return Value::Object(base),
-            Err(_) => return Value::Object(base),
-        },
-        Err(_) => return Value::Object(base),
+    let reading: Reading<Map<String, Value>> =
+        read_fresh_from(path, "wfb-stats", std::time::SystemTime::now());
+    let stale = !reading.is_fresh();
+    let Some(payload) = reading.last_written() else {
+        return Value::Object(base);
     };
 
     // Best-effort schema-drift signal (never reject): warn when the sidecar was
@@ -275,7 +264,7 @@ pub fn build_status_from_stats_file_at(cfg: &WfbStatusConfig, path: &Path) -> Va
     for (k, v) in payload {
         merged.insert(k, v);
     }
-    if age_s > WFB_STALE_AGE_S {
+    if stale {
         mark_stale(&mut merged);
     }
     // Re-assert the live regulatory domain over the payload (the file's body must

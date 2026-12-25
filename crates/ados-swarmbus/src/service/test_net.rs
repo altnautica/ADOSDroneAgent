@@ -87,7 +87,7 @@ pub(super) async fn node(
     let cfg = SwarmBusConfig {
         fleet_id: 1,
         fleet_slot: slot,
-        ground_station: slot == ados_radio::config::SLOT_GROUND,
+        ground_station: slot == ados_link_model::config::SLOT_GROUND,
         socket_dir: dir.join(format!("n{slot}")).to_string_lossy().into_owned(),
         ..SwarmBusConfig::default()
     };

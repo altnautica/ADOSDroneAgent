@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "ScannedPeripheral": {
+      "description": "One device the scan found.",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "bus": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "endpoint_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "endpoints": {
+          "description": "Every node of a camera that exposes several under one name.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "last_reading": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rate_hz": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "type": {
+          "description": "`usb`, `cellular`, or the camera kind (`csi`, `usb`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "category",
+        "bus",
+        "address",
+        "rate_hz",
+        "status",
+        "last_reading"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Every device of one scan.",
+  "items": {
+    "$ref": "#/$defs/ScannedPeripheral"
+  },
+  "title": "PeripheralScan",
+  "type": "array"
+}

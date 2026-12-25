@@ -7,19 +7,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_service::{notify, progress, signals::StopSignals};
 use anyhow::Result;
-use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::mpsc;
 
 use crate::{
-    auto_pair, bind, config::AgentConfig, hotplug, lifecycle::Supervisor, mac_pin, role, sdnotify,
+    auto_pair, bind, config::AgentConfig, hotplug, lifecycle::Supervisor, mac_pin, role,
     service_memory, sleep_guard, video_cmd,
 };
-
-mod signals;
-mod startup;
-
-use signals::stop_signal;
 
 const MONITOR_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -35,17 +30,11 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(serve()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            ExitCode::FAILURE
-        }
-    }
+    ados_service::exit_code(runtime.block_on(serve()))
 }
 
 async fn serve() -> Result<()> {
-    startup::init_logging();
+    ados_service::logging::init("ados-supervisor");
 
     let config = AgentConfig::load();
     tracing::info!(
@@ -106,7 +95,7 @@ async fn serve() -> Result<()> {
     // units are ordered after this unit, so they start now: everything they
     // read at start, the capture-storage sidecar included, is published by
     // `start()` above.
-    sdnotify::ready();
+    notify::ready();
 
     // Keep the systemd watchdog fed ONLY while the monitor pass keeps making
     // progress. The pass stamps progress at every stage boundary and every
@@ -115,7 +104,7 @@ async fn serve() -> Result<()> {
     // stamping, the pings stop, `WatchdogSec` expires and systemd restarts the
     // unit. An always-on ticker would instead hold the unit `active` forever
     // with death-detection, auto-restart and hot-plug handling all dead.
-    sdnotify::spawn_watchdog_pinger(supervisor.progress(), MONITOR_INTERVAL);
+    progress::spawn_watchdog_pinger(supervisor.progress(), MONITOR_INTERVAL);
 
     // Cross-process trigger seam: the REST front and the Python role manager
     // forward bind start/cancel/status and ground-station role changes here over
@@ -192,8 +181,7 @@ async fn serve() -> Result<()> {
 
     let mut tick = tokio::time::interval(MONITOR_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
+    let mut stop = StopSignals::new()?;
 
     // A stop signal must not wait for a pass to finish: a pass can run the USB
     // rehome, the janitor and dozens of bounded systemctl calls, which together
@@ -206,22 +194,22 @@ async fn serve() -> Result<()> {
                 // progress marker the ticker reads at every stage boundary.
                 tokio::select! {
                     _ = supervisor.monitor_pass() => {}
-                    s = stop_signal(&mut sigterm, &mut sigint) => break s,
+                    s = stop.recv() => break s,
                 }
             }
             Some(kind) = rx.recv() => {
                 tokio::select! {
                     _ = supervisor.handle_hotplug(kind) => {}
-                    s = stop_signal(&mut sigterm, &mut sigint) => break s,
+                    s = stop.recv() => break s,
                 }
             }
             Some(req) = role_rx.recv() => {
                 tokio::select! {
                     _ = supervisor.handle_role_request(req) => {}
-                    s = stop_signal(&mut sigterm, &mut sigint) => break s,
+                    s = stop.recv() => break s,
                 }
             }
-            s = stop_signal(&mut sigterm, &mut sigint) => break s,
+            s = stop.recv() => break s,
         }
     };
     tracing::info!(signal = stopped_by, "received stop signal");

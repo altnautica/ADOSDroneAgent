@@ -1,5 +1,6 @@
-//! The encoder command socket — the ONE cross-process entry point for changing
-//! what the encoder produces.
+//! The encoder command socket server — the ONE cross-process entry point for
+//! changing what the encoder produces. Its client is
+//! [`ados_link_model::encoder`].
 //!
 //! `ados-video` owns the encoder, but the controllers that steer it live in
 //! other processes: `ados-control` serves `/api/video/profile` (the fleet's
@@ -37,7 +38,7 @@
 //! actually respawn the encoder before answering, and reports `false` if the
 //! acknowledgement did not arrive within [`APPLY_TIMEOUT`].
 //!
-//! The read path is deliberately NOT the socket: [`read_state`] reads the
+//! The read path is deliberately NOT the socket: [`ados_link_model::encoder::read_state`] reads the
 //! sidecar `ados-video` stamps on every apply, so a 1 Hz poller (the adaptive
 //! ladder's self-heal check) and a 10 Hz poller (the state-snapshot builder that
 //! feeds the swarm beacon's hero bit) cost a tmpfs read, not a connection.
@@ -46,31 +47,21 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_link_model::encoder::{
+    check_lease_holder, lease_seconds_in_range, EncoderState, VideoProfile, APPLY_TIMEOUT,
+};
+use ados_protocol::commands::{self, CommandError, EncoderCommand};
 #[cfg(unix)]
 use ados_protocol::ipc::bind_command_socket;
 #[cfg(unix)]
 use ados_protocol::ipc::supervise::serve_supervised;
+#[cfg(unix)]
 use ados_protocol::local_socket::UnixStream;
-use ados_protocol::paths;
 use serde_json::{json, Value};
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use super::lease::{check_lease_holder, lease_seconds_in_range};
-use super::{EncoderControl, EncoderState, VideoProfile};
-
-/// How long a set waits for the orchestrator's acknowledgement. Comfortably
-/// over an encoder respawn (a terminate with a 5 s grace plus a spawn) so a
-/// healthy switch always answers `applied: true`.
-pub const APPLY_TIMEOUT: Duration = Duration::from_secs(8);
-
-/// How long a client waits on the whole socket round-trip. Strictly longer than
-/// [`APPLY_TIMEOUT`] so the server's own honest "not confirmed" answer reaches
-/// the caller instead of being pre-empted by the client's clock.
-const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
-
-// ---------------------------------------------------------------------------
-// server
-// ---------------------------------------------------------------------------
+use super::EncoderControl;
 
 /// Serve the encoder command socket until `shutdown` fires.
 ///
@@ -127,69 +118,49 @@ async fn handle_conn(stream: UnixStream, control: Arc<EncoderControl>) {
 /// Parse and execute one request. Pure over the control handle, so the whole
 /// verb surface is testable with no socket.
 pub async fn dispatch(request: &[u8], control: &EncoderControl) -> Value {
-    let parsed: Value = match serde_json::from_slice(request) {
-        Ok(v) => v,
-        Err(e) => return err("E_ARGS", &format!("malformed request: {e}")),
+    let holder_of = |holder: Option<String>| {
+        let holder = holder.unwrap_or_default();
+        check_lease_holder(&holder)
+            .map(|()| holder)
+            .map_err(|detail| err("E_ARGS", detail))
     };
-    let op = parsed.get("op").and_then(Value::as_str).unwrap_or("");
-    match op {
-        "video.encoder.get" => {
+    match commands::parse(request) {
+        Ok(EncoderCommand::Get {}) => {
             let a = control.applied();
             ok_reply(&a.state, control, a.restarted, true)
         }
-        "video.encoder.profile.set" => {
-            let Some(profile) = parsed
-                .get("profile")
-                .and_then(Value::as_str)
-                .and_then(VideoProfile::parse)
-            else {
+        Ok(EncoderCommand::ProfileSet { profile }) => {
+            let Some(profile) = profile.as_deref().and_then(VideoProfile::parse) else {
                 return err("E_ARGS", "profile must be \"hero\" or \"thumbnail\"");
             };
             settle(control, control.request_profile(profile)).await
         }
-        "video.encoder.lease.set" => {
-            let holder = match holder_arg(&parsed) {
+        Ok(EncoderCommand::LeaseSet { holder, lease_s }) => {
+            let holder = match holder_of(holder) {
                 Ok(holder) => holder,
                 Err(reply) => return reply,
             };
-            let Some(lease_s) = parsed
-                .get("lease_s")
-                .and_then(Value::as_u64)
-                .filter(|n| lease_seconds_in_range(*n))
-            else {
+            let Some(lease_s) = lease_s.filter(|n| lease_seconds_in_range(*n)) else {
                 return err("E_ARGS", "lease_s must be an integer from 5 to 120");
             };
-            let generation = control.set_lease(holder, Duration::from_secs(lease_s));
+            let generation = control.set_lease(&holder, Duration::from_secs(lease_s));
             settle(control, generation).await
         }
-        "video.encoder.lease.release" => {
-            let holder = match holder_arg(&parsed) {
-                Ok(holder) => holder,
-                Err(reply) => return reply,
-            };
-            settle(control, control.release_lease(holder)).await
+        Ok(EncoderCommand::LeaseRelease { holder }) => match holder_of(holder) {
+            Ok(holder) => settle(control, control.release_lease(&holder)).await,
+            Err(reply) => reply,
+        },
+        Ok(EncoderCommand::CeilingSet {
+            bitrate_kbps: Some(0),
+        }) => err("E_ARGS", "bitrate_kbps must be a positive integer or null"),
+        Ok(EncoderCommand::CeilingSet { bitrate_kbps }) => {
+            settle(control, control.request_ceiling(bitrate_kbps)).await
         }
-        "video.encoder.ceiling.set" => {
-            let ceiling = match parsed.get("bitrate_kbps") {
-                None | Some(Value::Null) => None,
-                Some(v) => match v.as_u64().filter(|n| *n > 0 && *n <= u64::from(u32::MAX)) {
-                    Some(n) => Some(n as u32),
-                    None => {
-                        return err("E_ARGS", "bitrate_kbps must be a positive integer or null")
-                    }
-                },
-            };
-            settle(control, control.request_ceiling(ceiling)).await
+        Err(CommandError::UnknownOp(op)) => {
+            json!({"ok": false, "error": "E_UNKNOWN_OP", "op": op})
         }
-        other => json!({"ok": false, "error": "E_UNKNOWN_OP", "op": other}),
+        Err(CommandError::Malformed(e)) => err("E_ARGS", &format!("malformed request: {e}")),
     }
-}
-
-/// The validated `holder` of a lease verb, or the `E_ARGS` reply.
-fn holder_arg(parsed: &Value) -> Result<&str, Value> {
-    let holder = parsed.get("holder").and_then(Value::as_str).unwrap_or("");
-    check_lease_holder(holder).map_err(|detail| err("E_ARGS", detail))?;
-    Ok(holder)
 }
 
 /// Wait for the orchestrator to acknowledge `generation`, then answer with what
@@ -236,135 +207,6 @@ fn ok_reply(
 
 fn err(code: &str, detail: &str) -> Value {
     json!({"ok": false, "error": code, "detail": detail})
-}
-
-// ---------------------------------------------------------------------------
-// client
-// ---------------------------------------------------------------------------
-
-/// Select the drone's base attention profile. The canonical socket path.
-pub async fn set_profile(profile: VideoProfile) -> anyhow::Result<EncoderState> {
-    set_profile_at(&paths::video_encoder_sock(), profile).await
-}
-
-/// [`set_profile`] against an explicit socket path (tests, alternate run dirs).
-pub async fn set_profile_at(sock: &Path, profile: VideoProfile) -> anyhow::Result<EncoderState> {
-    request(
-        sock,
-        &json!({"op": "video.encoder.profile.set", "profile": profile.as_str()}),
-    )
-    .await
-}
-
-/// Create or renew `holder`'s hero lease for `lease_secs` seconds. The
-/// canonical socket path.
-pub async fn set_lease(holder: &str, lease_secs: u64) -> anyhow::Result<EncoderState> {
-    set_lease_at(&paths::video_encoder_sock(), holder, lease_secs).await
-}
-
-/// [`set_lease`] against an explicit socket path.
-pub async fn set_lease_at(
-    sock: &Path,
-    holder: &str,
-    lease_secs: u64,
-) -> anyhow::Result<EncoderState> {
-    request(
-        sock,
-        &json!({"op": "video.encoder.lease.set", "holder": holder, "lease_s": lease_secs}),
-    )
-    .await
-}
-
-/// Release `holder`'s hero lease (a no-op for an unknown holder). The
-/// canonical socket path.
-pub async fn release_lease(holder: &str) -> anyhow::Result<EncoderState> {
-    release_lease_at(&paths::video_encoder_sock(), holder).await
-}
-
-/// [`release_lease`] against an explicit socket path.
-pub async fn release_lease_at(sock: &Path, holder: &str) -> anyhow::Result<EncoderState> {
-    request(
-        sock,
-        &json!({"op": "video.encoder.lease.release", "holder": holder}),
-    )
-    .await
-}
-
-/// Apply the adaptive ladder's bitrate clamp (`None` clears it). This only ever
-/// reduces the bitrate below the active profile's nominal value.
-pub async fn set_bitrate_ceiling(kbps: Option<u32>) -> anyhow::Result<EncoderState> {
-    set_bitrate_ceiling_at(&paths::video_encoder_sock(), kbps).await
-}
-
-/// [`set_bitrate_ceiling`] against an explicit socket path.
-pub async fn set_bitrate_ceiling_at(
-    sock: &Path,
-    kbps: Option<u32>,
-) -> anyhow::Result<EncoderState> {
-    request(
-        sock,
-        &json!({"op": "video.encoder.ceiling.set", "bitrate_kbps": kbps}),
-    )
-    .await
-}
-
-/// Read the live state over the socket. Prefer [`read_state`] for polling — this
-/// costs a connection and exists for callers that need a same-process-as-truth
-/// read rather than the sidecar's up-to-one-apply lag.
-pub async fn state() -> anyhow::Result<EncoderState> {
-    state_at(&paths::video_encoder_sock()).await
-}
-
-/// [`state`] against an explicit socket path.
-pub async fn state_at(sock: &Path) -> anyhow::Result<EncoderState> {
-    request(sock, &json!({"op": "video.encoder.get"})).await
-}
-
-async fn request(sock: &Path, body: &Value) -> anyhow::Result<EncoderState> {
-    let reply = tokio::time::timeout(CLIENT_TIMEOUT, roundtrip(sock, body))
-        .await
-        .map_err(|_| anyhow::anyhow!("encoder command socket timed out"))??;
-    if reply.get("ok").and_then(Value::as_bool) != Some(true) {
-        let code = reply
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("E_UNKNOWN");
-        let detail = reply.get("detail").and_then(Value::as_str).unwrap_or("");
-        anyhow::bail!("encoder command rejected: {code} {detail}");
-    }
-    Ok(serde_json::from_value(reply)?)
-}
-
-async fn roundtrip(sock: &Path, body: &Value) -> anyhow::Result<Value> {
-    let mut stream = UnixStream::connect(sock).await?;
-    let mut line = serde_json::to_vec(body)?;
-    line.push(b'\n');
-    stream.write_all(&line).await?;
-    stream.flush().await?;
-    let mut reader = BufReader::new(stream);
-    let mut resp = String::new();
-    reader.read_line(&mut resp).await?;
-    Ok(serde_json::from_str(&resp)?)
-}
-
-// ---------------------------------------------------------------------------
-// sidecar read
-// ---------------------------------------------------------------------------
-
-/// The published attention state, or `None` when `ados-video` has not stamped
-/// it (the service is down, or this node runs no pipeline).
-///
-/// Non-fatal by construction and never touches the socket: this is the poll
-/// path for the adaptive ladder's self-heal check and for the state-snapshot
-/// builder that feeds the swarm beacon's hero bit.
-pub fn read_state() -> Option<EncoderState> {
-    read_state_from(&paths::video_profile_json())
-}
-
-/// [`read_state`] against an explicit sidecar path.
-pub fn read_state_from(path: &Path) -> Option<EncoderState> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
 }
 
 #[cfg(test)]

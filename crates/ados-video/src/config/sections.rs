@@ -14,7 +14,7 @@ fn default_vision_format() -> String {
     "rgb24".to_string()
 }
 fn default_vision_sink() -> String {
-    ados_protocol::paths::run_path("vision-tap-main.sock")
+    ados_protocol::paths::vision_tap_main_sock()
         .to_string_lossy()
         .into_owned()
 }

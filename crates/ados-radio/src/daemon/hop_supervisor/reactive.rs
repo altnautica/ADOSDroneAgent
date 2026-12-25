@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::link_quality::LinkStats;
+use ados_link_model::link_quality::LinkStats;
 
 /// Interfered intervals in a row that make a hop due.
 const SAMPLES: u32 = 3;

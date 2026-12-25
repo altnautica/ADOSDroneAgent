@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use ados_sensorbus::rig;
 
-use super::{write_atomic, SensingPaths};
+use super::SensingPaths;
 use ados_control_core::state::AppState;
 
 /// The unit command that makes the hub service re-read the rig extrinsics.
@@ -141,7 +141,7 @@ fn validate_and_store(
         Err(e) => return refuse(invalid, "E_RIG_INVALID", e),
     };
     let pretty = serde_json::to_vec_pretty(doc).unwrap_or_default();
-    if let Err(e) = write_atomic(&paths.rig(), &pretty) {
+    if let Err(e) = ados_protocol::sidecar::write_durable(&paths.rig(), &pretty) {
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_RIG_WRITE",

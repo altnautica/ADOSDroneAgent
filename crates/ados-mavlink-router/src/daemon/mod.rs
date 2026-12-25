@@ -10,7 +10,6 @@
 //! wires up at start lives here and in the sibling modules.
 
 mod extras;
-mod signals;
 mod startup;
 mod tasks;
 mod wiring;
@@ -20,8 +19,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ados_protocol::ipc::IpcBroadcast;
-use ados_protocol::service_notify::{self, LoopWatchdog};
 use ados_protocol::shutdown::Shutdown;
+use ados_service::notify::{self, LoopWatchdog};
+use ados_service::signals;
 use tokio::sync::Mutex;
 
 use crate::config::MavlinkConfig;
@@ -53,7 +53,7 @@ pub fn run() -> ExitCode {
 }
 
 async fn serve() {
-    startup::init_tracing();
+    ados_service::logging::init_stdout("ados-mavlink-router");
     tracing::info!("mavlink_router_starting");
 
     let cfg = MavlinkConfig::load();
@@ -183,9 +183,9 @@ async fn serve() {
     );
     wiring::proxies::spawn(&cfg, &fc, &posture, &cancel, &mut tasks);
 
-    service_notify::ready();
+    notify::ready();
     tracing::info!("mavlink_router_ready");
-    signals::wait_for_shutdown().await;
+    signals::stop_requested().await;
     tracing::info!("mavlink_router_stopping");
     cancel.trigger();
     for t in tasks {

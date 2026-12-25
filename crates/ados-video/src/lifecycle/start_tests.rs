@@ -4,7 +4,7 @@
 use super::*;
 use crate::config::{AgentVideoConfig, CameraConfig, CameraLeg};
 use crate::encoder::{EncoderEnv, EncoderKind};
-use crate::profile::VideoProfile;
+use ados_link_model::encoder::VideoProfile;
 use ados_protocol::hwcaps::{AbsenceReason, Probed};
 
 fn env() -> EncoderEnv {

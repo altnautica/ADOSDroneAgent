@@ -23,7 +23,7 @@ per-domain files alongside this barrel:
 * ``battery.py`` — :class:`BatteryConfig`
 * ``pilot.py`` — :class:`ControlConfig`, :class:`PilotConfig`
 * ``system.py`` — :class:`VisionConfig`,
-  :class:`LoggingConfig`, :class:`PairingConfig`, :class:`DiscoveryConfig`,
+  :class:`LoggingConfig`, :class:`DiscoveryConfig`,
   :class:`SwarmConfig`, :class:`SwarmFlockConfig`,
   :class:`SwarmReturnHeightsConfig`,
   :class:`SwarmSeparationConfig`, :class:`SwarmTasksConfig`,
@@ -92,7 +92,6 @@ from .storage import HardwareConfig, StorageConfig
 from .system import (
     DiscoveryConfig,
     LoggingConfig,
-    PairingConfig,
     SimulationConfig,
     SwarmConfig,
     SwarmFlockConfig,
@@ -162,7 +161,6 @@ __all__ = [
     # system
     "DiscoveryConfig",
     "LoggingConfig",
-    "PairingConfig",
     "SimulationConfig",
     "SwarmConfig",
     "SwarmFlockConfig",

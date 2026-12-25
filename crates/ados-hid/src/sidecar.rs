@@ -84,8 +84,12 @@ impl GroundStationInput {
     /// Read the selection from `path`. Returns `None` when the file is missing
     /// or malformed; the caller then has no pinned primary.
     pub fn load(path: &Path) -> Option<GroundStationInput> {
-        let text = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&text).ok()
+        ados_protocol::sidecar::read_fresh_from(
+            path,
+            "ground-station-input",
+            std::time::SystemTime::now(),
+        )
+        .fresh()
     }
 
     /// Atomically persist the selection to `path`

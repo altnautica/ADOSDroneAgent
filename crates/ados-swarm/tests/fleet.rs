@@ -20,7 +20,6 @@ fn cfg(mode: &str, shape: &str) -> SwarmControlConfig {
     SwarmControlConfig {
         enabled: true,
         mode: mode.into(),
-        experimental_motion: true,
         default_formation: shape.into(),
         default_spacing: SPACING_M as i64,
         ..Default::default()

@@ -375,16 +375,10 @@ pub(super) async fn build_extras(
 /// by up to one tick. That is deliberate: the alternative is another IPC hop for
 /// a single string.
 fn video_profile() -> &'static str {
-    let named_hero = std::fs::read_to_string(ados_protocol::paths::video_profile_json())
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|v| {
-            v.get("profile")
-                .and_then(Value::as_str)
-                .map(|p| p == "hero")
-        })
-        .unwrap_or(false);
-    if named_hero {
+    let state =
+        ados_protocol::sidecar::read_fresh::<Value>("video-profile", std::time::SystemTime::now())
+            .fresh();
+    if state.is_some_and(|v| v["profile"] == "hero") {
         "hero"
     } else {
         "thumbnail"

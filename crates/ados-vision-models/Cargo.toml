@@ -11,6 +11,7 @@ description = "The vision model cache: the model registry, board-matched downloa
 [dependencies]
 # The agent config's one writer, and the backend resolver the engine shares.
 ados-config = { path = "../ados-config" }
+ados-protocol = { workspace = true }
 serde = { workspace = true }
 # The JSON Schemas of the model route bodies.
 schemars = { workspace = true }
@@ -31,7 +32,6 @@ hex = { workspace = true }
 [dev-dependencies]
 # The engine's own config loader: what a detector selection must satisfy.
 ados-vision-engine = { path = "../ados-vision-engine" }
-ados-protocol = { workspace = true }
 axum = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }

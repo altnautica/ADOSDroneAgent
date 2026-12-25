@@ -500,7 +500,7 @@ fn a_stale_vision_sidecar_is_ignored() {
     );
     // The engine stopped long ago; the video still streams `main`.
     let later = SystemTime::now()
-        + ados_video::camera_presence::VISION_STATUS_FRESH
+        + ados_protocol::paths::max_age("vision-status").unwrap()
         + Duration::from_secs(1);
     write(
         p.sidecar("camera-state.json"),

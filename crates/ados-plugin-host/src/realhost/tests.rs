@@ -2768,7 +2768,7 @@ async fn a_tap_already_on_disk_is_not_replayed_to_the_first_subscriber() {
     let path = dir.path().join("lcd-plugin-tap.json");
     std::fs::write(&path, r#"{"ts_ms":100,"key":"confirm"}"#).unwrap();
     let (tx, _keep) = broadcast::channel(8);
-    let seen = read_tap_record_sync(&path);
+    let seen = read_tap_record(&path);
     let mut rx = tx.subscribe();
     let task = tokio::spawn(display_tap_poll_loop(tx, path.clone(), seen));
     tokio::time::sleep(DISPLAY_TAP_POLL_INTERVAL * 3).await;

@@ -1,5 +1,6 @@
 use super::*;
 use ados_crsf_codec::channels::{CHANNEL_MAX, CHANNEL_MIN};
+use serde_json::json;
 
 // ── scaling ─────────────────────────────────────────────────────────────
 
@@ -244,7 +245,7 @@ fn throttle_up_snapshot() -> HidSnapshot {
 
 fn hid_merge() -> std::sync::Arc<tokio::sync::Mutex<crate::sources::SourceMerge>> {
     std::sync::Arc::new(tokio::sync::Mutex::new(crate::sources::SourceMerge::new(
-        crate::sources::ChannelSourceMode::Hid,
+        ados_link_model::pic_view::ChannelSourceMode::Hid,
     )))
 }
 
@@ -324,11 +325,13 @@ async fn a_device_that_stops_answering_goes_stale_and_rc_frames_stop() {
         cancel.clone(),
     ));
 
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        counters.tx_frames.load(Ordering::Relaxed) > 0,
-        "frames flow while the device answers"
-    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while counters.tx_frames.load(Ordering::Relaxed) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("frames flow while the device answers");
 
     // The device stops answering its state poll.
     let failed_at = Instant::now();

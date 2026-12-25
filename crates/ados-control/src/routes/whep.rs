@@ -56,7 +56,7 @@ const MAX_BODY: usize = 64 * 1024;
 /// `host` and `content-length` (rewritten for the upstream), and every client
 /// credential or front-set trust header. mediamtx needs none of the latter, and
 /// forwarding them would land the pairing key and session tokens in its logs.
-const STRIPPED_REQUEST_HEADERS: [&str; 17] = [
+const STRIPPED_REQUEST_HEADERS: [&str; 16] = [
     "connection",
     "keep-alive",
     "proxy-authenticate",
@@ -72,7 +72,6 @@ const STRIPPED_REQUEST_HEADERS: [&str; 17] = [
     "cookie",
     "x-ados-session",
     "x-ados-dashboard-session",
-    ados_control_core::serve::ONBOX_HEADER,
     ados_control_core::mcp::MCP_SCOPES_HEADER,
 ];
 

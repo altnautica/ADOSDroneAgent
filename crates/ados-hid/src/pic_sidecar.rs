@@ -55,19 +55,6 @@ pub fn write_snapshot(path: &Path, snapshot: &PicStateSnapshot) -> std::io::Resu
     ados_protocol::sidecar::write_json_atomic(path, &snapshot_to_json(snapshot), 0o644)
 }
 
-/// Read the persisted PIC snapshot JSON from `path`, or `None` when the file is
-/// absent / unreadable / malformed. The value is the `get_state` shape a reader
-/// projects directly (no struct round-trip needed by the consumers).
-pub fn read_snapshot(path: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    // Best-effort schema-drift signal: an older agent's file has no `version`
-    // key and reads back as 0, which warns but is still used. Never a reject.
-    let got = value.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
-    ados_protocol::sidecar::check_sidecar_version("pic-state", got, PIC_STATE_SIDECAR_VERSION);
-    Some(value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,7 +105,7 @@ mod tests {
         arb.claim("op-a", None, false);
         write_snapshot(&path, &arb.get_state()).unwrap();
 
-        let v = read_snapshot(&path).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(v["state"], "claimed");
         assert_eq!(v["claimed_by"], "op-a");
         assert_eq!(v["claim_counter"], 1);
@@ -129,14 +116,5 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().contains(".tmp"));
         assert!(!stray);
-    }
-
-    #[test]
-    fn read_missing_or_malformed_is_none() {
-        assert!(read_snapshot(Path::new("/nonexistent/pic-state.json")).is_none());
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("pic-state.json");
-        std::fs::write(&path, b"not json").unwrap();
-        assert!(read_snapshot(&path).is_none());
     }
 }

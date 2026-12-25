@@ -26,7 +26,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub use ados_hid::buttons::board_button_pins;
 use ados_hid::buttons::{
     board_pins_or_default, default_button_mapping, merge_mapping, BUTTON_PINS,
 };
@@ -284,24 +283,6 @@ mod tests {
             .expect("timestamp is not load-bearing for dispatch");
         assert_eq!(ev.timestamp_ms, 0);
         assert_eq!(ev.action.as_deref(), Some("back"));
-    }
-
-    #[test]
-    fn board_buttons_block_overrides_the_fixed_pins() {
-        assert_eq!(
-            board_button_pins(
-                r#"{"name":"example-oem board","buttons":{"up":17,"down":27,"select":22,"back":23}}"#
-            ),
-            Some([17, 27, 22, 23])
-        );
-        assert_eq!(
-            board_button_pins(r#"{"board":{"buttons":{"up":1,"down":2,"select":3,"back":4}}}"#),
-            Some([1, 2, 3, 4])
-        );
-        // No block, or an incomplete one, keeps the fixed pins.
-        assert_eq!(board_button_pins(r#"{"name":"x"}"#), None);
-        assert_eq!(board_button_pins(r#"{"buttons":{"up":17}}"#), None);
-        assert_eq!(ButtonLayout::default().pins, BUTTON_PINS);
     }
 
     #[test]

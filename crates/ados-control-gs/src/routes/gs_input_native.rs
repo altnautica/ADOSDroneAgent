@@ -18,6 +18,7 @@
 
 use std::path::Path;
 
+use ados_protocol::commands::HidCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -26,7 +27,7 @@ use serde_json::{json, Value};
 
 use ados_hid::pilot_input::bindings::{ControlsDoc, DocError};
 use ados_hid::pilot_input::rc::RcSettings;
-use ados_hid::pilot_input::status::{read_control_mode, wall_ms, GsInputState};
+use ados_link_model::control_mode::{read_control_mode, wall_ms, GsInputState};
 
 use ados_control_core::state::AppState;
 
@@ -67,7 +68,7 @@ pub async fn get_input(State(state): State<AppState>) -> Response {
     let side = state
         .paths
         .run_dir
-        .join(ados_hid::pilot_input::status::GS_INPUT_STATE);
+        .join(ados_protocol::paths::GS_INPUT_STATE_JSON);
     let gs_input = crate::routes::gs_input_read::gs_input_json_path(&state);
     Json(input_body(&side, &gs_input, wall_ms())).into_response()
 }
@@ -95,7 +96,9 @@ pub async fn put_bindings(State(state): State<AppState>, Json(doc): Json<Control
         return refused(&e);
     }
     let sock = state.paths.run_dir.join(ados_protocol::paths::HID_CMD_SOCK);
-    let req = json!({"op": "set_bindings", "doc": doc});
+    let req = HidCommand::SetBindings {
+        doc: Some(json!(doc)),
+    };
     match ados_control_core::ipc::cmd::roundtrip_object(
         &sock,
         &req,
@@ -137,7 +140,9 @@ pub async fn put_rc(State(state): State<AppState>, Json(rc): Json<RcSettings>) -
         return rc_refused(&m);
     }
     let sock = state.paths.run_dir.join(ados_protocol::paths::HID_CMD_SOCK);
-    let req = json!({"op": "set_rc", "rc": rc});
+    let req = HidCommand::SetRc {
+        rc: Some(json!(rc)),
+    };
     match ados_control_core::ipc::cmd::roundtrip_object(
         &sock,
         &req,
@@ -167,7 +172,7 @@ pub async fn put_rc(State(state): State<AppState>, Json(rc): Json<RcSettings>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ados_hid::pilot_input::status::{ControlMode, Controller, ModeSource};
+    use ados_link_model::control_mode::{ControlMode, Controller, ModeSource};
 
     #[test]
     fn fresh_sidecar_reports_native_sticks_and_the_controller() {

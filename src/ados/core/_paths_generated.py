@@ -66,6 +66,7 @@ CAMERA_USB_RECOVERY_JSON = "camera-usb-recovery.json"
 CAMERA_USB_RECOVERY_MAX_AGE_MS = 60000
 JANITOR_JSON = "janitor.json"
 PIC_STATE_JSON = "pic-state.json"
+PIC_STATE_MAX_AGE_MS = 20000
 GROUND_STATION_INPUT_JSON = "ground-station-input.json"
 GPIO_OUTPUT_JSON = "gpio-output.json"
 BOARD_JSON = "board.json"
@@ -94,9 +95,19 @@ GNSS_JSON = "gnss.json"
 GNSS_MAX_AGE_MS = 5000
 CAPTURE_STORAGE_JSON = "capture-storage.json"
 CAPTURE_STORAGE_MAX_AGE_MS = 30000
+VISION_STATUS_JSON = "vision-status.json"
+VISION_STATUS_MAX_AGE_MS = 10000
+MISSION_MIRROR_JSON = "mission-mirror.json"
+PEER_BACKFILL_JSON = "peer-backfill.json"
+GROUND_PRESENCE_LISTENER_JSON = "ground-presence-listener.json"
+RADIO_FLEET_APPLY_JSON = "radio-fleet-apply.json"
+GS_INPUT_STATE_JSON = "gs-input-state.json"
+GS_INPUT_STATE_MAX_AGE_MS = 3000
+GROUND_STATION_UPLINK_JSON = "ground-station-uplink.json"
+GROUND_STATION_MODEM_JSON = "ground-station-modem.json"
+GROUND_STATION_WIFI_CLIENT_JSON = "ground-station-wifi-client.json"
+PROFILE_DETECT_JSON = "profile-detect.json"
 
-API_INTERNAL_SOCK = "api-internal.sock"
-AUX_CMD_SOCK = "aux-cmd.sock"
 AUX_RPC_RESPONSES_SOCK = "aux-rpc-responses.sock"
 BUTTONS_SOCK = "buttons.sock"
 CAMERA_POSE_SOCK = "camera-pose.sock"
@@ -128,6 +139,18 @@ VISION_SOCK = "vision.sock"
 WFB_CMD_SOCK = "wfb-cmd.sock"
 WIFI_CMD_SOCK = "wifi-cmd.sock"
 PLUGIN_EVENTS_SOCK = "_events.sock"
+PLUGIN_CONTROL_SOCK = "_control.sock"
+CONTROL_SOCK = "control.sock"
+VISION_DETECTIONS_SOCK = "vision-detections.sock"
+VISION_FRAMES_SOCK = "vision-frames.sock"
+VISION_DEPTH_SOCK = "vision-depth.sock"
+VISION_DEPTH_FRAMES_SOCK = "vision-depth-frames.sock"
+VISION_SUBJECT_SOCK = "vision-subject.sock"
+VISION_RKNN_SOCK = "vision-rknn.sock"
+VISION_HAILO_SOCK = "vision-hailo.sock"
+VISION_TAP_MAIN_SOCK = "vision-tap-main.sock"
+SIMCLOCK_RELAY_SOCK = "relay.sock"
+SIMCLOCK_PARTICIPANTS_SOCK = "participants.sock"
 
 SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "offload-link": {"path": "/run/ados/offload-link.json", "max_age_ms": None, "writer": "ados-plugin-host"},
@@ -160,7 +183,7 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "video-profile": {"path": "/run/ados/video-profile.json", "max_age_ms": None, "writer": "ados-video"},
     "camera-usb-recovery": {"path": "/run/ados/camera-usb-recovery.json", "max_age_ms": 60000, "writer": "ados-supervisor"},
     "janitor": {"path": "/run/ados/janitor.json", "max_age_ms": None, "writer": "ados-supervisor"},
-    "pic-state": {"path": "/run/ados/pic-state.json", "max_age_ms": None, "writer": "ados-hid"},
+    "pic-state": {"path": "/run/ados/pic-state.json", "max_age_ms": 20000, "writer": "ados-hid"},
     "ground-station-input": {"path": "/etc/ados/ground-station-input.json", "max_age_ms": None, "writer": "ados-hid"},
     "gpio-output": {"path": "/run/ados/gpio-output.json", "max_age_ms": None, "writer": "ados-gpio"},
     "board": {"path": "/run/ados/board.json", "max_age_ms": None, "writer": "ados-hal-probe"},
@@ -174,7 +197,7 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "lcd-latency": {"path": "/run/ados/lcd-latency.json", "max_age_ms": 10000, "writer": "ados-video"},
     "lcd-fb-stats": {"path": "/run/ados/lcd-fb-stats.json", "max_age_ms": 10000, "writer": "ados-display"},
     "lcd-state": {"path": "/run/ados/lcd-state.json", "max_age_ms": None, "writer": "ados-display"},
-    "lcd-page-request": {"path": "/run/ados/lcd-page-request.json", "max_age_ms": None, "writer": "ados-api"},
+    "lcd-page-request": {"path": "/run/ados/lcd-page-request.json", "max_age_ms": None, "writer": "ados-control"},
     "lcd-plugin-page": {"path": "/run/ados/lcd-plugin-page.json", "max_age_ms": None, "writer": "ados-plugin-host"},
     "lcd-plugin-tap": {"path": "/run/ados/lcd-plugin-tap.json", "max_age_ms": None, "writer": "ados-display"},
     "clock": {"path": "/run/ados/sensing/clock.json", "max_age_ms": 5000, "writer": "ados-clock"},
@@ -182,11 +205,19 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "sensorhub": {"path": "/run/ados/sensorhub.json", "max_age_ms": 5000, "writer": "ados-sensorhub"},
     "gnss": {"path": "/run/ados/gnss.json", "max_age_ms": 5000, "writer": "ados-gnss"},
     "capture-storage": {"path": "/run/ados/capture-storage/capture-storage.json", "max_age_ms": 30000, "writer": "ados-supervisor"},
+    "vision-status": {"path": "/run/ados/vision-status.json", "max_age_ms": 10000, "writer": "ados-vision"},
+    "mission-mirror": {"path": "/run/ados/mission-mirror.json", "max_age_ms": None, "writer": "ados-mavlink-router"},
+    "peer-backfill": {"path": "/run/ados/peer-backfill.json", "max_age_ms": None, "writer": "ados-radio"},
+    "ground-presence-listener": {"path": "/run/ados/ground-presence-listener.json", "max_age_ms": None, "writer": "ados-groundlink"},
+    "radio-fleet-apply": {"path": "/run/ados/radio-fleet-apply.json", "max_age_ms": None, "writer": "ados-control"},
+    "gs-input-state": {"path": "/run/ados/gs-input-state.json", "max_age_ms": 3000, "writer": "ados-hid"},
+    "ground-station-uplink": {"path": "/etc/ados/ground-station-uplink.json", "max_age_ms": None, "writer": "ados-net, ados-control"},
+    "ground-station-modem": {"path": "/etc/ados/ground-station-modem.json", "max_age_ms": None, "writer": "ados-net"},
+    "ground-station-wifi-client": {"path": "/etc/ados/ground-station-wifi-client.json", "max_age_ms": None, "writer": "ados-net"},
+    "profile-detect": {"path": "/run/ados/profile-detect.json", "max_age_ms": None, "writer": "ados-control"},
 }
 
 SOCKET_PATHS: dict[str, dict[str, str]] = {
-    "api-internal": {"path": "/run/ados/api-internal.sock", "owner": "ados-api"},
-    "aux-cmd": {"path": "/run/ados/aux-cmd.sock", "owner": "ados-radio"},
     "aux-rpc-responses": {"path": "/run/ados/aux-rpc-responses.sock", "owner": "ados-control"},
     "buttons": {"path": "/run/ados/buttons.sock", "owner": "ados-hid"},
     "camera-pose": {"path": "/run/ados/camera-pose.sock", "owner": "ados-mavlink-router"},
@@ -218,6 +249,20 @@ SOCKET_PATHS: dict[str, dict[str, str]] = {
     "wfb-cmd": {"path": "/run/ados/wfb-cmd.sock", "owner": "ados-radio"},
     "wifi-cmd": {"path": "/run/ados/wifi-cmd.sock", "owner": "ados-net"},
     "plugin-events": {"path": "/run/ados/plugin-host/_events.sock", "owner": "ados-plugin-host"},
+    "plugin-control": {"path": "/run/ados/plugin-host/_control.sock", "owner": "ados-plugin-host"},
+    "control": {"path": "/run/ados/control.sock", "owner": "ados-control"},
+    "vision-detections": {"path": "/run/ados/vision-detections.sock", "owner": "ados-vision"},
+    "vision-frames": {"path": "/run/ados/vision-frames.sock", "owner": "ados-vision"},
+    "vision-depth": {"path": "/run/ados/vision-depth.sock", "owner": "ados-vision"},
+    "vision-depth-frames": {"path": "/run/ados/vision-depth-frames.sock", "owner": "ados-vision"},
+    "vision-subject": {"path": "/run/ados/vision-subject.sock", "owner": "ados-vision"},
+    "vision-rknn": {"path": "/run/ados/vision-rknn.sock", "owner": "ados-vision-rknn"},
+    "vision-hailo": {"path": "/run/ados/vision-hailo.sock", "owner": "ados-vision-hailo"},
+    "vision-tap-main": {"path": "/run/ados/vision-tap-main.sock", "owner": "ados-video"},
+    "simclock-relay": {"path": "/run/ados/simclock/relay.sock", "owner": "ados-clock"},
+    "simclock-participants": {"path": "/run/ados/simclock/participants.sock", "owner": "ados-clock"},
+    "plugin-session": {"path": "/run/ados/plugins/<plugin_id>/host.sock", "owner": "ados-plugin-host"},
+    "plugin-http": {"path": "/run/ados/plugin-http/<plugin_id>/http.sock", "owner": "plugin"},
 }
 
 

@@ -27,9 +27,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ados_groundlink::daemon::{run_desktop, DirectHost};
+use ados_link_model::config::WfbConfig;
 use ados_mavlink_router::aux_uplink::{self, AuxUplinkSender};
 use ados_protocol::mavlink_ingest::MavlinkIngest;
-use ados_radio::config::WfbConfig;
 use args::Command;
 
 fn main() -> ExitCode {

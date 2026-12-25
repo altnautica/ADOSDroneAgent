@@ -11,9 +11,7 @@ use ados_protocol::paths::run_dir;
 use ados_vision_engine::backend::{select_backend, BackendPrefs};
 use ados_vision_engine::cameras::{camera_specs, needs_triggers, CameraSpec, SourceFactory};
 use ados_vision_engine::config::{DepthPlan, VisionConfig};
-use ados_vision_engine::daemon_support::{
-    backoff, board_soc, init_tracing, reopen_pause, sd_ready, wait_for_shutdown,
-};
+use ados_vision_engine::daemon_support::{backoff, board_soc, reopen_pause};
 use ados_vision_engine::depth::feed;
 use ados_vision_engine::depth_bus;
 use ados_vision_engine::detection_bus;
@@ -32,7 +30,7 @@ use camera::run_camera;
 
 #[tokio::main]
 pub(super) async fn main() {
-    init_tracing();
+    ados_service::logging::init("ados-vision");
 
     let config = VisionConfig::load_from(&ados_protocol::paths::config_path());
     tracing::info!(
@@ -462,9 +460,9 @@ pub(super) async fn main() {
             .run(config.camera_pose_socket_path().into(), cancel.clone()),
     ));
 
-    sd_ready();
+    ados_service::notify::ready();
     tracing::info!("ados-vision ready");
-    wait_for_shutdown().await;
+    ados_service::signals::stop_requested().await;
     tracing::info!("ados-vision stopping");
     cancel.trigger();
     if let Some(t) = trigger_task {

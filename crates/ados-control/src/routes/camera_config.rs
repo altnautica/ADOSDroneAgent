@@ -11,7 +11,7 @@
 //! stream, an unassigned discovered device, plugin-owned, or offline.
 //!
 //! Both routes are native (RUST-FIRST): the read merges three on-disk sidecars
-//! with no per-request subprocess (the Python HAL writes the discovery sidecar at
+//! with no per-request subprocess (the video service writes the discovery sidecar at
 //! enumeration time), and the write dials the supervisor's video command socket
 //! directly. The read degrades to `{"cameras": []}` (guaranteed 200) when the
 //! sidecars are absent, the same posture the status route takes.
@@ -19,6 +19,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use ados_protocol::commands::VideoSourceCommand;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -40,9 +41,8 @@ use reconcile::*;
 // Path seam.
 // ---------------------------------------------------------------------------
 
-/// The discovery sidecar the Python camera enumeration writes
-/// (`/run/ados/cameras-discovered.json`). Matches the Python
-/// `cameras_discovered_path()`.
+/// The discovery sidecar the video service's camera probe writes
+/// (`/run/ados/cameras-discovered.json`).
 fn discovered_path() -> PathBuf {
     paths::run_path("cameras-discovered")
 }
@@ -208,11 +208,9 @@ pub async fn put_video_cameras(Json(mut body): Json<PutCamerasBody>) -> Response
     if let Err(msg) = validate_cameras(&body.cameras) {
         return detail(StatusCode::BAD_REQUEST, msg);
     }
-    let request = json!({
-        "op": "video.cameras.set",
-        "owner": "operator",
-        "cameras": body.cameras,
-    });
+    let request = VideoSourceCommand::CamerasSet {
+        cameras: Some(Value::Array(body.cameras)),
+    };
     match video_cmd(&request, &video_cmd_sock()).await {
         VideoCmd::Reply(reply) => classify_video_reply(reply),
         VideoCmd::Unavailable => detail(
@@ -319,7 +317,7 @@ enum VideoCmd {
 
 /// Send one newline-terminated JSON request to the video command socket and read one
 /// newline-terminated JSON reply. `sock` is injectable so a test points it at a stub.
-async fn video_cmd(request: &Value, sock: &Path) -> VideoCmd {
+async fn video_cmd(request: &(impl serde::Serialize + ?Sized), sock: &Path) -> VideoCmd {
     /// The supervisor persists the leg list and restarts the pipeline before it
     /// replies, so the deadline covers a pipeline restart.
     const VIDEO_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -426,9 +424,14 @@ fn declared_legs(cfg: &RosterVideoConfig, has_discovered: bool) -> Vec<CameraLeg
 /// Read + parse the discovery sidecar, or an empty list on any read/parse failure
 /// (an absent sidecar on a fresh boot, a dev host with no runtime dir).
 fn load_discovered(path: &Path) -> Vec<DiscoveredCamera> {
-    ados_control_core::sidecar::read_typed::<DiscoveredSnapshot>(path)
-        .map(|s| s.cameras)
-        .unwrap_or_default()
+    ados_protocol::sidecar::read_fresh_from::<DiscoveredSnapshot>(
+        path,
+        "cameras-discovered",
+        std::time::SystemTime::now(),
+    )
+    .fresh()
+    .map(|s| s.cameras)
+    .unwrap_or_default()
 }
 
 /// The discovery sidecar's camera entries exactly as the HAL enumeration wrote
@@ -437,7 +440,11 @@ fn load_discovered(path: &Path) -> Vec<DiscoveredCamera> {
 /// what is plugged in rather than reconcile it into the roster. Empty on any
 /// read/parse failure, like [`load_discovered`].
 pub(crate) fn discovered_camera_entries() -> Vec<Map<String, Value>> {
-    let Some(mut doc) = ados_control_core::sidecar::read_object(&discovered_path()) else {
+    let Some(mut doc) = ados_control_core::sidecar::read_object(
+        &discovered_path(),
+        "cameras-discovered",
+        std::time::SystemTime::now(),
+    ) else {
         return Vec::new();
     };
     match doc.remove("cameras") {

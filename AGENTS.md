@@ -3,9 +3,9 @@
 Agent instructions for ADOS Drone Agent, the open-source hybrid Rust/Python
 agent for drone companion computers and ground-station Linux nodes. The Rust
 workspace under `crates/` owns the flight-critical services; the Python runtime
-under `src/ados/` owns AI and vision inference, the HAL bootstrap glue, the
-plugin runtime, the SDK and the residual HTTP surface. The CLI, the installer,
-HAL profiles and the plugin host each have a half on both sides, so check which
+under `src/ados/` owns AI and vision inference, the board profiles, the
+plugin runtime and the SDK. The CLI, the installer
+and the plugin host each have a half on both sides, so check which
 one you are in. Keep changes deterministic, typed, testable without hardware
 and safe to apply through the normal install or upgrade path.
 
@@ -15,8 +15,7 @@ and safe to apply through the normal install or upgrade path.
   `members` list is the crate set): run `cargo` from `crates/`; there is no
   manifest at the repository root.
 - Python 3.11+, Click, Pydantic, Rich, structlog, systemd-oriented services.
-  FastAPI is the residual HTTP surface behind the native front, not the primary
-  API layer.
+  There is no Python HTTP server: every route is native.
 - Version source of truth: `src/ados/__init__.py`; bump it when a shipped
   behavior change is intended.
 
@@ -53,8 +52,7 @@ CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo test -p ados-planning --test forest
 
 Crate and module map: `CONTRIBUTING.md` § Architecture Overview. Fixed points:
 
-- `crates/ados-control/` is the native front on `:8080`; `src/ados/api/` is the
-  residual surface behind it.
+- `crates/ados-control/` serves every HTTP route, on `:8080`.
 - `crates/ados-protocol/contracts.toml` holds the wire contracts and their
   version registry; generated Rust, Python and TypeScript types are asserted
   against it.
@@ -66,8 +64,8 @@ Crate and module map: `CONTRIBUTING.md` § Architecture Overview. Fixed points:
 - The dashboard and cockpit SPAs (`dashboard/`, `cockpit/`, shared
   `web-shared/`; one npm workspace, `npm install` at the repo root) ship as
   committed bundles in `src/ados/{dashboard,cockpit}/static/`.
-- `docs/api-surface.md` is the generated table of every HTTP route and which
-  half serves it: regenerate with `scripts/gen-api-surface.py`, never
+- `docs/api-surface.md` is the generated table of every HTTP route:
+  regenerate with `scripts/gen-api-surface.py`, never
   hand-edit. A crate test fails when the native section drifts from the router,
   and `scripts/check-api-surface.py` fails when a client calls a path the table
   does not carry.

@@ -779,8 +779,8 @@ fn the_event_detail_is_bland_and_carries_the_episode() {
     assert_eq!(RearmEvent::Cleared.state(), "cleared");
 }
 
-#[tokio::test]
-async fn a_stale_stats_file_reads_as_no_signal() {
+#[test]
+fn a_stale_stats_file_reads_as_no_signal() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wfb-stats.json");
     std::fs::write(
@@ -792,23 +792,18 @@ async fn a_stale_stats_file_reads_as_no_signal() {
     // Fresh: a verdict.
     assert!(
         read_signals(BindRole::Drone, &path, Duration::from_secs(30))
-            .await
             .unwrap()
             .unproven
     );
     // A zero-second ceiling makes any file stale: no verdict.
-    assert_eq!(
-        read_signals(BindRole::Drone, &path, Duration::ZERO).await,
-        None
-    );
+    assert_eq!(read_signals(BindRole::Drone, &path, Duration::ZERO), None);
     // An absent file is no verdict either.
     assert_eq!(
         read_signals(
             BindRole::Drone,
             &dir.path().join("missing.json"),
             Duration::from_secs(30)
-        )
-        .await,
+        ),
         None
     );
 }

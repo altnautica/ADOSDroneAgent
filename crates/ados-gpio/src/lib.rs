@@ -1,5 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+pub use ados_protocol::commands::GpioLevel as Level;
+
+use ados_protocol::commands::{self, GpioCommand};
 use serde::{Deserialize, Serialize};
 
 #[cfg(unix)]
@@ -35,26 +38,6 @@ pub const MAX_TOTAL_MS: u64 = 30_000;
 /// from userspace, so a request above this is clamped down rather than
 /// producing a toggle loop the scheduler cannot keep up with.
 pub const MAX_CARRIER_HZ: u32 = 5_000;
-
-/// The logical level a pin is driven to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Level {
-    /// Drive the line low (0).
-    Low,
-    /// Drive the line high (1).
-    High,
-}
-
-impl Level {
-    /// The 0/1 line value this level writes.
-    pub fn value(self) -> u8 {
-        match self {
-            Level::Low => 0,
-            Level::High => 1,
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Beep pattern (software PWM) — pure timing model.
@@ -204,33 +187,6 @@ pub enum Command {
     Status,
 }
 
-/// The raw request wire shape. `op` selects the command; the remaining fields
-/// are optional and validated per op. A `default` chip of 0 matches the common
-/// single-controller board where every line is on `/dev/gpiochip0`.
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    chip: Option<u32>,
-    #[serde(default)]
-    pin: Option<u32>,
-    #[serde(default)]
-    level: Option<Level>,
-    // The beep fields are read wide and clamped in `parse_command`, so a value
-    // out of the narrow field's range (negative, a duty of 300, an hour-long
-    // phase) is corrected rather than failing the parse.
-    #[serde(default)]
-    freq_hz: Option<i64>,
-    #[serde(default)]
-    duty_pct: Option<i64>,
-    #[serde(default)]
-    on_ms: Option<i64>,
-    #[serde(default)]
-    off_ms: Option<i64>,
-    #[serde(default)]
-    cycles: Option<i64>,
-}
-
 /// Clamp a wide request integer into `u32` (negative becomes 0).
 fn clamp_u32(v: i64) -> u32 {
     v.clamp(0, i64::from(u32::MAX)) as u32
@@ -254,57 +210,57 @@ pub enum Parsed {
 /// rejected outright (the operator still gets a bounded beep). An empty line is
 /// a clean `E_BAD_REQUEST`, never a panic.
 pub fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => return Parsed::Error(format!("E_BAD_REQUEST: {e}")),
-    };
-    match req.op.as_str() {
-        "set" => {
-            let pin = match req.pin {
-                Some(p) => p,
-                None => return Parsed::Error("E_MISSING_PIN".to_string()),
+    let missing = |code: &str| Parsed::Error(code.to_string());
+    match commands::parse(line) {
+        Ok(GpioCommand::Set { chip, pin, level }) => {
+            let Some(pin) = pin else {
+                return missing("E_MISSING_PIN");
             };
-            let level = match req.level {
-                Some(l) => l,
-                None => return Parsed::Error("E_MISSING_LEVEL".to_string()),
+            let Some(level) = level else {
+                return missing("E_MISSING_LEVEL");
             };
             Parsed::Cmd(Command::Set {
-                chip: req.chip.unwrap_or(0),
+                chip: chip.unwrap_or(0),
                 pin,
                 level,
             })
         }
-        "beep" => {
-            let pin = match req.pin {
-                Some(p) => p,
-                None => return Parsed::Error("E_MISSING_PIN".to_string()),
+        Ok(GpioCommand::Beep {
+            chip,
+            pin,
+            freq_hz,
+            duty_pct,
+            on_ms,
+            off_ms,
+            cycles,
+        }) => {
+            let Some(pin) = pin else {
+                return missing("E_MISSING_PIN");
             };
             // A beep with no on/off envelope is meaningless; require at least
             // on_ms and a cycle count so a "beep" actually beeps.
-            let on_ms = match req.on_ms {
-                Some(v) => v,
-                None => return Parsed::Error("E_MISSING_ON_MS".to_string()),
+            let Some(on_ms) = on_ms else {
+                return missing("E_MISSING_ON_MS");
             };
-            let cycles = match req.cycles {
-                Some(v) => v,
-                None => return Parsed::Error("E_MISSING_CYCLES".to_string()),
+            let Some(cycles) = cycles else {
+                return missing("E_MISSING_CYCLES");
             };
             let pattern = BeepPattern {
-                freq_hz: clamp_u32(req.freq_hz.unwrap_or(0)),
-                duty_pct: req.duty_pct.unwrap_or(50).clamp(0, 100) as u8,
+                freq_hz: clamp_u32(freq_hz.unwrap_or(0)),
+                duty_pct: duty_pct.unwrap_or(50).clamp(0, 100) as u8,
                 on_ms: clamp_u32(on_ms),
-                off_ms: clamp_u32(req.off_ms.unwrap_or(0)),
+                off_ms: clamp_u32(off_ms.unwrap_or(0)),
                 cycles: clamp_u32(cycles),
             }
             .clamp();
             Parsed::Cmd(Command::Beep {
-                chip: req.chip.unwrap_or(0),
+                chip: chip.unwrap_or(0),
                 pin,
                 pattern,
             })
         }
-        "status" => Parsed::Cmd(Command::Status),
-        other => Parsed::Error(format!("E_UNKNOWN_OP: {other}")),
+        Ok(GpioCommand::Status {}) => Parsed::Cmd(Command::Status),
+        Err(e) => Parsed::Error(e.to_string()),
     }
 }
 

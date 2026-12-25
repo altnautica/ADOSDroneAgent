@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "calib_mtime_ms": {
+      "description": "When the saved fit was written, in unix ms; null when there is none.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "calibrated": {
+      "description": "A fit is saved, and it is newer than the latest start.",
+      "type": "boolean"
+    },
+    "request_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "requested": {
+      "description": "A start is queued and the display service has not taken it yet.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "calibrated",
+    "requested",
+    "request_id",
+    "calib_mtime_ms"
+  ],
+  "title": "CalibrationStatus",
+  "type": "object"
+}

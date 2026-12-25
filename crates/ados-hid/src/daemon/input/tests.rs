@@ -6,6 +6,8 @@ use serde_json::json;
 use tokio::sync::Mutex;
 
 use super::{claim_heartbeat, primary_disconnect_request, CLIENT_HINT, PIC_HEARTBEAT_EVERY};
+use ados_protocol::commands::PicCommand;
+
 use crate::input::{Gamepad, Snapshot};
 use crate::pic_ipc::dispatch;
 
@@ -81,7 +83,9 @@ fn primary_removal_carries_the_holder() {
     let state = json!({"primary_gamepad_id": "evdev-0", "claimed_by": "hdmi-kiosk"});
     assert_eq!(
         primary_disconnect_request(&state, "evdev-0"),
-        Some(json!({"op": "disconnect", "client_id": "hdmi-kiosk"}))
+        Some(PicCommand::Disconnect {
+            client_id: Some("hdmi-kiosk".into())
+        })
     );
 }
 

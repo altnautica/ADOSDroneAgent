@@ -23,7 +23,7 @@ const SIDECAR_REFUSAL_HOLD: Duration = Duration::from_secs(60);
 
 /// How long the engine waits for one inference. A stuck device otherwise holds
 /// the accelerator and freezes every model behind it. Longer than the sidecar's
-/// own limit (`RUN_DEADLINE_S` in `sidecar_protocol.py`), past which it exits
+/// own limit (`RUN_DEADLINE_S` in `sidecar_server.py`), past which it exits
 /// to be restarted.
 const RUN_TIMEOUT: Duration = Duration::from_secs(3);
 

@@ -52,9 +52,11 @@ pub(crate) fn build_mesh_block_at(
     mesh.insert("mesh_capable".to_string(), json!(mesh_capable));
 
     if role == "relay" || role == "receiver" {
-        if let Some(snap) =
-            ados_control_core::sidecar::read_versioned(mesh_state_path, "mesh-state")
-        {
+        if let Some(snap) = ados_control_core::sidecar::read_versioned(
+            mesh_state_path,
+            "mesh-state",
+            std::time::SystemTime::now(),
+        ) {
             mesh.insert(
                 "up".to_string(),
                 json!(snap.get("up").map(json_truthy).unwrap_or(false)),

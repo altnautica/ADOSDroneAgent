@@ -62,9 +62,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ados_protocol::commands::{self, CrsfCommand};
 use ados_protocol::ipc::serve_rpc_supervised;
 use ados_protocol::shutdown::Shutdown;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
@@ -165,29 +165,6 @@ impl ModuleTargets {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    channels: Option<Vec<u16>>,
-    #[serde(default)]
-    index: Option<usize>,
-    #[serde(default)]
-    value: Option<u16>,
-    #[serde(default)]
-    ttl_ms: Option<u64>,
-    #[serde(default)]
-    client_id: Option<String>,
-    #[serde(default)]
-    client_ticket: Option<String>,
-    #[serde(default)]
-    field_index: Option<u8>,
-    #[serde(default)]
-    data: Option<Vec<u8>>,
-    #[serde(default)]
-    module: Option<String>,
-}
-
 /// Serve one-shot requests on the command socket until `shutdown` fires. Run as
 /// its own task from the service main loop. A failed bind is retried until it
 /// succeeds.
@@ -286,14 +263,16 @@ fn requested_ttl(ttl_ms: Option<u64>) -> Duration {
 
 /// Parse + validate one request line. Pure: no I/O, no locks.
 fn parse_command(line: &[u8]) -> Parsed {
-    let req: Request = match serde_json::from_slice(line) {
-        Ok(r) => r,
-        Err(e) => return Parsed::Reply(error_reply(format!("E_BAD_REQUEST: {e}"))),
-    };
-    match req.op.as_str() {
-        "status" => Parsed::Cmd(Command::Status),
-        "set_channels" => {
-            let Some(channels) = req.channels else {
+    match commands::parse(line) {
+        Ok(CrsfCommand::Status {}) => Parsed::Cmd(Command::Status),
+        Ok(CrsfCommand::SetChannels {
+            channels,
+            ttl_ms,
+            client_id,
+            client_ticket,
+            module,
+        }) => {
+            let Some(channels) = channels else {
                 return Parsed::Reply(error_reply("E_MISSING_CHANNELS"));
             };
             let channels: [u16; CHANNEL_COUNT] = match channels.try_into() {
@@ -305,19 +284,26 @@ fn parse_command(line: &[u8]) -> Parsed {
             }
             Parsed::Cmd(Command::SetChannels {
                 channels,
-                ttl: requested_ttl(req.ttl_ms),
+                ttl: requested_ttl(ttl_ms),
                 claim: InjectorClaim {
-                    client_id: req.client_id,
-                    ticket: req.client_ticket,
+                    client_id,
+                    ticket: client_ticket,
                 },
-                module: req.module,
+                module,
             })
         }
-        "set_channel" => {
-            let Some(index) = req.index else {
+        Ok(CrsfCommand::SetChannel {
+            index,
+            value,
+            ttl_ms,
+            client_id,
+            client_ticket,
+            module,
+        }) => {
+            let Some(index) = index else {
                 return Parsed::Reply(error_reply("E_MISSING_INDEX"));
             };
-            let Some(value) = req.value else {
+            let Some(value) = value else {
                 return Parsed::Reply(error_reply("E_MISSING_VALUE"));
             };
             if index >= CHANNEL_COUNT {
@@ -329,19 +315,19 @@ fn parse_command(line: &[u8]) -> Parsed {
             Parsed::Cmd(Command::SetChannel {
                 index,
                 value,
-                ttl: requested_ttl(req.ttl_ms),
+                ttl: requested_ttl(ttl_ms),
                 claim: InjectorClaim {
-                    client_id: req.client_id,
-                    ticket: req.client_ticket,
+                    client_id,
+                    ticket: client_ticket,
                 },
-                module: req.module,
+                module,
             })
         }
-        "param_write" => {
-            let Some(field_index) = req.field_index else {
+        Ok(CrsfCommand::ParamWrite { field_index, data }) => {
+            let Some(field_index) = field_index else {
                 return Parsed::Reply(error_reply("E_MISSING_FIELD_INDEX"));
             };
-            let data = req.data.unwrap_or_default();
+            let data = data.unwrap_or_default();
             if data.len() > MAX_PARAM_DATA {
                 return Parsed::Reply(error_reply(format!(
                     "E_PARAM_DATA_TOO_LARGE: {} > {MAX_PARAM_DATA}",
@@ -350,7 +336,7 @@ fn parse_command(line: &[u8]) -> Parsed {
             }
             Parsed::Cmd(Command::ParamWrite { field_index, data })
         }
-        other => Parsed::Reply(error_reply(format!("E_UNKNOWN_OP: {other}"))),
+        Err(e) => Parsed::Reply(e.reply()),
     }
 }
 

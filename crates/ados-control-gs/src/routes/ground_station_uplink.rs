@@ -26,14 +26,15 @@
 //! Replies: `200 {ok: true, state}` or `{error: "E_…", detail: "<one sentence>"}`.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
+use ados_protocol::commands::GroundlinkCommand;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::wire::Reply;
 
@@ -133,11 +134,7 @@ fn now_ms() -> i64 {
 /// ground transmits now.
 pub fn uplink_view(run_dir: &Path) -> Value {
     let path = run_dir.join(ados_protocol::paths::WFB_STATS_JSON);
-    let window = Some(Duration::from_secs_f64(
-        crate::routes::gs_status::SNAPSHOT_FRESH_S,
-    ));
-    ados_protocol::sidecar::read_fresh_at::<Map<String, Value>>(&path, window, SystemTime::now())
-        .fresh()
+    ados_control_core::sidecar::read_object(&path, "wfb-stats", SystemTime::now())
         .and_then(|m| m.get("uplink").cloned())
         .filter(Value::is_object)
         .unwrap_or(Value::Null)
@@ -231,7 +228,7 @@ pub async fn post_uplink(
             };
             // A bind stops the radio service, so its own E_BIND_ACTIVE
             // refusal never answers: read the bind sentinel here.
-            if req.op == "take" && ados_supervisor::bind::orchestrator::read_sentinel_active() {
+            if req.op == "take" && ados_link_model::bind_state::bind_active() {
                 return Err(refusal(
                     status_for("E_BIND_ACTIVE"),
                     "E_BIND_ACTIVE",
@@ -256,31 +253,29 @@ pub fn phone_command(
     req: &UplinkRequest,
     fingerprint: &str,
     peer_ip: Option<std::net::IpAddr>,
-) -> Value {
+) -> GroundlinkCommand {
     if req.op == "give_back" {
-        return json!({
-            "op": "uplink_give_back",
-            "holder_device_id": req.holder_device_id,
-            "phone_key": fingerprint,
-        });
+        return GroundlinkCommand::UplinkGiveBack {
+            holder_device_id: req.holder_device_id.clone(),
+            phone_key: Some(fingerprint.to_string()),
+        };
     }
     let yield_url = match (peer_ip, req.yield_port) {
         (Some(ip), Some(port)) if port != 0 => Some(sign::yield_url(ip, port)),
         _ => None,
     };
-    json!({
-        "op": "uplink_take",
-        "holder_device_id": req.holder_device_id,
-        "holder_name": req.holder_name,
-        "phone_key": fingerprint,
-        "yield_url": yield_url,
-    })
+    GroundlinkCommand::UplinkTake {
+        holder_device_id: req.holder_device_id.clone(),
+        holder_name: req.holder_name.clone(),
+        phone_key: Some(fingerprint.to_string()),
+        yield_url,
+    }
 }
 
 /// Transition 3: tell the holder first, wait up to [`sign::YIELD_TIMEOUT`] for
 /// it to stop, then transmit.
 async fn take_back() -> Reply<UplinkReply> {
-    let Some(status) = groundlink_cmd_roundtrip(&json!({"op": "uplink_status"})).await else {
+    let Some(status) = groundlink_cmd_roundtrip(&GroundlinkCommand::UplinkStatus {}).await else {
         return reply_from(None);
     };
     let mut phone_confirmed = false;
@@ -306,14 +301,13 @@ async fn take_back() -> Reply<UplinkReply> {
 /// `status` named, the one the route told (none when the box was
 /// transmitting): the radio service refuses it if another phone holds the
 /// uplink by then, so the box never starts on top of a phone it did not tell.
-pub fn take_back_command(status: &Value, phone_confirmed: bool) -> Value {
+pub fn take_back_command(status: &Value, phone_confirmed: bool) -> GroundlinkCommand {
     let told = match status.get("state").and_then(Value::as_str) {
-        Some("standby") => status.get("holder_phone_key").cloned(),
+        Some("standby") => status.get("holder_phone_key").and_then(Value::as_str),
         _ => None,
     };
-    json!({
-        "op": "uplink_take_back",
-        "phone_key": told.unwrap_or(Value::Null),
-        "phone_confirmed": phone_confirmed,
-    })
+    GroundlinkCommand::UplinkTakeBack {
+        phone_key: told.map(str::to_string),
+        phone_confirmed: Some(phone_confirmed),
+    }
 }

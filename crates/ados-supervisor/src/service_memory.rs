@@ -16,7 +16,7 @@
 //! totals add up sensibly and a multi-process unit (the video orchestrator plus
 //! its ffmpeg and mediamtx children) is summed correctly.
 //!
-//! This is the durable counterpart to the process-local PSS scan the FastAPI
+//! This is the durable counterpart to the process-local PSS scan the front's
 //! `/api/services` route runs on demand: the supervisor runs as root with the
 //! whole `/proc` tree readable and a steady polling cadence, so it samples the
 //! same grouped sum continuously and ships one metric per unit to the logging

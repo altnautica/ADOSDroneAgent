@@ -293,8 +293,8 @@ pub async fn handle_control_frame_on<P: ControlPort>(
                 ctx.slot,
             );
         }
-        ados_radio::hop::caps::RADIO_CAPS_LEN => {
-            if let Some(c) = ados_radio::hop::caps::parse_radio_caps(frame, pair_key) {
+        ados_link_model::hop::caps::RADIO_CAPS_LEN => {
+            if let Some(c) = ados_link_model::hop::caps::parse_radio_caps(frame, pair_key) {
                 let theirs = cache.caps().observe(c, std::time::Instant::now());
                 if let Some(follower) = follower.filter(|_| theirs) {
                     follower.drone_heard(None);
@@ -313,7 +313,7 @@ fn verified_beacon(
     frame: &[u8],
     pair_key: &[u8; 32],
     own_device_id: &str,
-) -> Option<ados_radio::hop::PeerPresence> {
+) -> Option<ados_link_model::hop::PeerPresence> {
     let peer = parse_presence_beacon(frame, pair_key)?;
     if !own_device_id.is_empty() {
         let own_trunc: String = own_device_id.chars().take(16).collect();

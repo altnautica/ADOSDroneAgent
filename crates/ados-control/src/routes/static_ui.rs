@@ -5,7 +5,7 @@
 //! repo. The installer stages them into `/opt/ados/share/dashboard` and
 //! `/opt/ados/share/cockpit`; this front serves them from there (or from
 //! `ADOS_DASHBOARD_DIR` / `ADOS_COCKPIT_DIR`), so the operator UI does not depend
-//! on the residual Python process or its virtualenv.
+//! on any other process.
 //!
 //! - The dashboard is client-routed: a path that names no file and does not look
 //!   like an asset (no `.` in its last segment, not under `assets/`) gets

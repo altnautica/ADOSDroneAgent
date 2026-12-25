@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
 
-use ados_protocol::sidecar::{read_fresh_at, Reading};
+use ados_protocol::sidecar::read_fresh_from;
 
 /// How stale a sidecar may be before a reader treats it as absent: the registry
 /// window for `plugin-state`. A plugin that stops publishing (disabled / crashed
@@ -61,8 +61,5 @@ pub fn read_plugin_sidecar(
         return None;
     }
     let path = socket_dir.join(format!("{plugin_id}-state.json"));
-    match read_fresh_at::<Map<String, Value>>(&path, Some(STALE_AFTER), now) {
-        Reading::Fresh(doc) => Some(doc),
-        _ => None,
-    }
+    read_fresh_from(&path, "plugin-state", now).fresh()
 }

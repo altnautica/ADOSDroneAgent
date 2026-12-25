@@ -73,23 +73,22 @@ fn a_fleet_assignment_needs_both_halves() {
 fn the_start_bind_request_parses_the_fleet_assignment() {
     // The wire seam: the GCS forwards the slot the ground station's registry
     // just issued, and an older caller that omits both fields still parses.
-    let with: Request = serde_json::from_slice(
-        br#"{"op":"start_bind","role":"drone","fleet_id":4,"fleet_slot":9}"#,
-    )
-    .unwrap();
+    let fleet = |line: &[u8]| match commands::parse(line) {
+        Ok(SupervisorCommand::StartBind {
+            fleet_id,
+            fleet_slot,
+            ..
+        }) => fleet_from_request(fleet_id, fleet_slot),
+        other => panic!("not a start_bind: {other:?}"),
+    };
     assert_eq!(
-        fleet_from_request(with.fleet_id, with.fleet_slot),
+        fleet(br#"{"op":"start_bind","role":"drone","fleet_id":4,"fleet_slot":9}"#),
         Some(FleetIdentity {
             fleet_id: 4,
             fleet_slot: 9
         })
     );
-    let without: Request =
-        serde_json::from_slice(br#"{"op":"start_bind","role":"drone"}"#).unwrap();
-    assert_eq!(
-        fleet_from_request(without.fleet_id, without.fleet_slot),
-        None
-    );
+    assert_eq!(fleet(br#"{"op":"start_bind","role":"drone"}"#), None);
 }
 
 #[tokio::test(start_paused = true)]

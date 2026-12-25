@@ -28,15 +28,15 @@ use tokio::net::UnixListener;
 #[cfg(unix)]
 use crate::process::ManagedProcess;
 #[cfg(unix)]
-use crate::profile::ipc::APPLY_TIMEOUT;
-#[cfg(unix)]
-use crate::profile::lease::{LeaseGuard, VISION_LEASE_HOLDER};
+use crate::profile::lease::LeaseGuard;
 #[cfg(unix)]
 use crate::profile::EncoderControl;
 #[cfg(unix)]
 use crate::tap::{serve_tap_session, TapSessionEnd};
 #[cfg(unix)]
 use crate::wfb_tee::{drain_wfb_tee_stderr, ProgressTracker};
+#[cfg(unix)]
+use ados_link_model::encoder::{APPLY_TIMEOUT, VISION_LEASE_HOLDER};
 
 /// Fixed wait before the decoder is respawned after it exited, stalled or
 /// failed to spawn.
@@ -177,9 +177,9 @@ mod tests {
     use super::*;
     use crate::config::CameraConfig;
     use crate::profile::lease::test_support::spawn_applier;
-    use crate::profile::lease::LeaseView;
-    use crate::profile::VideoProfile;
     use crate::tap::bind_vision_tap;
+    use ados_link_model::encoder::LeaseView;
+    use ados_link_model::encoder::VideoProfile;
     use ados_protocol::tap::{decode_tap_header, TAP_HEADER_LEN};
     use tokio::io::AsyncReadExt;
 

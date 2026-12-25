@@ -1,11 +1,11 @@
-//! The auth decision for PROXIED (non-native) routes.
+//! The auth decision of the posture lane: the setup routes, HLS playback, the
+//! operator UI and every path outside the route table.
 //!
-//! The native front already authenticates the routes it serves itself
-//! (`crate::serve::tcp_edge`). The routes it does NOT serve fall through to
-//! the reverse proxy. This module is the auth decision the front runs on a
-//! proxied request before forwarding it, so the front is the single
-//! authenticator for the whole surface; the residual Python carries no auth
-//! layer of its own.
+//! The LAN edge (`crate::serve::tcp_edge`) gates the rest of the native
+//! surface itself. The setup routes carry their own rules (a setup token, a
+//! credential for the cloud posture even while unpaired), and a path nobody
+//! serves must not answer an unauthenticated peer differently, so both are
+//! decided here before the request runs.
 //!
 //! Two auth gates run in order:
 //!
@@ -52,10 +52,8 @@ pub const DEFAULT_SETUP_TOKEN_PATH: &str = "/etc/ados/secrets/setup-token";
 /// `/docs`, `/redoc` and `/openapi.json` are NOT here. They enumerated the
 /// agent's entire route surface — including every path this file then tries
 /// to gate — to any unauthenticated peer, which is a map of the attack
-/// surface handed out for free. The residual FastAPI app now constructs with
-/// `docs_url=None, redoc_url=None, openapi_url=None`, so they do not exist
-/// to serve; keeping them exempt here would only have re-opened them the
-/// moment someone re-enabled the app's defaults.
+/// surface handed out for free. The agent serves no such page, and an
+/// exemption here would open the first one that appeared.
 ///
 /// `/api/v1/setup/status` is NOT here: it reports LAN addresses, public tunnel
 /// URLs, the backend and the MAVLink WebSocket URL, which is reconnaissance
@@ -63,8 +61,7 @@ pub const DEFAULT_SETUP_TOKEN_PATH: &str = "/etc/ados/secrets/setup-token";
 /// it to the setup wizard; once paired it needs a credential like any route.
 ///
 /// The pairing handshake (`/api/pairing/info`, `/code`, `/claim`) is not here
-/// either: those routes are native, so the edge admits them as public routes
-/// and this proxied-lane decision never sees them.
+/// either: the edge admits those as public routes before this decision.
 const EXEMPT_PATHS: &[&str] = &["/"];
 
 /// Cosmetic setup-wizard mutations. Open on an unpaired node, or with the
@@ -113,7 +110,7 @@ const DIGEST_SIGNED_ROUTES: &[&str] = &[
     "/api/vision/models/upload",
 ];
 
-/// The auth decision for a PROXIED route, holding the live security posture +
+/// The posture lane's auth decision, holding the live security posture +
 /// the shared replay detector + the setup-token path. Built once at startup and
 /// shared behind an `Arc` in the edge state.
 pub struct ProxiedAuth {

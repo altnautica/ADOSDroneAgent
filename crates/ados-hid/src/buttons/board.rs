@@ -80,8 +80,6 @@ impl ButtonLine {
 /// event name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ButtonsSkip {
-    /// The sidecar is missing or does not parse.
-    SidecarUnreadable,
     /// The board declares no buttons and is not a Raspberry Pi.
     NotDeclared,
     /// The board declares buttons but its GPIO numbering is unknown.
@@ -94,7 +92,6 @@ impl ButtonsSkip {
     /// The structured log event name for this skip.
     pub fn event(&self) -> &'static str {
         match self {
-            Self::SidecarUnreadable => "board_sidecar_unreadable",
             Self::NotDeclared => "buttons_not_declared",
             Self::NumberingUnknown { .. } => "buttons_numbering_unknown",
             Self::Reserved { .. } => "buttons_pin_reserved",
@@ -122,8 +119,6 @@ impl EncoderLines {
 /// event name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EncoderSkip {
-    /// The sidecar is missing or does not parse.
-    SidecarUnreadable,
     /// The board declares an encoder but its GPIO numbering is unknown.
     NumberingUnknown { soc: String },
     /// An encoder line sits on a line the board reserves for something else.
@@ -136,20 +131,11 @@ impl EncoderSkip {
     /// The structured log event name for this skip.
     pub fn event(&self) -> &'static str {
         match self {
-            Self::SidecarUnreadable => "board_sidecar_unreadable",
             Self::NumberingUnknown { .. } => "encoder_numbering_unknown",
             Self::Reserved { .. } => "encoder_pin_reserved",
             Self::Conflict { .. } => "encoder_pin_conflict",
         }
     }
-}
-
-/// The `buttons` block of a board sidecar, top level or under a `board`
-/// object, as GPIO numbers in role order (up, down, select, back). All four
-/// roles must be present.
-pub fn board_button_pins(sidecar_json: &str) -> Option<[u32; 4]> {
-    let v: serde_json::Value = serde_json::from_str(sidecar_json).ok()?;
-    declared_pins(board_object(&v))
 }
 
 fn board_object(v: &serde_json::Value) -> &serde_json::Value {
@@ -195,10 +181,8 @@ fn reserved_gpio(board: &serde_json::Value) -> Vec<u32> {
 
 /// The four lines the reader requests on the board a sidecar describes, in
 /// role order, or why it requests none.
-pub fn button_lines(sidecar_json: &str) -> Result<[ButtonLine; 4], ButtonsSkip> {
-    let v: serde_json::Value =
-        serde_json::from_str(sidecar_json).map_err(|_| ButtonsSkip::SidecarUnreadable)?;
-    let board = board_object(&v);
+pub fn button_lines(sidecar: &serde_json::Value) -> Result<[ButtonLine; 4], ButtonsSkip> {
+    let board = board_object(sidecar);
     let numbering = GpioNumbering::of_board(board);
     let pins = match (declared_pins(board), numbering) {
         (Some(pins), Some(_)) => pins,
@@ -224,10 +208,8 @@ pub fn button_lines(sidecar_json: &str) -> Result<[ButtonLine; 4], ButtonsSkip> 
 /// requests: `Ok(None)` when the board declares none, `Err` when it declares
 /// one that cannot be read safely (unknown numbering, a reserved line, a line
 /// repeated or shared with a panel button).
-pub fn encoder_lines(sidecar_json: &str) -> Result<Option<EncoderLines>, EncoderSkip> {
-    let v: serde_json::Value =
-        serde_json::from_str(sidecar_json).map_err(|_| EncoderSkip::SidecarUnreadable)?;
-    let board = board_object(&v);
+pub fn encoder_lines(sidecar: &serde_json::Value) -> Result<Option<EncoderLines>, EncoderSkip> {
+    let board = board_object(sidecar);
     let Some(pins) = declared_encoder(board) else {
         return Ok(None);
     };
@@ -261,11 +243,18 @@ pub fn encoder_lines(sidecar_json: &str) -> Result<Option<EncoderLines>, Encoder
     }))
 }
 
+/// The board sidecar at `path`; `None` while it is not published.
+pub fn board_doc(path: &std::path::Path) -> Option<serde_json::Value> {
+    ados_protocol::sidecar::read_fresh_from(path, "board", std::time::SystemTime::now()).fresh()
+}
+
 /// The encoder push-switch GPIO of the board at `sidecar`, for labelling an
 /// injected press `ENC_SW`. `None` when the board has no readable encoder.
 pub fn board_encoder_switch(sidecar: &std::path::Path) -> Option<u32> {
-    let text = std::fs::read_to_string(sidecar).ok()?;
-    encoder_lines(&text).ok().flatten().map(|e| e.sw.gpio)
+    encoder_lines(&board_doc(sidecar)?)
+        .ok()
+        .flatten()
+        .map(|e| e.sw.gpio)
 }
 
 /// The button GPIO numbers of the board at `sidecar`, for matching a press to
@@ -273,9 +262,8 @@ pub fn board_encoder_switch(sidecar: &std::path::Path) -> Option<u32> {
 /// readable binding; a board without a reader publishes no presses, so the
 /// fallback never resolves one.
 pub fn board_pins_or_default(sidecar: &std::path::Path) -> [u32; 4] {
-    std::fs::read_to_string(sidecar)
-        .ok()
-        .and_then(|text| button_lines(&text).ok())
+    board_doc(sidecar)
+        .and_then(|doc| button_lines(&doc).ok())
         .map(|lines| lines.map(|l| l.gpio))
         .unwrap_or(BUTTON_PINS)
 }
@@ -283,6 +271,14 @@ pub fn board_pins_or_default(sidecar: &std::path::Path) -> [u32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn button_lines(sidecar: &str) -> Result<[ButtonLine; 4], ButtonsSkip> {
+        super::button_lines(&serde_json::from_str(sidecar).unwrap())
+    }
+
+    fn encoder_lines(sidecar: &str) -> Result<Option<EncoderLines>, EncoderSkip> {
+        super::encoder_lines(&serde_json::from_str(sidecar).unwrap())
+    }
 
     const ROCK: &str = r#"{"vendor":"Radxa","soc":"RK3588",
         "buttons":{"up":63,"down":47,"select":103,"back":110},
@@ -321,10 +317,6 @@ mod tests {
         assert_eq!(ButtonsSkip::NotDeclared.event(), "buttons_not_declared");
         let unknown = r#"{"vendor":"unknown","soc":"unknown"}"#;
         assert_eq!(button_lines(unknown), Err(ButtonsSkip::NotDeclared));
-        assert_eq!(
-            button_lines("not json"),
-            Err(ButtonsSkip::SidecarUnreadable)
-        );
     }
 
     #[test]
@@ -349,15 +341,15 @@ mod tests {
 
     #[test]
     fn the_buttons_block_reads_at_top_level_or_under_board() {
+        let pins = |doc: &str| button_lines(doc).map(|lines| lines.map(|l| l.gpio));
         assert_eq!(
-            board_button_pins(r#"{"buttons":{"up":17,"down":27,"select":22,"back":23}}"#),
-            Some([17, 27, 22, 23])
+            pins(r#"{"soc":"BCM2711","buttons":{"up":17,"down":27,"select":22,"back":23}}"#),
+            Ok([17, 27, 22, 23])
         );
         assert_eq!(
-            board_button_pins(r#"{"board":{"buttons":{"up":1,"down":2,"select":3,"back":4}}}"#),
-            Some([1, 2, 3, 4])
+            pins(r#"{"board":{"soc":"BCM2711","buttons":{"up":1,"down":2,"select":3,"back":4}}}"#),
+            Ok([1, 2, 3, 4])
         );
-        assert_eq!(board_button_pins(r#"{"buttons":{"up":17}}"#), None);
     }
 
     #[test]
@@ -404,10 +396,6 @@ mod tests {
         // An incomplete block is not an encoder.
         let partial = r#"{"vendor":"Radxa","soc":"RK3588","encoder":{"a":130,"b":133}}"#;
         assert_eq!(encoder_lines(partial), Ok(None));
-        assert_eq!(
-            encoder_lines("not json"),
-            Err(EncoderSkip::SidecarUnreadable)
-        );
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(board_encoder_switch(&dir.path().join("none")), None);
         let path = dir.path().join("board.json");

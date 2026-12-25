@@ -50,7 +50,7 @@ fn the_deploy_writes_the_agents_units_and_nothing_else() {
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&etc).unwrap();
     let unit = "[Service]\nExecStart=/opt/ados/venv/bin/python -m ados\n";
-    let shipped = ["ados-api.service", "ados.slice", "ados.target"];
+    let shipped = ["ados-vision-hailo.service", "ados.slice", "ados.target"];
     for name in shipped {
         std::fs::write(src.join(name), unit).unwrap();
     }
@@ -65,7 +65,7 @@ fn the_deploy_writes_the_agents_units_and_nothing_else() {
         .collect();
     deployed.sort();
     assert_eq!(deployed, shipped);
-    let body = std::fs::read_to_string(etc.join("ados-api.service")).unwrap();
+    let body = std::fs::read_to_string(etc.join("ados-vision-hailo.service")).unwrap();
     assert!(body.contains(&format!("{}/bin/python", env::VENV_DIR)));
 }
 

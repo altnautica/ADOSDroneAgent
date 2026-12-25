@@ -26,9 +26,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// The sidecar's file name under the run directory (`/run/ados` by default).
-pub const VISION_STATUS_FILE: &str = "vision-status.json";
-
 /// The sidecar schema version, stamped on write.
 pub const VISION_STATUS_VERSION: u16 = 1;
 

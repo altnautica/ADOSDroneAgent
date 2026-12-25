@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 # profile drives air vs ground-station behavior. "auto" triggers the
-# boot-time hardware fingerprint in ados.bootstrap.profile_detect. A closed
+# boot-time hardware detection of a node nobody has set up yet. A closed
 # set, so the emitted schema carries the enum and the native config write
 # refuses any other value instead of persisting one the services cannot load.
 AgentProfile = Literal["auto", "drone", "ground_station", "workstation", "compute", "visor"]

@@ -1,5 +1,6 @@
 use super::*;
-use crate::sources::{ChannelSourceMode, MAX_INJECT_TTL, MIN_INJECT_TTL};
+use crate::sources::{MAX_INJECT_TTL, MIN_INJECT_TTL};
+use ados_link_model::pic_view::ChannelSourceMode;
 
 fn state() -> CmdState {
     state_with(ChannelSourceMode::Inject)
@@ -396,7 +397,7 @@ async fn end_to_end_over_a_real_unix_socket() {
 /// echoing that name back used to hand the transmit lane to the caller.
 #[tokio::test]
 async fn naming_the_holder_no_longer_takes_the_lane_from_them() {
-    use crate::sources::PicView;
+    use ados_link_model::pic_view::PicView;
 
     let dir = tempfile::tempdir().unwrap();
     let pairing = dir.path().join("pairing.json");

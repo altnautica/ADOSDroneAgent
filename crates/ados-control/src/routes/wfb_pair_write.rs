@@ -5,11 +5,10 @@
 //! - **`PUT /api/wfb/pair/auto-pair`** — toggle the persisted auto-bind arm flag
 //!   (`video.wfb.auto_pair_enabled`). The body is `{"enabled": <bool>}`.
 //!
-//! ## What this route does, faithfully to the residual handler
+//! ## What this route does
 //!
-//! The residual `wfb.py` route resolves the bind-protocol role from the agent
-//! profile, then calls the pair manager's `set_auto_pair(enabled, role)`. That
-//! method is NOT a bare bool write — it first computes the live pair *status*
+//! It resolves the bind-protocol role from the agent profile. The toggle
+//! is NOT a bare bool write — it first computes the live pair *status*
 //! (the same snapshot `GET /api/wfb/pair` returns: `paired`, peer device-id,
 //! paired-at, the blake2b-8 key fingerprint, the current auto-pair flag, role),
 //! then branches:
@@ -17,8 +16,8 @@
 //! - **Re-arm on a paired rig** (`enabled` true AND already paired) is refused:
 //!   the response is the status snapshot with `auto_pair_enabled: false` and an
 //!   added `rearm_blocked: true`, and NOTHING is persisted.
-//! - **...unless `force` is set**, the escape hatch this route adds on top of the
-//!   residual behaviour. The refusal above left an operator with exactly one way
+//! - **...unless `force` is set**, the escape hatch. The refusal above alone
+//!   would leave an operator with exactly one way
 //!   to re-arm a rig holding a suspect key: `unpair` first, which DELETES the
 //!   key. That is the worst available move if the key turns out to have been
 //!   fine, because it turns "possibly stale" into "definitely gone". A forced

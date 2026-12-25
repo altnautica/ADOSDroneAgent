@@ -158,7 +158,8 @@ pub async fn link_adapter(client: &str) -> Option<String> {
     else {
         return None;
     };
-    let want = crate::config::WfbConfig::load_from(&ados_protocol::paths::config_path()).adapter;
+    let want =
+        ados_link_model::config::WfbConfig::load_from(&ados_protocol::paths::config_path()).adapter;
     crate::backend::userspace::pick_adapter(
         &list,
         &want,

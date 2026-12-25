@@ -24,6 +24,7 @@ pub mod diagnostics;
 pub mod fc_identity;
 pub mod fleet;
 pub mod hls;
+pub mod lcd;
 pub mod logs;
 pub mod lora;
 pub mod mac_adapters;
@@ -35,6 +36,7 @@ pub mod network_client_read;
 pub mod observability;
 pub mod pairing;
 pub mod peer_backfill;
+pub mod peripherals;
 pub mod radio_adapter_role;
 pub mod radio_adapters;
 pub mod radio_fleet_apply;
@@ -44,6 +46,7 @@ pub mod remote_access;
 pub mod security_api_key;
 pub mod sensing;
 pub mod services;
+pub mod setup;
 pub mod signing;
 pub mod signing_write;
 pub mod static_ui;
@@ -80,7 +83,6 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Router;
 
-use ados_control_core::proxy::{default_internal_socket, proxy_with_socket};
 use ados_control_core::routes::detail;
 use ados_control_core::routes::table::{NativeRoute, Routes};
 use ados_control_core::routing::{self, RouteMode};
@@ -143,14 +145,11 @@ pub fn build_router(state: FrontState, hid_native: bool) -> Router {
 }
 
 /// The router fallback for every request that matches no native route,
-/// dispatched on [`routing::classify`]: a permanent-Python path is forwarded to
-/// the residual app (resolving the socket path from the environment per
-/// request, so a unit override is honoured), `/hls/*` is relayed to mediamtx,
-/// the operator UI is served from its bundles, and anything else is a
-/// FastAPI-shaped 404 or 405.
+/// dispatched on [`routing::classify`]: `/hls/*` is relayed to mediamtx, the
+/// operator UI is served from its bundles, and anything else is a 404 or 405
+/// with the same `{"detail": ...}` body every route's errors carry.
 pub async fn non_native_fallback(request: Request) -> Response {
     match routing::classify(request.method(), request.uri().path()) {
-        RouteMode::Residual => proxy_with_socket(&default_internal_socket(), request).await,
         RouteMode::Hls => hls::proxy_hls(request).await,
         RouteMode::OperatorUi => static_ui::serve(request).await,
         RouteMode::Unrouted { other_method: true } => {

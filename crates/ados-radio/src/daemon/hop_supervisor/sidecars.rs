@@ -123,6 +123,6 @@ pub(super) fn hop_supervisor_body(
         "enabled_channels": enabled,
         "last_hop_at": s.last_hop_at_unix(),
         "history": history,
-        "wall_time_unix": crate::hop::now_unix(),
+        "wall_time_unix": ados_link_model::hop::now_unix(),
     })
 }

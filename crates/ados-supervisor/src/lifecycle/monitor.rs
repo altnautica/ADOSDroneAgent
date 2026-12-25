@@ -87,8 +87,8 @@ impl Supervisor {
         // unit and starts below, behind the adapter check.
         if self.config.is_ground_station() {
             let role = self.config.live_role();
-            for unit in crate::role::role_units(&role) {
-                let name = crate::role::service_name(unit);
+            for unit in ados_link_model::roles::role_units(&role) {
+                let name = ados_link_model::roles::service_name(unit);
                 if RADIO_UNITS.contains(&name) || self.index_of(name).is_none() {
                     continue;
                 }

@@ -10,6 +10,7 @@ pub mod camera_control;
 pub mod camera_pose;
 pub mod camera_state;
 pub mod capabilities;
+pub mod commands;
 #[cfg(feature = "mavlink")]
 pub mod config_tunnel;
 pub mod config_tunnel_ingest;
@@ -66,7 +67,6 @@ pub mod relay_ticket;
 pub mod retry;
 pub mod rtsp_read;
 pub mod secret_gen;
-pub mod service_notify;
 pub mod shutdown;
 pub mod sidecar;
 pub mod simclock;

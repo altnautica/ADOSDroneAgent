@@ -9,8 +9,8 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from ados.cli import _profile_switch
 from ados.cli import profile as cli_profile
-from ados.setup import profile as setup_profile
 
 
 @pytest.fixture
@@ -24,14 +24,14 @@ def files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _record_switch(monkeypatch: pytest.MonkeyPatch, result: tuple[bool, str]) -> list[dict]:
-    calls: list[dict] = []
+def _record_switch(monkeypatch: pytest.MonkeyPatch, result: tuple[bool, str]) -> list[bool]:
+    calls: list[bool] = []
 
-    def switch(**kwargs: object) -> tuple[bool, str]:
-        calls.append(kwargs)
+    def switch() -> tuple[bool, str]:
+        calls.append(True)
         return result
 
-    monkeypatch.setattr(setup_profile, "dispatch_profile_switch", switch)
+    monkeypatch.setattr(_profile_switch, "run_profile_switch", switch)
     return calls
 
 
@@ -51,7 +51,7 @@ def test_set_persists_then_waits_for_the_unit_switch(
     assert payload["ok"] is True
     assert payload["switch"] == {"ok": True, "message": "profile switch completed via systemd-run"}
     assert "restarted_units" not in payload
-    assert calls == [{"wait": True}]
+    assert calls == [True]
     assert ran == [], "the CLI restarts no unit itself"
     conf = yaml.safe_load((files / "profile.conf").read_text(encoding="utf-8"))
     assert conf["profile"] == "ground_station"
@@ -91,7 +91,7 @@ def test_the_waited_switch_runs_the_same_transient_unit(monkeypatch: pytest.Monk
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    assert setup_profile.dispatch_profile_switch(wait=True) == (
+    assert _profile_switch.run_profile_switch() == (
         True,
         "profile switch completed via systemd-run",
     )
@@ -106,6 +106,6 @@ def test_the_waited_switch_runs_the_same_transient_unit(monkeypatch: pytest.Monk
                 "/opt/ados/bin/ados-supervisor",
                 "switch-profile",
             ],
-            setup_profile.PROFILE_SWITCH_WAIT_S,
+            _profile_switch.PROFILE_SWITCH_WAIT_S,
         )
     ]

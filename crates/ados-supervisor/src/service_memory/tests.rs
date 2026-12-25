@@ -10,8 +10,8 @@ fn unit_from_cgroup_extracts_the_ados_unit() {
         Some("ados-video.service")
     );
     assert_eq!(
-        unit_from_cgroup("0::/system.slice/ados-api.service").as_deref(),
-        Some("ados-api.service")
+        unit_from_cgroup("0::/system.slice/ados-control.service").as_deref(),
+        Some("ados-control.service")
     );
     assert_eq!(
         unit_from_cgroup("0::/system.slice/ados.slice/ados-wfb-rx.service\n").as_deref(),
@@ -86,7 +86,7 @@ fn scan_groups_and_sums_by_unit_in_bytes() {
     write_pid(
         root,
         "200",
-        "0::/system.slice/ados-api.service",
+        "0::/system.slice/ados-control.service",
         "Pss: 81100 kB\n",
     );
     write_pid(
@@ -102,7 +102,10 @@ fn scan_groups_and_sums_by_unit_in_bytes() {
     // (10240 + 153600) KiB * 1024 = 167772160 bytes.
     assert_eq!(out.get("ados-video.service").copied(), Some(167_772_160));
     // 81100 KiB * 1024.
-    assert_eq!(out.get("ados-api.service").copied(), Some(81_100 * 1024));
+    assert_eq!(
+        out.get("ados-control.service").copied(),
+        Some(81_100 * 1024)
+    );
     assert!(!out.contains_key("sshd.service"));
 }
 
@@ -179,7 +182,7 @@ async fn emit_samples_ships_one_tagged_metric_per_unit() {
 
     let emitter = IngestEmitter::with_socket("ados-supervisor", &sock);
     let mut totals: BTreeMap<String, u64> = BTreeMap::new();
-    totals.insert("ados-api.service".to_string(), 83_046_400);
+    totals.insert("ados-control.service".to_string(), 83_046_400);
     totals.insert("ados-video.service".to_string(), 167_772_160);
     emit_samples(&emitter, &totals);
 
@@ -194,7 +197,7 @@ async fn emit_samples_ships_one_tagged_metric_per_unit() {
             (
                 METRIC_MEMORY_PSS_BYTES.to_string(),
                 83_046_400.0,
-                "ados-api.service".to_string()
+                "ados-control.service".to_string()
             ),
             (
                 METRIC_MEMORY_PSS_BYTES.to_string(),

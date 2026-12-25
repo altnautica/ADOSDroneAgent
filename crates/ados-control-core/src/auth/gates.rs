@@ -181,15 +181,14 @@ pub fn is_tile_read(path: &str) -> bool {
 /// The endpoints that are public on both edges (no key, no rate limit even on
 /// TCP) so a fresh GCS can read the version, walk the local pairing handshake
 /// before it holds a key, and a liveness probe can always hit `/healthz`. This
-/// is the native surface's exempt set (no setup/static paths live here).
+/// is the native surface's exempt set (no static paths live here).
 /// `/api/time` is deliberately NOT public.
 ///
-/// The ground-station WebSocket relays are exempt here too: a WebSocket
+/// The WebSocket streams are exempt here too: a WebSocket
 /// handshake is upgraded past the HTTP key gate, and a browser cannot set the
 /// `X-ADOS-Key` header on it, so the edge must let the upgrade reach the handler,
 /// which then enforces the WebSocket auth contract itself (a header key OR a
-/// scoped one-shot ticket). Mirrors the residual handlers, which authenticated
-/// inside the handler for the same reason.
+/// scoped one-shot ticket).
 pub fn is_public(path: &str) -> bool {
     matches!(
         path,
@@ -225,6 +224,8 @@ pub fn is_public(path: &str) -> bool {
             // The MAVLink WebSocket on the front's origin: the router behind it
             // demands its ticket from every caller.
             | "/api/mavlink/ws"
+            // The Cloudflare tunnel's journal: `setup.cloudflare_logs` ticket.
+            | "/api/v1/setup/cloudflare/logs"
     )
 }
 

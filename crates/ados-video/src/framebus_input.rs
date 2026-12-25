@@ -30,7 +30,7 @@ pub fn fifo_path(camera_id: &str) -> PathBuf {
 
 /// The vision engine's frame-descriptor broadcast socket.
 pub fn frames_socket_path() -> PathBuf {
-    ados_protocol::paths::run_dir().join("vision-frames.sock")
+    ados_protocol::paths::vision_frames_sock()
 }
 
 /// The GStreamer `rawvideoparse format=` of a raw frame-bus format.

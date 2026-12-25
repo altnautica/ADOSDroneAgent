@@ -30,7 +30,7 @@ pub(super) fn ensure_device_id() -> anyhow::Result<String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::env::write_atomic_durable(path, format!("{id}\n").as_bytes(), Some(0o644))?;
+    ados_protocol::sidecar::write_atomic(path, format!("{id}\n").as_bytes(), 0o644)?;
     tracing::info!(device_id = %id, "device identity generated");
     Ok(id)
 }
@@ -140,7 +140,7 @@ pub(super) fn write_profile_conf(
     version: Option<&str>,
 ) -> std::io::Result<()> {
     let body = profile_conf_body(profile, channel, version);
-    crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o644))
+    ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644)
 }
 
 /// Persist the resolved host kind to `/etc/ados/host.conf`, beside
@@ -153,7 +153,7 @@ pub(super) fn write_host_conf(
     host: ados_protocol::host_kind::HostKind,
 ) -> std::io::Result<()> {
     let body = ados_protocol::host_kind::conf_body(host);
-    crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o644))?;
+    ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644)?;
     tracing::info!(host = %host, "host kind recorded");
     Ok(())
 }
@@ -180,10 +180,10 @@ pub(super) fn set_hostname(name: &str) {
     // hostnamectl is the canonical setter; fall back to /etc/hostname.
     if !exec::run_ok("hostnamectl", &["set-hostname", &slug]) {
         tracing::warn!(slug = %slug, "hostnamectl failed; writing /etc/hostname directly");
-        let _ = crate::env::write_atomic_durable(
+        let _ = ados_protocol::sidecar::write_atomic(
             Path::new("/etc/hostname"),
             format!("{slug}\n").as_bytes(),
-            Some(0o644),
+            0o644,
         );
     } else {
         tracing::info!(slug = %slug, "hostname set");

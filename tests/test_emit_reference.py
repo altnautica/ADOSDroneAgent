@@ -171,7 +171,6 @@ def test_relay_forbidden_covers_paths_beneath_a_denied_route(er, monkeypatch):
             ("POST", "/api/wfb/pair/local-binder"),
         ],
     )
-    monkeypatch.setattr(gas, "residual_routes", lambda: [])
     monkeypatch.setattr(er, "_load_api_surface", lambda: gas)
     rows = {r["path"]: r for r in er.emit_routes()["routes"]}
     assert rows["/api/wfb/pair/local-bind"]["relay_forbidden"] is True

@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use ados_radio::hop::{build_presence_beacon, parse_presence_beacon};
+use ados_link_model::hop::{build_presence_beacon, parse_presence_beacon};
 use tokio::sync::oneshot;
 
 use super::{World, BEACON_MS};

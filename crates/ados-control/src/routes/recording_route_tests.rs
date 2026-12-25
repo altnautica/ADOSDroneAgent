@@ -153,10 +153,8 @@ async fn the_delete_param_route_does_not_shadow_its_literal_siblings() {
 
 #[tokio::test]
 async fn a_drone_serves_the_wifi_client_routes_natively() {
-    // These were registered only on a ground station, so a drone's request
-    // fell through to a residual with no handler (405). Every profile now
-    // routes them to the native handler, which answers from the Wi-Fi
-    // command socket (absent in this test, so an explicit 503).
+    // Every profile routes these to the native handler, which answers from the
+    // Wi-Fi command socket (absent in this test, so an explicit 503).
     for (method, uri) in [
         ("GET", "/api/v1/network/client/status"),
         ("DELETE", "/api/v1/network/client"),

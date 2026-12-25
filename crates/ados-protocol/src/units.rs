@@ -69,11 +69,6 @@ pub const UNITS: &[UnitSpec] = &[
         idle_ok: true,
         ..BASE
     },
-    UnitSpec {
-        name: "ados-api.service",
-        category: Some(Core),
-        ..BASE
-    },
     // The durable logging store. Opt-in: the installer masks it when
     // `logging.store.enabled` is off, and the supervisor gates on the same key.
     UnitSpec {
@@ -373,7 +368,9 @@ pub const RETIRED: &[&str] = &[
     // The native net daemon composes the USB gadget in-process.
     "ados-usb-gadget-setup.service",
     "ados-usb-gadget.service",
-    // The REST API reads the peripheral registry in-process.
+    // The native control surface serves every REST route.
+    "ados-api.service",
+    // The native control surface reads the peripheral registry in-process.
     "ados-peripherals.service",
     // The native control surface owns the `_ados._tcp` advert.
     "ados-discovery.service",

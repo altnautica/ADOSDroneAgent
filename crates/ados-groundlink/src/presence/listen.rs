@@ -194,7 +194,8 @@ pub(super) const LISTEN_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 /// presence listener is observable cross-process (the REST/heartbeat layer reads
 /// the GS sidecars). Lives on tmpfs under the run dir, honouring the same
 /// `ADOS_RUN_DIR` override the rest of the Contract-E sidecars use.
-pub(super) const PRESENCE_LISTENER_SIDECAR_NAME: &str = "ground-presence-listener.json";
+pub(super) const PRESENCE_LISTENER_SIDECAR_NAME: &str =
+    ados_protocol::paths::GROUND_PRESENCE_LISTENER_JSON;
 
 /// Persist the listener-health snapshot to the GS sidecar. Best-effort: an I/O
 /// error is logged and discarded so sidecar trouble never stalls the supervisor.
@@ -296,7 +297,7 @@ pub async fn listen_supervisor(
 }
 
 /// Listen on the provisional control port
-/// (`ados_radio::config::PROVISIONAL_CONTROL_RX_PORT`) for the service
+/// (`ados_link_model::config::PROVISIONAL_CONTROL_RX_PORT`) for the service
 /// lifetime: the beacons of a drone this ground paired but has not yet
 /// addressed, decoded off the default fleet's first slot by a ground on
 /// another fleet. Run only on such a ground.
@@ -307,7 +308,7 @@ pub async fn listen_supervisor(
 /// be bound is retried every [`LISTEN_RETRY_INTERVAL`].
 pub async fn provisional_listen_supervisor(cache: GsPresenceCache) {
     let own_device_id = ados_protocol::identity::device_id(None);
-    let port = ados_radio::config::PROVISIONAL_CONTROL_RX_PORT;
+    let port = ados_link_model::config::PROVISIONAL_CONTROL_RX_PORT;
     loop {
         match UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, port)).await {
             Ok(sock) => {

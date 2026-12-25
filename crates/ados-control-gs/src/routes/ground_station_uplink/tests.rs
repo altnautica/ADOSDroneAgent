@@ -230,9 +230,10 @@ fn every_other_phone_request_is_refused_with_its_reason() {
 #[test]
 fn a_take_registers_the_phones_own_address_for_the_take_back() {
     let req: UplinkRequest = serde_json::from_slice(TAKE).unwrap();
+    let wire = |cmd: GroundlinkCommand| serde_json::to_value(cmd).unwrap();
     let cmd = phone_command(&req, "FP", Some("192.168.1.40".parse().unwrap()));
     assert_eq!(
-        cmd,
+        wire(cmd),
         json!({
             "op": "uplink_take",
             "holder_device_id": "a1b2c3d4e5f6",
@@ -244,7 +245,7 @@ fn a_take_registers_the_phones_own_address_for_the_take_back() {
     let give: UplinkRequest =
         serde_json::from_value(json!({"op": "give_back", "holder_device_id": "a1b2"})).unwrap();
     assert_eq!(
-        phone_command(&give, "FP", None),
+        wire(phone_command(&give, "FP", None)),
         json!({"op": "uplink_give_back", "holder_device_id": "a1b2", "phone_key": "FP"})
     );
 }
@@ -254,12 +255,18 @@ fn a_take_back_names_the_holder_it_told() {
     let standby = json!({"ok": true, "state": "standby", "holder_phone_key": "FP"});
     assert_eq!(
         take_back_command(&standby, true),
-        json!({"op": "uplink_take_back", "phone_key": "FP", "phone_confirmed": true})
+        GroundlinkCommand::UplinkTakeBack {
+            phone_key: Some("FP".into()),
+            phone_confirmed: Some(true),
+        }
     );
     let transmitting = json!({"ok": true, "state": "transmitting", "holder_phone_key": null});
     assert_eq!(
         take_back_command(&transmitting, false),
-        json!({"op": "uplink_take_back", "phone_key": null, "phone_confirmed": false})
+        GroundlinkCommand::UplinkTakeBack {
+            phone_key: None,
+            phone_confirmed: Some(false),
+        }
     );
 }
 
@@ -434,24 +441,41 @@ async fn the_take_back_call_is_signed_and_confirmed_by_a_2xx() {
     assert!(head.contains(&format!("x-ados-uplink-ts: {NOW}")));
 }
 
+/// Stops the paused clock from advancing until the returned sender drops: it
+/// advances whenever the runtime is idle, and waiting on a socket is idle.
+fn hold_clock() -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel();
+    tokio::task::spawn_blocking(move || {
+        let _ = held.recv();
+    });
+    release
+}
+
 /// The phone answers only after its radio has read quiet, which takes it up
 /// to five seconds; the box waits that out rather than start on top of it.
 #[tokio::test(start_paused = true)]
 async fn a_phone_that_answers_after_its_quiet_check_is_waited_for() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let _phone = tokio::spawn(async move {
+    let held = hold_clock();
+    let phone = tokio::spawn(async move {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let (mut s, _) = listener.accept().await.unwrap();
         let mut buf = vec![0u8; 4096];
         let _ = s.read(&mut buf).await.unwrap();
+        drop(held);
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let held = hold_clock();
         s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
             .await
             .unwrap();
+        held
     });
     let url = sign::yield_url(addr.ip(), addr.port());
-    assert!(sign::call_yield(&url, &key(), "gs-0a1b2c", NOW).await);
+    let key = key();
+    let (answered, held) = tokio::join!(sign::call_yield(&url, &key, "gs-0a1b2c", NOW), phone);
+    assert!(answered);
+    drop(held);
 }
 
 #[tokio::test(start_paused = true)]

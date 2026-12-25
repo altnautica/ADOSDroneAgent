@@ -8,7 +8,7 @@
 //! 1. the vision engine's sidecar (`vision-status.json` `cameras.<id>`
 //!    `{fps, last_frame_age_ms}`, the age measured when the sidecar was
 //!    written, so the sidecar's own age is added; a sidecar older than
-//!    [`VISION_STATUS_FRESH`] is ignored). The engine reads a primary it does
+//!    its registered window is ignored). The engine reads a primary it does
 //!    not capture through the video tap as `main`; that reading belongs to the
 //!    configured primary row;
 //! 2. the sensor bus trigger stream the camera's `trigger` setting names
@@ -27,12 +27,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::SystemTime;
 
 use ados_config::cameras::CameraTrigger;
-use ados_protocol::vision_status::VISION_STATUS_FILE;
-use ados_video::camera_presence::VISION_STATUS_FRESH;
+use ados_protocol::sidecar::{file_age, read_fresh_from};
 use serde_json::{json, Map, Value};
 
 use super::health::Thresholds;
-use super::{fresh_map, SensingPaths, FRESH};
+use super::{fresh_map, SensingPaths};
 
 /// The registry freshness window of `camera-state.json`, seconds.
 const CAMERA_STATE_FRESH_S: f64 = ados_protocol::paths::CAMERA_STATE_MAX_AGE_MS as f64 / 1000.0;
@@ -97,23 +96,13 @@ fn configured(config_text: &str) -> Vec<Configured> {
 }
 
 /// The vision engine's per-camera frames and source errors; nothing from a
-/// sidecar older than [`VISION_STATUS_FRESH`] (the engine stopped).
+/// sidecar past its registered window (the engine stopped).
 fn vision(paths: &SensingPaths, now: SystemTime) -> (BTreeMap<String, Frames>, Vec<String>) {
-    let path = paths.sidecar(VISION_STATUS_FILE);
-    let Some(doc) = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    else {
+    let path = paths.registered("vision-status");
+    let Some(doc) = read_fresh_from::<Value>(&path, "vision-status", now).fresh() else {
         return Default::default();
     };
-    let written_ago = std::fs::metadata(&path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|m| now.duration_since(m).ok())
-        .unwrap_or_default();
-    if written_ago > VISION_STATUS_FRESH {
-        return Default::default();
-    }
+    let written_ago = file_age(&path, now).unwrap_or_default();
     let written_ago_ms = u64::try_from(written_ago.as_millis()).unwrap_or(u64::MAX);
     let mut frames = BTreeMap::new();
     if let Some(cams) = doc.get("cameras").and_then(Value::as_object) {
@@ -146,7 +135,7 @@ fn triggers(
     now: SystemTime,
     now_mono_ns: u64,
 ) -> BTreeMap<(String, String), Frames> {
-    let Some(streams) = fresh_map(&paths.sidecar("sensors.json"), Some(FRESH), now) else {
+    let Some(streams) = fresh_map(paths, "sensors", now) else {
         return BTreeMap::new();
     };
     streams
@@ -179,7 +168,7 @@ fn unix_s(now: SystemTime) -> f64 {
 /// Whether the video pipeline reports the primary leg publishing.
 fn main_streaming(paths: &SensingPaths, now: SystemTime) -> bool {
     ados_protocol::camera_state::read_main_stream_live(
-        &paths.sidecar("camera-state.json"),
+        &paths.registered("camera-state"),
         unix_s(now),
         CAMERA_STATE_FRESH_S,
     )
@@ -188,10 +177,8 @@ fn main_streaming(paths: &SensingPaths, now: SystemTime) -> bool {
 /// The legs the video orchestrator reports live in a fresh
 /// `video-streams.json`.
 fn live_legs(paths: &SensingPaths, now: SystemTime) -> BTreeSet<String> {
-    let Some(doc) = std::fs::read_to_string(paths.sidecar("video-streams.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    else {
+    let path = paths.registered("video-streams");
+    let Some(doc) = read_fresh_from::<Value>(&path, "video-streams", now).fresh() else {
         return BTreeSet::new();
     };
     let updated = doc

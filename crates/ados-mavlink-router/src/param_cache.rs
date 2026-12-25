@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ados_protocol::sidecar::write_durable;
 use serde_json::{json, Map, Value};
 
 #[derive(Debug, Clone)]
@@ -205,7 +206,7 @@ impl ParamCache {
         self.path.with_extension("fc.json")
     }
 
-    /// The recorded FC identity as the JSON bytes [`write_atomic`] persists at
+    /// The recorded FC identity as the JSON bytes `write_durable` persists at
     /// [`fc_path`](Self::fc_path), or `None` before any FC was adopted.
     pub fn serialize_fc(&self) -> Option<Vec<u8>> {
         let id = self.fc?;
@@ -243,11 +244,11 @@ impl ParamCache {
     ///
     /// This performs blocking disk I/O. On the async FC read loop, prefer
     /// snapshotting the bytes with [`serialize`](Self::serialize) under the lock
-    /// and writing them off-reactor with [`write_atomic`]; this method remains
+    /// and writing them off-reactor with `write_durable`; this method remains
     /// for synchronous callers and tests.
     pub fn save(&self) -> std::io::Result<()> {
         let body = self.serialize()?;
-        write_atomic(&self.path, &body)
+        write_durable(&self.path, &body)
     }
 
     /// Load the cache and its FC identity from disk. A missing file is not an
@@ -299,19 +300,6 @@ fn load_fc(path: &Path) -> Option<FcIdentity> {
         autopilot: field("autopilot")?,
         vehicle_type: field("vehicle_type")?,
     })
-}
-
-/// Write `body` to `path` atomically (temp file + rename) creating the parent
-/// directory if needed. Blocking disk I/O: call from a synchronous context or
-/// from `tokio::task::spawn_blocking`, never directly on the reactor.
-pub fn write_atomic(path: &Path, body: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
 }
 
 #[cfg(test)]

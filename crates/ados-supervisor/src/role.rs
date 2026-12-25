@@ -1,10 +1,5 @@
-//! Ground-station mesh roles: which units each role owns, the boot apply, and
-//! the operator role transition.
-//!
-//! The role unit sets come from the unit table's `roles` column
-//! (`ados_protocol::units`), the same column the service registry's role gates
-//! are built from. The boot apply and the transition here read them, the
-//! hardware pass reads them, and the REST role route reports them.
+//! Ground-station mesh roles: the boot apply and the operator role transition.
+//! Which units each role owns is [`ados_link_model::roles`].
 //!
 //! The transition executes in this process. Each role's units are the processes
 //! a transition stops, so code running inside one of them (the data plane's
@@ -16,44 +11,12 @@
 
 use std::path::Path;
 
-use ados_protocol::units::{role_unit_count, role_unit_names};
+use ados_link_model::mesh_journal;
+use ados_link_model::roles::{role_units, service_name, ALL_ROLE_UNITS, VALID_ROLES};
 use serde_json::{json, Value};
 
-use crate::config::VALID_ROLES;
 use crate::lifecycle::Supervisor;
 use crate::process_manager::ProcessManager;
-
-static DIRECT_UNITS: [&str; role_unit_count(Some("direct"))] = role_unit_names(Some("direct"));
-static RELAY_UNITS: [&str; role_unit_count(Some("relay"))] = role_unit_names(Some("relay"));
-static RECEIVER_UNITS: [&str; role_unit_count(Some("receiver"))] =
-    role_unit_names(Some("receiver"));
-
-/// The units `role` owns, in start order (the unit table's `roles` column, in
-/// table order). The direct role owns the single-node receive plane; relay and
-/// receiver bring up batman before the WFB plane that binds to its interface.
-/// Any other value reads as direct, like the sentinel.
-pub fn role_units(role: &str) -> &'static [&'static str] {
-    match role {
-        "relay" => &RELAY_UNITS,
-        "receiver" => &RECEIVER_UNITS,
-        _ => &DIRECT_UNITS,
-    }
-}
-
-/// The WFB plane `role` owns: the last unit of its set, the one whose receive
-/// chain reads the radio key.
-pub fn role_plane(role: &str) -> &'static str {
-    let units = role_units(role);
-    units[units.len() - 1]
-}
-
-/// Every role-owned unit: the union of the role unit sets.
-pub const ALL_ROLE_UNITS: [&str; role_unit_count(None)] = role_unit_names(None);
-
-/// The registry row name of a role unit (the unit name without `.service`).
-pub fn service_name(unit: &str) -> &str {
-    unit.trim_end_matches(".service")
-}
 
 /// Per-role state files under the run dir, cleared on a transition so a node
 /// that left a role never serves that role's last snapshot as current.
@@ -250,8 +213,8 @@ impl Supervisor {
             progress.mark();
         }
 
-        crate::mesh_journal::append(
-            &crate::mesh_journal::journal_path(&run_dir),
+        mesh_journal::append(
+            &mesh_journal::journal_path(&run_dir),
             KIND_ROLE_CHANGED,
             json!({
                 "previous": current,

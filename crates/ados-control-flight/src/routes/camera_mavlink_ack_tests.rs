@@ -113,10 +113,16 @@ async fn a_capture_is_never_resent_so_a_lost_ack_cannot_shoot_twice() {
             .filter(|c| c.command == MavCmd::MAV_CMD_SET_CAMERA_ZOOM)
             .count()
     };
-    let _ = zoom(&state, CAM, ZoomType::Continuous, 1.0).await;
-    assert_eq!(zooms(&vehicle), 3);
-    let _ = zoom(&state, CAM, ZoomType::Continuous, 0.0).await;
-    assert_eq!(zooms(&vehicle), 6);
-    let _ = zoom(&state, CAM, ZoomType::Range, 50.0).await;
-    assert_eq!(zooms(&vehicle), 9);
+    for (sent, (kind, value)) in [
+        (ZoomType::Continuous, 1.0),
+        (ZoomType::Continuous, 0.0),
+        (ZoomType::Range, 50.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        report_vehicle(&state);
+        let _ = zoom(&state, CAM, kind, value).await;
+        assert_eq!(zooms(&vehicle), 3 * (sent + 1), "{kind:?} {value}");
+    }
 }

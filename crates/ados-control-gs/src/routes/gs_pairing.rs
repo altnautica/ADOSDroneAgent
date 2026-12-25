@@ -26,6 +26,7 @@
 use std::path::Path;
 
 use ados_config::{mesh_role_path, profile_conf_path};
+use ados_protocol::commands::PairingCommand;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -86,7 +87,7 @@ async fn pairing_daemon_snapshot(
 ) -> Result<Value, ados_control_core::ipc::cmd::CmdFailure> {
     let reply = ados_control_core::ipc::cmd::roundtrip(
         socket,
-        &json!({"op": "snapshot", "args": {}}),
+        &PairingCommand::Snapshot {}.to_wire(),
         ados_control_core::ipc::cmd::QUICK,
     )
     .await?;
@@ -129,10 +130,10 @@ fn default_window_s() -> i64 {
 
 /// Why a pairing-daemon op produced no result: the daemon's own error string,
 /// or the transport failure.
-async fn pairing_rpc(socket: &Path, op: &str, args: Value) -> Result<Value, String> {
+async fn pairing_rpc(socket: &Path, command: PairingCommand) -> Result<Value, String> {
     let reply = ados_control_core::ipc::cmd::roundtrip(
         socket,
-        &json!({"op": op, "args": args}),
+        &command.to_wire(),
         ados_control_core::ipc::cmd::QUICK,
     )
     .await
@@ -204,9 +205,14 @@ async fn pair_accept_at(socket: &Path, duration_s: i64) -> Reply<PairWindowOpene
         let body = json!({"detail": {"error": {"code": "E_INVALID_DURATION", "message": "duration_s must be between 5 and 300"}}});
         return Err((StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response());
     }
-    let result = pairing_rpc(socket, "open_window", json!({"duration_s": duration_s}))
-        .await
-        .map_err(daemon_unavailable)?;
+    let result = pairing_rpc(
+        socket,
+        PairingCommand::OpenWindow {
+            duration_s: Some(duration_s),
+        },
+    )
+    .await
+    .map_err(daemon_unavailable)?;
     // The window's code is what the joining relay must present; a reply without
     // one is not an open window.
     let Some(code) = result.get("code").filter(|c| !c.is_null()) else {
@@ -236,7 +242,7 @@ pub async fn post_pair_close() -> Reply<PairWindowClosed> {
     if let Some(refused) = receiver_gate_live() {
         return Err(refused);
     }
-    let r = pairing_rpc(&pairing_socket(), "close_window", json!({}))
+    let r = pairing_rpc(&pairing_socket(), PairingCommand::CloseWindow {})
         .await
         .map_err(daemon_unavailable)?;
     Ok(Json(PairWindowClosed {
@@ -265,7 +271,7 @@ pub async fn post_pair_approve(
 }
 
 async fn pair_approve_at(socket: &Path, device_id: &str) -> Reply<PairInvite> {
-    let open = pairing_rpc(socket, "is_window_open", json!({}))
+    let open = pairing_rpc(socket, PairingCommand::IsWindowOpen {})
         .await
         .map_err(daemon_unavailable)?
         .get("open")
@@ -277,7 +283,10 @@ async fn pair_approve_at(socket: &Path, device_id: &str) -> Reply<PairInvite> {
             "E_PAIR_WINDOW_EXPIRED",
         ));
     }
-    match pairing_rpc(socket, "approve", json!({"device_id": device_id})).await {
+    let approve = PairingCommand::Approve {
+        device_id: Some(device_id.to_string()),
+    };
+    match pairing_rpc(socket, approve).await {
         // An approval without an invite is one the relay cannot use: report the
         // daemon as failing rather than a success with an empty blob.
         Ok(r) => match r
@@ -325,9 +334,14 @@ pub async fn post_pair_revoke(
     if let Some(refused) = receiver_gate_live() {
         return Err(refused);
     }
-    let r = pairing_rpc(&pairing_socket(), "revoke", json!({"device_id": device_id}))
-        .await
-        .map_err(daemon_unavailable)?;
+    let r = pairing_rpc(
+        &pairing_socket(),
+        PairingCommand::Revoke {
+            device_id: Some(device_id.clone()),
+        },
+    )
+    .await
+    .map_err(daemon_unavailable)?;
     Ok(Json(PairRevoked {
         revoked: r.get("revoked").and_then(Value::as_bool).unwrap_or(false),
         device_id,
@@ -399,18 +413,14 @@ async fn pair_join_at(socket: &Path, req: &PairJoinRequest) -> Reply<PairJoined>
         let body = json!({"detail": {"error": {"code": "E_INVALID_CODE", "message": "code must be six digits"}}});
         return Err((StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response());
     }
-    let args = json!({
-        "code": req.code,
-        "receiver_host": req.receiver_host.as_deref().filter(|h| !h.is_empty()),
-        "receiver_port": req.receiver_port.filter(|p| *p != 0),
-    });
-    let reply = ados_control_core::ipc::cmd::roundtrip(
-        socket,
-        &json!({"op": "join", "args": args}),
-        JOIN_TIMEOUT,
-    )
-    .await
-    .map_err(|e| daemon_unavailable(format!("pairing daemon unreachable: {e:?}")))?;
+    let join = PairingCommand::Join {
+        code: Some(req.code.clone()),
+        receiver_host: req.receiver_host.clone().filter(|h| !h.is_empty()),
+        receiver_port: req.receiver_port.filter(|p| *p != 0),
+    };
+    let reply = ados_control_core::ipc::cmd::roundtrip(socket, &join.to_wire(), JOIN_TIMEOUT)
+        .await
+        .map_err(|e| daemon_unavailable(format!("pairing daemon unreachable: {e:?}")))?;
     if reply.get("ok").and_then(Value::as_bool) != Some(true) {
         let text = |k: &str, fallback: &str| {
             reply

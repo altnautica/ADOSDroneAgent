@@ -124,7 +124,7 @@ fn save_creates_parent_dir() {
 }
 
 #[test]
-fn serialize_then_write_atomic_matches_save_and_round_trips() {
+fn serialize_then_write_matches_save_and_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested/params.json");
     let mut c = ParamCache::new(&path);
@@ -134,8 +134,8 @@ fn serialize_then_write_atomic_matches_save_and_round_trips() {
     // The off-reactor split (serialize under the lock, write later) must
     // produce a file equivalent to the synchronous save() path.
     let body = c.serialize().unwrap();
-    write_atomic(&path, &body).unwrap();
-    assert!(path.exists(), "write_atomic creates the parent dir");
+    write_durable(&path, &body).unwrap();
+    assert!(path.exists(), "the write creates the parent dir");
 
     let mut reloaded = ParamCache::new(&path);
     reloaded.load().unwrap();
@@ -178,7 +178,7 @@ fn a_different_flight_controller_clears_the_cache_and_persists_its_identity() {
         assert!(c.adopt_fc(COPTER), "a first identity is recorded");
         c.set("ACRO_TRAINER", 2.0, 2);
         c.save().unwrap();
-        write_atomic(&c.fc_path(), &c.serialize_fc().unwrap()).unwrap();
+        write_durable(&c.fc_path(), &c.serialize_fc().unwrap()).unwrap();
     }
     // The same FC after a restart keeps its cache.
     let mut c = ParamCache::new(&path);

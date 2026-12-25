@@ -7,8 +7,9 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use ados_link_model::config::{apply_fleet_fields, FleetIdentity};
 use ados_protocol::logd::emitter::EventEmitter;
-use ados_supervisor::bind::keys::{apply_fleet_fields, apply_pair_fields, FleetIdentity};
+use ados_supervisor::bind::keys::apply_pair_fields;
 use ados_supervisor::bind::orchestrator::{BindHost, InjectionPrepOutcome, SocatFailure};
 use ados_supervisor::bind::{BindRole, TUNNEL_POLL_INTERVAL, UPSTREAM_DRONE_KEY, UPSTREAM_GS_KEY};
 use ados_supervisor::process_manager::ProcessManager;
@@ -247,8 +248,10 @@ impl BindHost for SimHost {
         }
     }
 
-    fn read_sentinel(&self) -> Option<Vec<u8>> {
-        lock(&self.w).rigs[self.rig].sentinel.clone()
+    fn read_sentinel(&self) -> Option<serde_json::Value> {
+        let w = lock(&self.w);
+        let body = w.rigs[self.rig].sentinel.as_deref()?;
+        serde_json::from_slice(body).ok()
     }
 }
 

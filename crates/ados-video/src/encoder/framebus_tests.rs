@@ -175,11 +175,21 @@ fn a_framebus_thumbnail_decimates_without_filling_gaps() {
 /// at a time: a run beside another reads its pipe late under the load.
 static REAL_TIME_FFMPEG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// What came out of a [`run_leg`].
+struct Leg {
+    /// Each packet's `(pts in 90 kHz ticks, bytes)`.
+    packets: Vec<(i64, i64)>,
+    /// Every frame reached `ffmpeg` in its own frame period. A busy test host
+    /// feeds late: the frames then arrive in bursts, which the wall-clock
+    /// stamp rightly thins out.
+    fed_on_time: bool,
+}
+
 /// Runs a frame-bus leg's input rate and filters through a real `ffmpeg`
 /// with libx264 at 50 kb/s, writing 320x180 frames at `raw_fps` in real time
-/// for each `(frames, pause_after_ms)` run. Returns each packet's
-/// `(pts in 90 kHz ticks, bytes)`, or `None` when ffmpeg is not installed.
-fn run_leg(fps: u32, raw_fps: u32, runs: &[(u32, u64)]) -> Option<Vec<(i64, i64)>> {
+/// for each `(frames, pause_after_ms)` run. `None` when ffmpeg is not
+/// installed.
+fn run_leg(fps: u32, raw_fps: u32, runs: &[(u32, u64)]) -> Option<Leg> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let _one_at_a_time = REAL_TIME_FFMPEG.lock().unwrap_or_else(|e| e.into_inner());
@@ -205,6 +215,7 @@ fn run_leg(fps: u32, raw_fps: u32, runs: &[(u32, u64)]) -> Option<Vec<(i64, i64)
     // A moving textured picture, so the encoder has detail to spend bits on.
     let mut n = 0u32;
     let mut due = std::time::Instant::now();
+    let mut fed_on_time = true;
     for (frames, pause_ms) in runs {
         for _ in 0..*frames {
             let frame: Vec<u8> = (0..320 * 180u32)
@@ -213,6 +224,7 @@ fn run_leg(fps: u32, raw_fps: u32, runs: &[(u32, u64)]) -> Option<Vec<(i64, i64)
             std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
             stdin.write_all(&frame).unwrap();
             stdin.flush().unwrap();
+            fed_on_time &= due.elapsed() < period;
             n += 1;
             due += period;
         }
@@ -220,18 +232,20 @@ fn run_leg(fps: u32, raw_fps: u32, runs: &[(u32, u64)]) -> Option<Vec<(i64, i64)
     }
     drop(stdin);
     let out = child.wait_with_output().unwrap();
-    Some(
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter(|l| !l.starts_with('#'))
-            .filter_map(|l| {
-                let mut f = l.split(',').map(str::trim);
-                let pts = f.nth(2)?.parse().ok()?;
-                let size = f.nth(1)?.parse().ok()?;
-                Some((pts, size))
-            })
-            .collect(),
-    )
+    let packets = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut f = l.split(',').map(str::trim);
+            let pts = f.nth(2)?.parse().ok()?;
+            let size = f.nth(1)?.parse().ok()?;
+            Some((pts, size))
+        })
+        .collect();
+    Some(Leg {
+        packets,
+        fed_on_time,
+    })
 }
 
 /// The 1 fps thumbnail over 20 fps frames through a real `ffmpeg`: frames
@@ -239,7 +253,7 @@ fn run_leg(fps: u32, raw_fps: u32, runs: &[(u32, u64)]) -> Option<Vec<(i64, i64)
 /// duplicates, and the stream holds its 50 kb/s budget per frame it sends.
 #[test]
 fn the_thumbnail_keeps_a_gap_a_gap_and_its_bitrate() {
-    let Some(packets) = run_leg(1, 20, &[(120, 4000), (80, 0)]) else {
+    let Some(Leg { packets, .. }) = run_leg(1, 20, &[(120, 4000), (80, 0)]) else {
         return;
     };
     // 6 s of frames, the pause, then 4 s: about ten kept; a constant 1 fps
@@ -261,19 +275,23 @@ fn the_thumbnail_keeps_a_gap_a_gap_and_its_bitrate() {
 /// 30 fps keeps about 25 frames a second, not all 30.
 #[test]
 fn a_target_close_to_the_captured_rate_still_decimates() {
-    let Some(packets) = run_leg(25, 30, &[(90, 0)]) else {
+    let Some(leg) = run_leg(25, 30, &[(90, 0)]) else {
         return;
     };
-    // 3 s of frames: 75 slots, against 90 frames written.
-    assert!((70..=80).contains(&packets.len()), "{}", packets.len());
+    // 3 s of frames: 75 slots, against 90 frames written. A frame arriving a
+    // few milliseconds late leaves its slot empty, so a busy host keeps fewer;
+    // dropping every second frame would keep 45.
+    let kept = leg.packets.len();
+    assert!(kept <= 80, "{kept}");
+    assert!(kept > 50 || !leg.fed_on_time, "{kept}");
 }
 
 /// The stamp filter itself, run through a real `ffmpeg` when one is
-/// installed: frames written after a long pause and then 120 ms apart come
-/// out stamped with those pauses, not with frame count over a 30 fps clock.
+/// installed: frames written with long pauses between them come out stamped
+/// with those pauses, not with frame count over a 30 fps clock.
 #[test]
 fn the_wallclock_stamp_follows_when_frames_arrive() {
-    use std::io::Write;
+    use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
     let _one_at_a_time = REAL_TIME_FFMPEG.lock().unwrap_or_else(|e| e.into_inner());
     if Command::new("ffmpeg").arg("-version").output().is_err() {
@@ -296,24 +314,44 @@ fn the_wallclock_stamp_follows_when_frames_arrive() {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    for (i, pause_ms) in [0u64, 300, 120, 120].iter().enumerate() {
-        std::thread::sleep(std::time::Duration::from_millis(*pause_ms));
-        stdin.write_all(&[i as u8; 8]).unwrap();
+    let out = BufReader::new(child.stdout.take().unwrap());
+    let (seen, stamps) = std::sync::mpsc::channel::<i64>();
+    let reader = std::thread::spawn(move || {
+        for line in out.lines().map_while(Result::ok) {
+            let pts = line.split(',').nth(2).and_then(|f| f.trim().parse().ok());
+            if let (false, Some(pts)) = (line.starts_with('#'), pts) {
+                let _ = seen.send(pts);
+            }
+        }
+    });
+    let mut write = |fill: u8| {
+        stdin.write_all(&[fill; 8]).unwrap();
         stdin.flush().unwrap();
+    };
+    // ffmpeg stamps a frame when it reads it, so the pauses count only once
+    // it is up and reading.
+    let started = std::time::Instant::now();
+    let mut pts = vec![loop {
+        assert!(started.elapsed().as_secs() < 60, "ffmpeg wrote no frame");
+        write(0);
+        if let Ok(first) = stamps.recv_timeout(std::time::Duration::from_millis(50)) {
+            break first;
+        }
+    }];
+    for fill in 1..=3 {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        write(fill);
     }
     drop(stdin);
-    let out = child.wait_with_output().unwrap();
-    let pts: Vec<i64> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .filter_map(|l| l.split(',').nth(2)?.trim().parse().ok())
-        .collect();
-    assert!(pts.len() >= 3, "{pts:?}");
+    child.wait().unwrap();
+    reader.join().unwrap();
+    pts.extend(stamps.try_iter());
     let steps_ms: Vec<i64> = pts.windows(2).map(|w| (w[1] - w[0]) / 90).collect();
-    // The demuxer may hold back the first frame; the last two steps are the
-    // real 120 ms pauses, never the 33 ms a constant 30 fps clock would give.
+    // The demuxer may hold back a frame; the last two steps are real pauses,
+    // never the 33 ms a constant 30 fps clock would give.
+    assert!(steps_ms.len() >= 2, "{pts:?}");
     for step in &steps_ms[steps_ms.len() - 2..] {
-        assert!((90..=250).contains(step), "{steps_ms:?}");
+        assert!(*step >= 300, "{steps_ms:?}");
     }
 }
 

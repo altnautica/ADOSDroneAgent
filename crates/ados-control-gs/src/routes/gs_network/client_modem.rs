@@ -11,9 +11,13 @@ use super::*;
 /// degrades to the full default shape.
 pub(super) async fn wifi_client_view() -> WifiClientLeg {
     let status = wifi_status(&wifi_cmd_sock()).await;
-    let enabled_on_boot = ados_control_core::sidecar::read_object(&gs_wifi_client_json())
-        .and_then(|m| m.get("enabled_on_boot").map(json_truthy))
-        .unwrap_or(false);
+    let enabled_on_boot = ados_control_core::sidecar::read_object(
+        &gs_wifi_client_json(),
+        "ground-station-wifi-client",
+        std::time::SystemTime::now(),
+    )
+    .and_then(|m| m.get("enabled_on_boot").map(json_truthy))
+    .unwrap_or(false);
     wifi_client_view_compose(status.as_ref(), enabled_on_boot)
 }
 
@@ -68,7 +72,12 @@ pub(super) fn wifi_client_view_compose(
 /// Shared with the `PUT .../network/modem` write route, so the PUT response is
 /// the GET response over the freshly-persisted config.
 pub(crate) async fn modem_view() -> ModemView {
-    let cfg = ados_control_core::sidecar::read_object(&gs_modem_json()).unwrap_or_default();
+    let cfg = ados_control_core::sidecar::read_object(
+        &gs_modem_json(),
+        "ground-station-modem",
+        std::time::SystemTime::now(),
+    )
+    .unwrap_or_default();
     modem_body(&cfg, &modem_report(&wifi_cmd_sock()).await)
 }
 
@@ -93,7 +102,7 @@ pub(super) struct ModemUsage {
 /// daemon, or one that refuses the op, reports nothing.
 pub(super) async fn modem_report(sock: &Path) -> ModemReport {
     use ados_control_core::ipc::cmd;
-    let Ok(reply) = cmd::roundtrip(sock, &json!({"op": "modem_status"}), cmd::QUICK).await else {
+    let Ok(reply) = cmd::roundtrip(sock, &NetCommand::ModemStatus {}, cmd::QUICK).await else {
         return ModemReport::default();
     };
     serde_json::from_value(reply).unwrap_or_else(|e| {

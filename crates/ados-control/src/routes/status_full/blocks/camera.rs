@@ -27,14 +27,16 @@ pub(crate) fn read_camera_status(run_dir: &Path) -> Vec<(String, Value)> {
 }
 
 /// The path-injectable core of [`read_camera_status`]: read the two camera sidecars
-/// under `run_dir`, staleness-gated against `now`. Pure (no env reads), so a test
-/// drives it with a tempdir without racing the process-global `ADOS_RUN_DIR`.
+/// under `run_dir`, their own timestamps staleness-gated against `now`. No env
+/// reads, so a test drives it with a tempdir without racing the process-global
+/// `ADOS_RUN_DIR`.
 pub(crate) fn read_camera_status_in(run_dir: &Path, now: f64) -> Vec<(String, Value)> {
     let mut out: Vec<(String, Value)> = Vec::new();
 
     if let Some(camera) = ados_control_core::sidecar::read_versioned(
-        &run_dir.join("camera-state.json"),
+        &run_dir.join(paths::CAMERA_STATE_JSON),
         "camera-state",
+        std::time::SystemTime::now(),
     ) {
         // Discovery alone is not health: a detected camera over a failed
         // pipeline reads as `error`, so the cockpit warns instead of showing a
@@ -48,8 +50,9 @@ pub(crate) fn read_camera_status_in(run_dir: &Path, now: f64) -> Vec<(String, Va
     }
 
     if let Some(rec) = ados_control_core::sidecar::read_versioned(
-        &run_dir.join("camera-usb-recovery.json"),
+        &run_dir.join(paths::CAMERA_USB_RECOVERY_JSON),
         "camera-usb-recovery",
+        std::time::SystemTime::now(),
     ) {
         if sidecar_fresh(&rec, now, CAMERA_RECOVERY_FRESH_S) {
             let state = rec.get("camera_usb_recovery_state").and_then(Value::as_str);

@@ -9,8 +9,9 @@ use std::path::Path;
 /// The SoC of the board fingerprint at `board_json`; `None` when the file is
 /// absent or unreadable, or the board probe did not recognise the SoC.
 pub fn board_soc(board_json: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(board_json).ok()?;
-    let doc: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let doc: serde_json::Value =
+        ados_protocol::sidecar::read_fresh_from(board_json, "board", std::time::SystemTime::now())
+            .fresh()?;
     let soc = doc.get("soc")?.as_str()?.trim();
     (!soc.is_empty() && soc != "unknown").then(|| soc.to_string())
 }

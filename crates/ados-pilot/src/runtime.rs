@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use ados_protocol::mavlink::ardupilotmega::MavMessage;
 use ados_protocol::pilot;
-use ados_protocol::service_notify::{self, LoopWatchdog};
+use ados_service::notify::{self, LoopWatchdog};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::config::{persist::Persister, Settings};
@@ -218,7 +218,7 @@ impl Core {
         let watchdog = LoopWatchdog::from_env(1);
         let on_sim = matches!(clock, ados_time::Clock::Sim(_));
         let mut sim_beat = tokio::time::interval(SIM_BEAT);
-        service_notify::ready();
+        notify::ready();
         loop {
             let mut ticked = false;
             tokio::select! {

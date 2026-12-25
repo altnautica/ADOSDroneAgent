@@ -12,14 +12,14 @@
 //! never a 404 and never a last-known reading dressed up as live.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use axum::extract::State;
 use axum::Json;
 
 use ados_protocol::paths;
 use ados_protocol::radio_adapters::RadioAdaptersBody;
-use ados_protocol::sidecar::{read_fresh_at, Reading};
+use ados_protocol::sidecar::read_fresh_from;
 
 use ados_control_core::state::AppState;
 
@@ -36,8 +36,7 @@ pub async fn get_radio_adapters(State(state): State<AppState>) -> Json<RadioAdap
 /// `wfb-stats` window by a receive plane, else the empty `present: false`
 /// shape.
 pub(crate) fn adapters_body_from(path: &Path, now: SystemTime) -> RadioAdaptersBody {
-    let window = Some(Duration::from_millis(paths::WFB_STATS_MAX_AGE_MS));
-    let Reading::Fresh(raw) = read_fresh_at::<serde_json::Value>(path, window, now) else {
+    let Some(raw) = read_fresh_from::<serde_json::Value>(path, "wfb-stats", now).fresh() else {
         return RadioAdaptersBody::default();
     };
     // Only a receive plane writes the per-adapter block.
@@ -134,8 +133,8 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&sidecar()).unwrap()).unwrap();
         // Read it as if well past the registry window.
         let later = SystemTime::now()
-            + Duration::from_millis(paths::WFB_STATS_MAX_AGE_MS)
-            + Duration::from_secs(5);
+            + paths::max_age("wfb-stats").unwrap()
+            + std::time::Duration::from_secs(5);
         let body = serde_json::to_value(adapters_body_from(&path, later)).unwrap();
         assert_eq!(body, empty());
     }

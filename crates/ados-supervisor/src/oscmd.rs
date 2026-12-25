@@ -6,7 +6,7 @@
 //! inline, so a single `nmcli device connect` on a flapping FullMAC adapter
 //! that never returns stops death-detection, auto-restart and hot-plug
 //! handling for the whole process. The systemd watchdog ping is coupled to
-//! monitor-pass progress ([`crate::sdnotify`]), so an unbounded call would
+//! monitor-pass progress ([`ados_service::progress`]), so an unbounded call would
 //! also take the unit down instead of repairing the link.
 //!
 //! An elapsed timeout is reported exactly like a spawn failure or a non-zero
@@ -29,7 +29,7 @@ use ados_proc::RunOutcome;
 /// seconds (DHCP + 4-way handshake), so the bound has to sit above that or the
 /// repair never completes; 20 s is the same order as
 /// [`crate::process_manager`]'s 30 s action ceiling and well inside the
-/// monitor-pass stall budget in [`crate::sdnotify`].
+/// monitor-pass stall budget in [`ados_service::progress`].
 pub const CMD_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Run a command with the default ceiling, returning true on a zero exit.

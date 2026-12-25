@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 use ados_protocol::shutdown::Shutdown;
 use tokio::task::JoinHandle;
 
-use crate::link_state::derive_link_state;
-use crate::paths::{read_bind_sentinel_active, wfb_tx_key};
 use crate::process::TxPlaneCounters;
+use ados_link_model::bind_state;
+use ados_link_model::keys::wfb_tx_key;
+use ados_link_model::link_state::derive_link_state;
 
 use super::bringup::GroupCtx;
 use super::service::Service;
@@ -113,7 +114,7 @@ pub(super) fn spawn_heartbeat(
                     let rates = TxRates::sample(&tx_live, &stats);
                     // The key can be removed (unpair) at runtime; re-check.
                     let tx_key_present = wfb_tx_key().exists();
-                    let bind_active = read_bind_sentinel_active();
+                    let bind_active = bind_state::bind_active();
                     // Received-side proof: the drone is locked only when a
                     // verified return signal was heard within the grace
                     // window; it is `rf_unverified` when injecting RF with
@@ -125,11 +126,11 @@ pub(super) fn spawn_heartbeat(
                     let now = Instant::now();
                     let tx_is_live = tx_live.tx_live();
                     let rx_proven = hb_proof.proven_within(
-                        crate::link_proof::RX_PROOF_GRACE,
+                        ados_link_model::link_proof::RX_PROOF_GRACE,
                         now,
                         hb_proof_reference,
                     );
-                    let rf_unverified = crate::link_proof::is_rf_unverified(
+                    let rf_unverified = ados_link_model::link_proof::is_rf_unverified(
                         tx_is_live,
                         rx_proven,
                     );
@@ -251,7 +252,7 @@ pub(super) fn spawn_heartbeat(
                                     rates.tx_bytes_per_s,
                                     rates.valid_rx_packets_per_s,
                                     hb_usb_speed,
-                                    crate::link_proof::RX_PROOF_GRACE.as_secs(),
+                                    ados_link_model::link_proof::RX_PROOF_GRACE.as_secs(),
                                     None,
                                 ),
                             );
@@ -266,7 +267,7 @@ pub(super) fn spawn_heartbeat(
                                     rates.tx_bytes_per_s,
                                     rates.valid_rx_packets_per_s,
                                     hb_usb_speed,
-                                    crate::link_proof::RX_PROOF_GRACE.as_secs(),
+                                    ados_link_model::link_proof::RX_PROOF_GRACE.as_secs(),
                                     Some(episode_s),
                                 ),
                             );

@@ -180,10 +180,12 @@ pub fn read_pipeline_outcome() -> PipelineSidecar {
 
 /// The path-injectable core of [`read_pipeline_outcome`].
 pub fn read_pipeline_outcome_in(run_dir: &Path, now: f64) -> PipelineSidecar {
-    let Some(doc) = std::fs::read_to_string(run_dir.join("camera-state.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    else {
+    let Some(doc) = crate::sidecar::read_fresh_from::<Value>(
+        &run_dir.join(crate::paths::CAMERA_STATE_JSON),
+        "camera-state",
+        std::time::SystemTime::now(),
+    )
+    .fresh() else {
         return PipelineSidecar::default();
     };
     let fresh = doc

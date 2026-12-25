@@ -1,5 +1,7 @@
 //! Radio aux-stream host methods and plugin/session release.
 
+use ados_protocol::commands::AuxCommand;
+
 use super::*;
 
 impl RealHost {
@@ -38,7 +40,7 @@ impl RealHost {
                 }
             }
         };
-        let req = serde_json::json!({"op": "open"});
+        let req = AuxCommand::Open {};
         let (reply, ok) = self.forward_radio_aux(req, "radio.aux_stream.open").await;
         if !ok && claimed {
             let mut owner = self
@@ -66,7 +68,7 @@ impl RealHost {
         // it reaches the radio service. A confirmed close clears the ownership
         // record, so a later disconnect does not forward a redundant close.
         self.require_aux_owner(plugin_id, session)?;
-        let req = serde_json::json!({"op": "close"});
+        let req = AuxCommand::Close {};
         let (reply, ok) = self.forward_radio_aux(req, "radio.aux_stream.close").await;
         if ok {
             let mut owner = self
@@ -115,7 +117,7 @@ impl RealHost {
         let frame = ados_protocol::aux_mux::encode(aux_channel, &payload)
             .ok_or_else(|| HostError::Rpc("payload exceeds the aux frame maximum".to_string()))?;
         self.require_aux_owner(plugin_id, session)?;
-        let req = serde_json::json!({"op": "send", "frame": frame});
+        let req = AuxCommand::Send { frame: Some(frame) };
         let (reply, _ok) = self.forward_radio_aux(req, "radio.aux_stream.send").await;
         Ok(reply)
     }
@@ -224,7 +226,7 @@ impl RealHost {
             owned
         };
         if owned {
-            let req = serde_json::json!({"op": "close"});
+            let req = AuxCommand::Close {};
             let _ = self.forward_radio_aux(req, "radio.aux_stream.close").await;
         }
     }

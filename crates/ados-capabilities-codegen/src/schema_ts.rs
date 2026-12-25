@@ -1,8 +1,7 @@
 //! JSON Schema → TypeScript for the agent's REST and heartbeat wire types.
 //!
-//! The inputs are the committed `schemas/api/*.schema.json` files: two written
-//! by the Rust crates' schema tests (schemars) and one by
-//! `scripts/emit_api_schemas.py` (Pydantic). Each file's root becomes a named
+//! The inputs are the committed `schemas/api/*.schema.json` files, written by
+//! the `ados-control` schema test (schemars). Each file's root becomes a named
 //! export under the name its caller gives, and every `$defs` entry becomes a
 //! named export under its own name.
 //!

@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use super::{fresh_map, with_present, SensingPaths, FRESH};
+use super::{fresh_map, with_present, SensingPaths};
 use ados_control_core::state::AppState;
 
 pub async fn get_clock(State(state): State<AppState>) -> Json<Value> {
@@ -19,7 +19,7 @@ pub async fn get_clock(State(state): State<AppState>) -> Json<Value> {
 }
 
 pub(crate) fn clock_body(paths: &SensingPaths, now: SystemTime) -> Value {
-    match fresh_map(&paths.registered("clock"), Some(FRESH), now) {
+    match fresh_map(paths, "clock", now) {
         Some(m) => with_present(true, m),
         None => with_present(false, empty()),
     }

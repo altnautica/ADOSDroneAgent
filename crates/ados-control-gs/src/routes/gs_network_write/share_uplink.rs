@@ -31,7 +31,10 @@ pub async fn put_network_share_uplink(
         ));
     }
 
-    let reply = net_cmd(&json!({"op": "share_uplink", "enabled": update.enabled})).await;
+    let reply = net_cmd(&NetCommand::ShareUplink {
+        enabled: Some(update.enabled),
+    })
+    .await;
     Ok(Json(share_uplink_body(update.enabled, reply)))
 }
 

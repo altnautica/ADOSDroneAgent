@@ -69,7 +69,7 @@ fn state_for_profile(profile: &str) -> (tempfile::TempDir, AppState) {
 }
 
 /// A router with the guard over one native route and a fallback standing in
-/// for the residual proxy, each counting how often it ran.
+/// for every path outside the route table, each counting how often it ran.
 fn guarded_router(state: AppState, hits: Arc<AtomicUsize>) -> Router {
     let native_hits = Arc::clone(&hits);
     let fallback_hits = hits;

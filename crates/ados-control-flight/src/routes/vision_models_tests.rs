@@ -37,6 +37,7 @@ fn state_in(dir: &std::path::Path) -> VisionModelsState {
         config: dir.join("config.yaml"),
         run_dir: dir.join("run"),
         etc_dir: dir.join("etc"),
+        var_dir: dir.join("var"),
     });
     VisionModelsState {
         app,

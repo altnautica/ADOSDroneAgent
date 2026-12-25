@@ -27,7 +27,6 @@ use tracing::{info, warn};
 
 use crate::cmd::CmdRunner;
 use crate::router::events::DataCapState;
-use crate::sidecar;
 
 mod backend;
 mod nat;

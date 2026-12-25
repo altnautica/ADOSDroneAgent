@@ -3,10 +3,7 @@
 //! the same answer for the same node.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
-
-/// Freshness window of the 1 Hz `gnss.json` sidecar (mirrors `contracts.toml`).
-pub const GNSS_FRESH: Duration = Duration::from_secs(5);
+use std::time::SystemTime;
 
 fn unit_on(unit: &str, profile: &str) -> bool {
     let profile = profile.replace('-', "_");
@@ -19,9 +16,9 @@ fn unit_on(unit: &str, profile: &str) -> bool {
 /// stale and does not count.
 pub fn gnss_present(profile: &str, run_dir: &Path, now: SystemTime) -> bool {
     unit_on("ados-gnss", profile)
-        && crate::sidecar::read_fresh_at::<serde_json::Value>(
-            &run_dir.join("gnss.json"),
-            Some(GNSS_FRESH),
+        && crate::sidecar::read_fresh_from::<serde_json::Value>(
+            &run_dir.join(crate::paths::GNSS_JSON),
+            "gnss",
             now,
         )
         .is_fresh()

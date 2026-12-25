@@ -26,29 +26,17 @@ classifiers = [
 
 dependencies = [
     # Not imported by the agent itself: the plugin runtime contract for
-    # extensions, whose agent halves import pymavlink from this venv.
+    # extensions, whose agent halves import both from this venv.
     "pymavlink>=2.4.41",
-    # fastapi>=0.135 is the floor that accepts the modern starlette 1.x line.
-    # Older fastapi (<=0.116) caps starlette<0.48; if a stray starlette 1.x ends
-    # up in such an env, every APIRouter() raises at import time (starlette 1.x
-    # dropped the on_startup/on_shutdown kwargs fastapi passed through). Pinning
-    # the fastapi floor past that cap and bracketing starlette to the 1.x major
-    # keeps the pair coherent on a clean resolve.
-    "fastapi>=0.135.0",
-    "starlette>=1.0.0,<2.0",
-    "uvicorn[standard]>=0.27.0",
+    "pyserial>=3.5",
     "pyyaml>=6.0",
     "pydantic>=2.5.0",
     "click>=8.1.0",
-    "websockets>=12.0",
     "structlog>=24.0.0",
-    "pyserial>=3.5",
-    "psutil>=5.9.0",
     "httpx>=0.27.0",
     "cryptography>=42.0.0",
-    "zeroconf>=0.131.0",
-    # msgpack is the IPC wire format (ados.core.ipc plus the plugin and
-    # Rust-service sockets) — a hard runtime requirement, not optional. On the
+    # msgpack is the IPC wire format (the plugin and native-service
+    # sockets) — a hard runtime requirement, not optional. On the
     # legacy boards it happened to be satisfied by the system python3-msgpack
     # the venv's --system-site-packages exposed; a provisioned interpreter
     # (e.g. Python 3.11 where the system python is older and invisible to the
@@ -81,12 +69,6 @@ dev = [
     "ruff>=0.15",
     "mypy>=1.8.0",
 ]
-# Ground-station profile extras. Pulled only when the installer detects
-# the ground_station profile or when a developer runs
-# `pip install -e ".[ground-station]"`. The drone profile never needs these.
-ground-station = [
-    "smbus2>=0.4.3",
-]
 # Vision inference extras. The RKNN and Hailo inference sidecars
 # import numpy lazily on the real infer path; pulled only when a
 # vision-capable build needs on-device detection. Kept out of the base
@@ -104,10 +86,6 @@ Issues = "https://github.com/altnautica/ADOSDroneAgent/issues"
 [project.scripts]
 ados = "ados.cli.main:cli"
 ados-plugin-runner = "ados.plugins.runner:main"
-
-# Peripheral Manager plugin group. External OEM partners contribute
-# manifests via entry points or filesystem drop-in.
-[project.entry-points."ados.peripherals"]
 
 [tool.setuptools.dynamic]
 version = {attr = "ados.__version__"}
@@ -188,21 +166,15 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-# The two conformance suites are IN. They were lint-checked and never run —
-# ~59 tests that existed, passed review, and could not have failed a build,
-# which is the same "gate that measures nothing" that let the defects in
-# `logd_conformance.runner` ship.
-testpaths = ["tests", "tools/api-conformance/tests", "tools/logd-conformance/tests"]
-# `importlib`, because the two conformance suites each carry a
-# `tests/test_runner.py` and neither has an `__init__.py`. Under the legacy
-# prepend import mode pytest derives a module name from the basename, the
-# second file collides with the first, and collection aborts — which is what
-# happened the moment these directories were collected for the first time.
-# `importlib` gives each file a unique module identity from its full path.
+# The conformance suite is IN. It was lint-checked and never run — tests that
+# existed, passed review, and could not have failed a build.
+testpaths = ["tests", "tools/logd-conformance/tests"]
+# `importlib` gives each test file a unique module identity from its full path,
+# so two files of the same name in different directories never collide.
 addopts = "--import-mode=importlib"
 # `importlib` does not put the rootdir on `sys.path` the way the legacy mode
-# did, and the suite imports shared helpers as `tests.api_runtime_utils` and
-# `tests.state_ipc_utils` from the repo root. Those imports would survive only
+# did, and the suite imports shared helpers as `tests.board_profile_schema`
+# from the repo root. Those imports would survive only
 # because `python -m pytest` happens to prepend the cwd; the bare `pytest`
 # console script CI runs does not, so state the dependency.
 pythonpath = ["."]

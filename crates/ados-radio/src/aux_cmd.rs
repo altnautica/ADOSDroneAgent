@@ -89,14 +89,13 @@ use ados_protocol::aux_mux::{self, AuxChannel};
 use ados_protocol::ipc::supervise::serve_supervised;
 use ados_protocol::ipc::{bind_command_socket, read_newline_line};
 use ados_protocol::shutdown::Shutdown;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 use tokio::sync::broadcast;
 
-use crate::config::WfbConfig;
 use crate::process::PlaneHandle;
+use ados_link_model::config::WfbConfig;
 
 mod apply;
 mod parse;

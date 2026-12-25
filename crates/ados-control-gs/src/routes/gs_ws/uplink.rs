@@ -19,7 +19,7 @@ pub async fn ws_uplink(
 }
 
 /// Drive the uplink stream: profile-gate after accept (so a wrong-profile node
-/// closes 1008 the way the residual handler did), then poll the sentinel and emit
+/// closes with 1008), then poll the sentinel and emit
 /// on change, with the keepalive beat, until the client disconnects.
 pub(super) async fn uplink_loop(mut socket: WebSocket, state: AppState, _auth: WsAuth) {
     if !ados_control_core::routes::gate::is_ground_station(&state) {

@@ -34,7 +34,7 @@ pub fn spawn_fleet_reconcilers(
     // leaves it on. That proxy shares this one's pending calls, so the
     // proxy's response listener answers it too.
     let provisional = Arc::new(proxy.over_egress(AuxEgress::direct(
-        ados_radio::config::PROVISIONAL_UPLINK_PORT,
+        ados_link_model::config::PROVISIONAL_UPLINK_PORT,
     )));
     tokio::spawn(gs_fleet_slot::run_slot_reconciler(
         gs_fleet_slot::Uplinks {

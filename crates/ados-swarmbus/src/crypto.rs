@@ -93,7 +93,7 @@ impl std::error::Error for SealError {}
 
 /// Derive the 32-byte fleet key by SHA-256 over a domain string plus the 64-byte
 /// `/etc/drone.key` shared secret, matching the construction
-/// `ados_radio::hop::derive_pair_key` uses for the presence beacon.
+/// `ados_link_model::hop::derive_pair_key` uses for the presence beacon.
 ///
 /// `None` selects the cold-start constant, which both rigs compute identically
 /// before bind.
@@ -112,17 +112,17 @@ pub fn derive_fleet_key(drone_key: Option<&[u8]>) -> [u8; 32] {
 /// The fleet key derived from the shared-key file at `path`: the bound key, the
 /// cold-start constant on a node that has never been bound (no key file), or
 /// `None` when a key file exists but cannot be read or is not a whole key. The
-/// read rule lives in [`ados_radio::paths::load_shared_key_at`].
+/// read rule lives in [`ados_link_model::keys::load_shared_key_at`].
 ///
 /// Returns whether a bound key was found beside the key itself, so a caller can
 /// report which of the two the bus is running under.
 pub fn fleet_key_at(path: &Path) -> Option<([u8; 32], bool)> {
-    match ados_radio::paths::load_shared_key_at(path) {
-        ados_radio::paths::SharedKey::Bound(shared) => {
+    match ados_link_model::keys::load_shared_key_at(path) {
+        ados_link_model::keys::SharedKey::Bound(shared) => {
             Some((derive_fleet_key(Some(&shared)), true))
         }
-        ados_radio::paths::SharedKey::Absent => Some((derive_fleet_key(None), false)),
-        ados_radio::paths::SharedKey::Unavailable(reason) => {
+        ados_link_model::keys::SharedKey::Absent => Some((derive_fleet_key(None), false)),
+        ados_link_model::keys::SharedKey::Unavailable(reason) => {
             tracing::error!(%reason, "swarm_fleet_key_unavailable: key file unreadable");
             None
         }

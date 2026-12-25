@@ -149,12 +149,11 @@ impl ModemManager {
             changed |= self.config_path.is_file();
         }
         if changed {
-            sidecar::write_atomic(&self.config_path, cfg.render_json().as_bytes()).map_err(
-                |exc| {
+            ados_protocol::sidecar::write_durable(&self.config_path, cfg.render_json().as_bytes())
+                .map_err(|exc| {
                     warn!(error = %exc, "modem.config_write_failed");
                     ModemConfigError::Write(exc.to_string())
-                },
-            )?;
+                })?;
             info!("modem.config_updated");
             st.config = cfg;
         }

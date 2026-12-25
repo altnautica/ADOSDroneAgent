@@ -3,9 +3,8 @@
 //! The ground-station profile exposes the uplink matrix (AP, Wi-Fi client,
 //! ethernet, cellular modem, priority list, share-uplink toggle) under
 //! `/api/v1/ground-station/network*` plus a cellular detail snapshot at
-//! `/api/v1/ground-station/modem-status`. This module serves the exact-path
-//! read views; the writes (the AP / ethernet / client-join / modem / priority /
-//! share PUTs and the client DELETE) stay on the residual surface.
+//! `/api/v1/ground-station/modem-status`. This module serves the read views;
+//! the writes have their own modules.
 //!
 //! Every route sits behind the shared ground-station gate
 //! ([`crate::routes::gate`]): a drone gets
@@ -46,6 +45,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_protocol::commands::NetCommand;
 use axum::extract::State;
 use axum::response::Response;
 use axum::Json;
@@ -84,19 +84,19 @@ fn wifi_cmd_sock() -> PathBuf {
 
 /// The persisted uplink priority list (`/etc/ados/ground-station-uplink.json`).
 fn gs_uplink_json() -> PathBuf {
-    ados_protocol::paths::etc_dir().join("ground-station-uplink.json")
+    ados_protocol::paths::ground_station_uplink_json()
 }
 
 /// The persisted modem config (`/etc/ados/ground-station-modem.json`): apn,
 /// cap_gb, enabled. The view's stable config legs.
 fn gs_modem_json() -> PathBuf {
-    ados_protocol::paths::etc_dir().join("ground-station-modem.json")
+    ados_protocol::paths::ground_station_modem_json()
 }
 
 /// The persisted Wi-Fi client config (`/etc/ados/ground-station-wifi-client.json`):
 /// the `enabled_on_boot` flag the client view carries.
 fn gs_wifi_client_json() -> PathBuf {
-    ados_protocol::paths::etc_dir().join("ground-station-wifi-client.json")
+    ados_protocol::paths::ground_station_wifi_client_json()
 }
 
 /// The default uplink priority chain, returned when the priority file is absent /
@@ -273,7 +273,11 @@ pub async fn get_network_priority() -> Json<UplinkPriority> {
 /// when the file is absent / unparseable / carries an empty or non-string list.
 fn priority_list() -> Vec<String> {
     let default = || DEFAULT_PRIORITY.iter().map(|s| s.to_string()).collect();
-    let Some(obj) = ados_control_core::sidecar::read_object(&gs_uplink_json()) else {
+    let Some(obj) = ados_control_core::sidecar::read_object(
+        &gs_uplink_json(),
+        "ground-station-uplink",
+        std::time::SystemTime::now(),
+    ) else {
         return default();
     };
     let Some(arr) = obj.get("priority").and_then(Value::as_array) else {
@@ -340,7 +344,7 @@ fn modem_status_body(present: Option<bool>, mmcli_present: bool) -> ModemStatus 
 /// degrades to the manager-absent default shape. Mirrors the framing the radio /
 /// Wi-Fi command sockets use (one newline-terminated JSON each way).
 pub async fn wifi_status(sock: &std::path::Path) -> Option<Map<String, Value>> {
-    let request = json!({"op": "wifi_status"});
+    let request = NetCommand::WifiStatus {};
     let reply =
         ados_control_core::ipc::cmd::roundtrip(sock, &request, ados_control_core::ipc::cmd::QUICK)
             .await

@@ -35,6 +35,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ados_protocol::commands::{GroundlinkCommand, SupervisorCommand};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -243,7 +244,10 @@ pub async fn post_factory_reset(
     let had_identity = targets.has_mesh_identity();
 
     // 1. Leave any mesh role before anything under /etc/ados/mesh is touched.
-    let request = json!({"op": "set_role", "role": "direct", "reason": "factory_reset"});
+    let request = SupervisorCommand::SetRole {
+        role: Some("direct".into()),
+        reason: Some("factory_reset".into()),
+    };
     let sock = ados_protocol::paths::supervisor_sock();
     match ados_control_core::ipc::cmd::roundtrip_object(&sock, &request, ROLE_TRANSITION_TIMEOUT)
         .await
@@ -273,7 +277,7 @@ pub async fn post_factory_reset(
 
     // 2. Unpair through the data-plane service, which also restarts the receive
     //    unit. With the service down the key directory is wiped below anyway.
-    if let Some(reply) = groundlink_cmd_roundtrip(&json!({"op": "unpair"})).await {
+    if let Some(reply) = groundlink_cmd_roundtrip(&GroundlinkCommand::Unpair {}).await {
         if reply.get("ok") == Some(&Value::Bool(false)) {
             let message = reply
                 .get("message")

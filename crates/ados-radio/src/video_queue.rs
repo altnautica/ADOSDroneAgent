@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use crate::bitrate::DEFAULT_TIERS;
+use ados_link_model::tiers::DEFAULT_TIERS;
 
 /// How much video may wait in front of the transmitter.
 pub const VIDEO_QUEUE_MS: u32 = 300;

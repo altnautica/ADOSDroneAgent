@@ -21,6 +21,7 @@ ados-control-core = { path = "../ados-control-core" }
 # Shared wire contracts; the `mavlink` feature carries the codec the camera
 # switch builds its frames with.
 ados-protocol = { workspace = true, features = ["mavlink"] }
+ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
 # The fleet slot registry, the receive chains and the linked-peer window.
@@ -31,10 +32,6 @@ ados-hid = { path = "../ados-hid" }
 ados-net = { path = "../ados-net" }
 # The tailnet logout of a factory reset.
 ados-tailscale = { path = "../ados-tailscale" }
-# The radio's fleet and link-id tables.
-ados-radio = { path = "../ados-radio" }
-# The ground-station role table and the bind keys.
-ados-supervisor = { path = "../ados-supervisor" }
 # The neighbour staleness window the hero reconciler reads.
 ados-swarm = { workspace = true }
 # The ground-station recorder lifecycle.

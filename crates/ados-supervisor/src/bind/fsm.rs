@@ -135,7 +135,7 @@ pub struct PendingApply {
     /// Fingerprint of the upstream key file the apply writes.
     pub fingerprint: String,
     /// The fleet addressing the apply persists (the drone's issued slot).
-    pub fleet: Option<super::keys::FleetIdentity>,
+    pub fleet: Option<ados_link_model::config::FleetIdentity>,
 }
 
 impl PendingApply {
@@ -156,7 +156,7 @@ impl PendingApply {
         let id = v.get("fleet_id").and_then(Value::as_u64);
         let slot = v.get("fleet_slot").and_then(Value::as_u64);
         let fleet = match (id, slot) {
-            (Some(id), Some(slot)) => Some(super::keys::FleetIdentity {
+            (Some(id), Some(slot)) => Some(ados_link_model::config::FleetIdentity {
                 fleet_id: u16::try_from(id).ok()?,
                 fleet_slot: u8::try_from(slot).ok()?,
             }),

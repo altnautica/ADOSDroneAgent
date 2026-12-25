@@ -1,8 +1,10 @@
 use std::sync::Mutex as StdMutex;
 
 use super::*;
-use crate::hop::caps::{device_id_hash, LocalCaps, RadioCaps, FLAG_KEYED_HOP, FLAG_PEER_HEARD};
-use crate::hop::keyed::{schedule_key, KeyedSchedule, START_LEAD};
+use ados_link_model::hop::caps::{
+    device_id_hash, LocalCaps, RadioCaps, FLAG_KEYED_HOP, FLAG_PEER_HEARD,
+};
+use ados_link_model::hop::keyed::{schedule_key, KeyedSchedule, START_LEAD};
 
 /// Both ends hear each other and run keyed hopping.
 const BOTH: u8 = FLAG_KEYED_HOP | FLAG_PEER_HEARD;

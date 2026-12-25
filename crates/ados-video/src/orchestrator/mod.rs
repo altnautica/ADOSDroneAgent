@@ -24,7 +24,7 @@
 //! a progress tracker to the encoder would conflate two independent liveness
 //! signals.
 
-use ados_protocol::service_notify::LoopWatchdog;
+use ados_service::notify::LoopWatchdog;
 
 use crate::config::{AgentVideoConfig, CameraConfig, ResolvedLeg};
 use crate::discover::{self, DiscoveryResult};
@@ -32,8 +32,9 @@ use crate::encoder::{EncoderEnv, EncoderKind};
 use crate::health::{PipelineState, StartError};
 use crate::mediamtx::MediamtxManager;
 use crate::process::ManagedProcess;
-use crate::profile::{EncoderControl, EncoderSettings, VideoProfile};
+use crate::profile::EncoderControl;
 use crate::wfb_tee::ProgressTracker;
+use ados_link_model::encoder::{EncoderSettings, VideoProfile};
 use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

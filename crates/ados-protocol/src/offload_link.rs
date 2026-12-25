@@ -96,8 +96,9 @@ impl OffloadLink {
 /// [`OFFLOAD_LINK_STALE_MS`] at `now_ms`). `now_ms` is injected so the staleness
 /// gate is testable without touching the clock.
 pub fn read_offload_link_from(path: &Path, now_ms: i64) -> Option<OffloadLink> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let link: OffloadLink = serde_json::from_str(&text).ok()?;
+    let link: OffloadLink =
+        crate::sidecar::read_fresh_from(path, "offload-link", std::time::SystemTime::now())
+            .fresh()?;
     match link.generated_at_ms {
         Some(gen) if now_ms.saturating_sub(gen) <= OFFLOAD_LINK_STALE_MS => {
             // Warn (never reject) on a producer/reader version mismatch, then
@@ -124,13 +125,7 @@ pub fn read_offload_link(now_ms: i64) -> Option<OffloadLink> {
 /// needed. The reconciler stamps the link ([`OffloadLink::stamped`]) before
 /// calling this.
 pub fn write_offload_link_to(path: &Path, link: &OffloadLink) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let body = serde_json::to_vec(link).map_err(std::io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(&tmp, path)
+    crate::sidecar::write_json_atomic(path, link, 0o644)
 }
 
 /// Atomically write `link` to the default sidecar path.

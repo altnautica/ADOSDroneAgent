@@ -47,7 +47,7 @@ use ados_control_core::state::AppState;
 pub const SIDECAR_VERSION: u32 = 1;
 
 /// The sidecar file name under the run directory.
-const SIDECAR_FILE: &str = "fc-identity.json";
+const SIDECAR_FILE: &str = ados_protocol::paths::FC_IDENTITY_JSON;
 
 /// How often the aircraft's identity is reconciled.
 ///

@@ -29,7 +29,7 @@ pub(super) fn read_camera_state(path: impl AsRef<Path>, now: f64) -> Option<Stri
 /// pod shipping two concurrent legs must not be reported as single-camera
 /// merely because nobody could read the file.
 pub(super) fn read_video_leg_count(path: impl AsRef<Path>, now: f64) -> Option<u8> {
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let doc = read_video_streams(path.as_ref())?;
     let updated = doc.get("updated_at_unix").and_then(Value::as_f64)?;
     if updated <= 0.0 || now - updated > VIDEO_STREAMS_STALE_S {
         return None;
@@ -38,8 +38,14 @@ pub(super) fn read_video_leg_count(path: impl AsRef<Path>, now: f64) -> Option<u
     u8::try_from(streams.len()).ok()
 }
 
+/// The streams sidecar while the video service still rewrites it.
+fn read_video_streams(path: &Path) -> Option<Value> {
+    ados_protocol::sidecar::read_fresh_from(path, "video-streams", std::time::SystemTime::now())
+        .fresh()
+}
+
 pub(super) fn read_video_state(path: impl AsRef<Path>, now: f64) -> Option<String> {
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let doc = read_video_streams(path.as_ref())?;
     let updated = doc.get("updated_at_unix").and_then(Value::as_f64)?;
     if updated <= 0.0 || now - updated > VIDEO_STREAMS_STALE_S {
         return None;

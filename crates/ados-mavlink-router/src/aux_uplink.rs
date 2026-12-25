@@ -73,8 +73,9 @@ const QUEUE_DEPTH: usize = 256;
 const CONFLICT_REFRESH: Duration = Duration::from_secs(1);
 
 /// A sidecar older than this is from a stopped receive process; its conflict
-/// set is not trusted, and nothing is blocked on it.
-const CONFLICT_DOC_STALE_AFTER_S: f64 = 20.0;
+/// set is not trusted, and nothing is blocked on it. The registered window.
+const CONFLICT_DOC_STALE_AFTER_S: f64 =
+    ados_protocol::paths::RELAYED_STATUS_MAX_AGE_MS as f64 / 1000.0;
 
 /// A handle to the batching task. Cheap to clone; every clone shares the same
 /// outbound queue and background sender.
@@ -187,10 +188,12 @@ pub(crate) fn frame_target_system(frame: &[u8]) -> Option<u8> {
 
 /// The system ids the receive chain reports two linked slots sharing.
 fn read_conflicts(path: &std::path::Path, now_unix: f64) -> Vec<u8> {
-    let Some(doc) = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    else {
+    let Some(doc) = ados_protocol::sidecar::read_fresh_from::<Value>(
+        path,
+        "relayed-status",
+        std::time::SystemTime::now(),
+    )
+    .fresh() else {
         return Vec::new();
     };
     let written_at = doc

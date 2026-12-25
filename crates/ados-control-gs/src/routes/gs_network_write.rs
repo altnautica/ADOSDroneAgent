@@ -46,6 +46,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_protocol::commands::NetCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -86,7 +87,7 @@ use share_uplink::*;
 /// The persisted uplink priority list (`/etc/ados/ground-station-uplink.json`), the
 /// same file the read module reads and the `ados-net` daemon loads.
 fn gs_uplink_json() -> PathBuf {
-    ados_protocol::paths::etc_dir().join("ground-station-uplink.json")
+    ados_protocol::paths::ground_station_uplink_json()
 }
 
 /// The native `ados-net` command socket (`/run/ados/wifi-cmd.sock`), which applies
@@ -120,14 +121,14 @@ enum NetCmd {
 /// newline-terminated JSON reply, branching on the transport `ok` flag. Mirrors
 /// the sibling [`crate::routes::network_write`] round-trip + strip-ok. The read is
 /// bounded so a runaway reply cannot exhaust memory.
-async fn net_cmd(request: &Value) -> NetCmd {
+async fn net_cmd(request: &(impl serde::Serialize + ?Sized)) -> NetCmd {
     net_cmd_at(&cmd_sock(), request).await
 }
 
 /// The path-injectable core of [`net_cmd`]. Threaded so a test drives a handler
 /// against a temp socket without mutating the process-global `ADOS_RUN_DIR`, the
 /// same convention `ados_control_core::network_write::wifi_cmd` already follows.
-async fn net_cmd_at(sock: &std::path::Path, request: &Value) -> NetCmd {
+async fn net_cmd_at(sock: &std::path::Path, request: &(impl serde::Serialize + ?Sized)) -> NetCmd {
     match ados_control_core::ipc::cmd::roundtrip_line(
         sock,
         request,
@@ -258,12 +259,11 @@ async fn put_gs_network_client_join_at(
         ));
     }
 
-    let request = json!({
-        "op": "wifi_join",
-        "ssid": req.ssid,
-        "passphrase": req.passphrase,
-        "force": req.force.unwrap_or(false),
-    });
+    let request = NetCommand::WifiJoin {
+        ssid: Some(req.ssid),
+        passphrase: req.passphrase,
+        force: Some(req.force.unwrap_or(false)),
+    };
     let reply = match net_cmd_at(sock, &request).await {
         NetCmd::Reply(r) => r,
         NetCmd::Error(msg) => {
@@ -320,7 +320,7 @@ pub async fn delete_gs_network_client() -> Response {
 
 /// The path-injectable core of [`delete_gs_network_client`], for tests.
 async fn delete_gs_network_client_at(sock: &Path) -> Response {
-    match net_cmd_at(sock, &json!({"op": "wifi_leave"})).await {
+    match net_cmd_at(sock, &NetCommand::WifiLeave {}).await {
         NetCmd::Reply(r) => Json(Value::Object(r)).into_response(),
         NetCmd::Error(msg) => ados_control_core::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,

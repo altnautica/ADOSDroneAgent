@@ -259,6 +259,7 @@ _UNREAD_KEYS: tuple[tuple[str, str], ...] = (
     ("network", "wifi_client"),
     ("discovery", "service_type"),
     ("swarm", "role"),
+    ("pairing", "state_path"),
 )
 
 

@@ -2,7 +2,7 @@
 //! `fleet_slot`, persisted across restarts.
 //!
 //! A slot is the 8 low bits of a wfb-ng `link_id` (see
-//! [`ados_radio::config::link_id`]), so it is the addressing primitive the whole
+//! [`ados_link_model::config::link_id`]), so it is the addressing primitive the whole
 //! N-drone transport rests on. Two drones sharing a slot share a `channel_id`,
 //! and the wfb-ng `Aggregator` re-inits its FEC decoder on every foreign session
 //! packet — session packets re-announce at ~1 Hz, so a duplicate slot thrashes
@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 /// from the radio crate (which owns the `link_id` layout the bound comes from) so
 /// a caller holding a `FleetRegistry` can name its limit without also depending
 /// on `ados-radio`.
-pub use ados_radio::config::FLEET_MAX_SLOTS;
+pub use ados_link_model::config::FLEET_MAX_SLOTS;
 
 /// Canonical on-disk location of the fleet registry.
 pub const FLEET_REGISTRY_PATH: &str = "/var/lib/ados/fleet.json";
@@ -199,60 +199,15 @@ impl FleetRegistry {
         self.by_slot.len()
     }
 
-    /// Write the registry to `path` atomically (temp file + rename), creating
-    /// the parent directory if needed. Blocking disk I/O — call from a
+    /// Write the registry to `path` atomically, creating the parent directory if
+    /// needed. Blocking disk I/O — call from a
     /// synchronous context, never directly on the reactor.
-    #[cfg(unix)]
+    ///
+    /// 0600, like every other file this agent writes that describes who is
+    /// paired with whom.
     pub fn persist(&self, path: &Path) -> std::io::Result<()> {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let body = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        let tmp = path.with_extension("json.tmp");
-        // 0600, like every other file this agent writes that describes who is
-        // paired with whom. It landed 0644 because the mode was never set —
-        // world-readable, and the registry is where per-device relay
-        // credentials are due to live. Setting it now means that arrives on a
-        // file that is already private rather than needing to be remembered
-        // later.
-        {
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&tmp)?;
-            f.write_all(&body)?;
-            f.sync_all()?;
-        }
-        // An existing temp file keeps its original mode through `open`, so set
-        // it explicitly rather than trusting the create-time mode.
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
-    }
-
-    /// Non-unix hosts have no mode bits: the same atomic write, keeping the ACL
-    /// the file inherits.
-    #[cfg(not(unix))]
-    pub fn persist(&self, path: &Path) -> std::io::Result<()> {
-        use std::io::Write;
-
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let body = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        let tmp = path.with_extension("json.tmp");
-        {
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&body)?;
-            f.sync_all()?;
-        }
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        ados_protocol::sidecar::write_atomic(path, &body, 0o600)
     }
 }
 
@@ -327,27 +282,6 @@ mod tests {
 
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "the fleet registry must not be world-readable");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn rewriting_over_a_stale_temp_file_still_lands_private() {
-        // `open` on an existing file keeps its original mode, so a leftover
-        // world-readable temp from an older build must not survive into the
-        // renamed registry.
-        use std::os::unix::fs::PermissionsExt;
-        let (_tmp, dir) = tmpdir();
-        let path = dir.join("fleet.json");
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, b"stale").unwrap();
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
-
-        let mut reg = FleetRegistry::default();
-        reg.allocate("drone-a");
-        reg.persist(&path).unwrap();
-
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
     }
 
     #[test]
@@ -613,7 +547,7 @@ mod tests {
         assert_eq!(loaded, reg);
         assert_eq!(loaded.slot_of("drone-b"), Some(2));
         // The temp sibling must not survive the rename.
-        assert!(!path.with_extension("json.tmp").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

@@ -120,28 +120,6 @@ fn unit_present(unit: &str) -> bool {
     r.success() && r.stdout.contains(unit)
 }
 
-/// Write `body` to `path` atomically (tmp + rename), creating the parent dir, and
-/// mark it world-readable (logind reads it as root; 0644 is the norm for a config
-/// drop-in and is robust against a restrictive install-time umask).
-fn write_conf(path: &Path, body: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("conf.tmp");
-    std::fs::write(&tmp, body.as_bytes())?;
-    std::fs::rename(&tmp, path)?;
-    set_readable(path);
-    Ok(())
-}
-
-#[cfg(unix)]
-fn set_readable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644));
-}
-#[cfg(not(unix))]
-fn set_readable(_path: &Path) {}
-
 /// Keep-awake + quiet-background-daemons provisioning.
 pub struct Appliance;
 
@@ -235,7 +213,7 @@ fn keep_awake() {
         .unwrap_or(false);
     if already_current {
         tracing::info!("logind no-idle drop-in already current; sleep targets masked");
-    } else if let Err(e) = write_conf(path, &body) {
+    } else if let Err(e) = ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644) {
         tracing::warn!(error = %e, "failed to write logind no-idle drop-in (applies next boot when written)");
     } else {
         tracing::info!("masked sleep targets + wrote logind no-idle drop-in");

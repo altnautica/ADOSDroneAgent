@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use ados_protocol::logd::emitter::IngestEmitter;
 use ados_protocol::logd::{Fields, Level, Value as FieldValue};
+use ados_protocol::sidecar::{read_fresh_from, Reading};
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
@@ -206,12 +207,10 @@ fn resolve_gauge(config_gauge: &ConfigGauge, board_path: &Path, open_bus: OpenBu
     let binding = match config_gauge {
         Ok(Some(binding)) => Ok(Some(binding.clone())),
         Err(reason) => Err(format!("battery.gauge: {reason}")),
-        Ok(None) => match std::fs::read_to_string(board_path) {
-            Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
-                .map_err(|e| format!("board unparseable: {e}"))
-                .and_then(|board| GaugeBinding::from_board(&board)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Gauge::Pending,
-            Err(e) => Err(format!("board unreadable: {e}")),
+        Ok(None) => match read_fresh_from(board_path, "board", SystemTime::now()) {
+            Reading::Fresh(board) | Reading::Stale(board) => GaugeBinding::from_board(&board),
+            Reading::Absent => return Gauge::Pending,
+            Reading::Malformed(e) => Err(format!("board unreadable: {e}")),
         },
     };
     let binding = match binding {

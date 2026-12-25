@@ -52,13 +52,12 @@ pub(super) async fn put_network_ap_at(
         return coded(StatusCode::BAD_REQUEST, "E_AP_INVALID_CONFIG", &msg);
     }
 
-    let request = json!({
-        "op": "ap_config",
-        "ssid": update.ssid,
-        "passphrase": update.passphrase,
-        "channel": update.channel,
-        "enabled": update.enabled,
-    });
+    let request = NetCommand::ApConfig {
+        ssid: update.ssid.clone(),
+        passphrase: update.passphrase.clone(),
+        channel: update.channel.and_then(|c| u32::try_from(c).ok()),
+        enabled: update.enabled,
+    };
     // The passphrase is the daemon's own: nothing else keeps it.
     let new_passphrase = update.passphrase.is_some();
     let saves = update.ssid.is_some() || update.channel.is_some() || update.enabled.is_some();

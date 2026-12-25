@@ -12,13 +12,12 @@ description = "Owns the flight-controller serial link, fans MAVLink frames to th
 ados-rtcm = { workspace = true }
 ados-clock = { workspace = true }
 ados-swarm = { workspace = true }
-ados-protocol = { workspace = true, features = ["mavlink", "tracing-layer"] }
+ados-protocol = { workspace = true, features = ["mavlink"] }
+ados-service = { workspace = true }
+ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
 # ADOS time: the control lanes follow the simulator's clock on a simulated node.
 ados-time = { workspace = true }
-# The PIC-verdict authority half the injector gate consults (ground-profile,
-# so the same verdict propagates over every bearer).
-ados-hid = { path = "../ados-hid" }
 # The sensor bus: FC IMU / baro / camera-feedback / TIMESYNC samples out, RTCM
 # corrections in toward the FC.
 ados-sensorbus = { path = "../ados-sensorbus" }
@@ -37,7 +36,6 @@ bytes = { workspace = true }
 tokio = { workspace = true }
 tokio-serial = "5.4"
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 time = { version = "0.3", features = ["std", "formatting"] }
 tokio-tungstenite = "0.29"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }

@@ -275,7 +275,9 @@ fn a_stale_hop_sidecar_is_not_present() {
     );
     assert!(src.build_context(true).hopping.present);
 
-    let old = std::time::SystemTime::now() - HOP_SIDECAR_FRESH - Duration::from_secs(5);
+    let old = SystemTime::now()
+        - ados_protocol::paths::max_age("hop-supervisor").unwrap()
+        - Duration::from_secs(5);
     std::fs::File::options()
         .write(true)
         .open(&hop_path)
@@ -445,15 +447,4 @@ fn api_key_loads_from_pairing_json() {
     assert!(load_api_key(Path::new("/nonexistent/pairing.json")).is_none());
     std::fs::write(&path, r#"{"api_key":""}"#).unwrap();
     assert!(load_api_key(&path).is_none());
-}
-
-#[test]
-fn run_json_reads_present_and_tolerates_garbage() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("x.json");
-    std::fs::write(&path, r#"{"a":1}"#).unwrap();
-    assert!(read_run_json(&path).is_some());
-    std::fs::write(&path, "not json").unwrap();
-    assert!(read_run_json(&path).is_none());
-    assert!(read_run_json(Path::new("/nonexistent/x.json")).is_none());
 }

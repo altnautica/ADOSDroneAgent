@@ -1,5 +1,7 @@
 //! Primary-gamepad resolution through the input daemon.
 
+use ados_protocol::commands::HidCommand;
+
 use super::*;
 
 /// Resolve a gamepad device id (`usb:<vid>:<pid>:<eventN>`) to its evdev node
@@ -26,7 +28,7 @@ pub fn hid_cmd_sock_path() -> PathBuf {
 pub async fn query_primary(socket: &Path) -> Option<String> {
     pub(super) const MAX_REPLY_BYTES: usize = 64 * 1024;
 
-    let request = json!({"op": "get_primary"});
+    let request = HidCommand::GetPrimary {};
     let mut stream = ados_protocol::local_socket::UnixStream::connect(socket)
         .await
         .ok()?;

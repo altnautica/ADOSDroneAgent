@@ -71,9 +71,6 @@ security:
 logging:
   level: "info"
 
-pairing:
-  state_path: "/etc/ados/pairing.json"
-
 plugins:
   registry_url: "https://registry.altnautica.com"
 

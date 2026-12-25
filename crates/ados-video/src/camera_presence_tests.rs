@@ -1,5 +1,8 @@
-use super::*;
+use std::time::Duration;
+
 use ados_protocol::vision_status::SourceError;
+
+use super::*;
 
 /// A fake device tree: a `dev` dir standing in for `/dev`, a sysfs class dir
 /// and a USB device the camera's V4L2 node hangs off.

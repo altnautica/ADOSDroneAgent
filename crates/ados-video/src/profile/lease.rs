@@ -15,7 +15,7 @@
 //! renewing (a closed viewer, a dropped link) is dropped by
 //! [`run_lease_expiry`] with no further request, and the encoder reverts to
 //! the base. A lease with no expiry is internal only: the vision tap holds
-//! [`VISION_LEASE_HOLDER`] while an engine is attached, so the tap never reads
+//! [`ados_link_model::encoder::VISION_LEASE_HOLDER`] while an engine is attached, so the tap never reads
 //! a thumbnail-rate stream.
 //!
 //! Every lease change publishes a new desired generation, so the orchestrator
@@ -27,25 +27,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use ados_link_model::encoder::{EncoderState, LeaseView, VideoProfile};
 
-use super::{EncoderControl, EncoderState, VideoProfile};
-
-/// Shortest lease a remote holder may request, in seconds.
-pub const LEASE_MIN_S: u64 = 5;
-
-/// Longest lease a remote holder may request, in seconds.
-pub const LEASE_MAX_S: u64 = 120;
-
-/// The lease the HTTP route grants when the request names none, in seconds.
-pub const LEASE_DEFAULT_S: u64 = 30;
-
-/// Longest accepted holder id, in characters.
-pub const LEASE_HOLDER_MAX_LEN: usize = 64;
-
-/// The internal holder the vision tap uses while an engine is attached. Not
-/// accepted from a remote caller, so no request can release it.
-pub const VISION_LEASE_HOLDER: &str = "vision";
+use super::EncoderControl;
 
 /// How often [`run_lease_expiry`] drops expired leases.
 pub const LEASE_SWEEP_INTERVAL: Duration = Duration::from_secs(1);
@@ -63,40 +47,6 @@ impl MonotonicClock for SystemClock {
     fn now(&self) -> Instant {
         Instant::now()
     }
-}
-
-/// One lease as reported on the command socket, the sidecar and the HTTP
-/// route.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LeaseView {
-    pub holder: String,
-    /// Seconds until the lease ends, or `None` for a lease with no expiry.
-    pub expires_in_s: Option<f64>,
-}
-
-/// Validate a remote holder id: 1-64 characters of `[A-Za-z0-9._:-]`, and
-/// not the reserved [`VISION_LEASE_HOLDER`]. The error is the operator-facing
-/// detail.
-pub fn check_lease_holder(holder: &str) -> Result<(), &'static str> {
-    let well_formed = !holder.is_empty()
-        && holder.len() <= LEASE_HOLDER_MAX_LEN
-        && holder.bytes().all(holder_byte_ok);
-    if !well_formed {
-        return Err("holder must be 1-64 characters of [A-Za-z0-9._:-]");
-    }
-    if holder == VISION_LEASE_HOLDER {
-        return Err("holder \"vision\" is reserved for the on-board vision tap");
-    }
-    Ok(())
-}
-
-fn holder_byte_ok(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-')
-}
-
-/// Whether `lease_s` is inside the accepted `LEASE_MIN_S..=LEASE_MAX_S` range.
-pub fn lease_seconds_in_range(lease_s: u64) -> bool {
-    (LEASE_MIN_S..=LEASE_MAX_S).contains(&lease_s)
 }
 
 /// The base profile and the live leases, behind [`EncoderControl`]'s lock.
@@ -275,8 +225,10 @@ pub(crate) mod test_support {
     use std::time::{Duration, Instant};
 
     use super::MonotonicClock;
+    use ados_link_model::encoder::EncoderState;
+
     use crate::config::CameraConfig;
-    use crate::profile::{resolve, EncoderControl, EncoderState};
+    use crate::profile::{resolve, EncoderControl};
 
     /// A clock that moves only when told to.
     #[derive(Debug)]

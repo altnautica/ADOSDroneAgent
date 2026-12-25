@@ -248,14 +248,17 @@ impl WifiClientManager {
     // ---------------- client config ----------------
 
     fn load_client_config(&self) -> ClientConfig {
-        match std::fs::read(&self.client_config_path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-            Err(_) => ClientConfig::default(),
-        }
+        ados_protocol::sidecar::read_fresh_from(
+            &self.client_config_path,
+            "ground-station-wifi-client",
+            std::time::SystemTime::now(),
+        )
+        .fresh()
+        .unwrap_or_default()
     }
 
     /// Persist `{enabled_on_boot, last_ssid}` as `json.dumps(indent=2)+"\n"`,
-    /// atomically (tmp `.json.tmp` sibling + rename).
+    /// atomically.
     fn save_client_config(&self, data: &ClientConfig) {
         let body = match serde_json::to_string_pretty(data) {
             Ok(s) => format!("{s}\n"),
@@ -264,7 +267,9 @@ impl WifiClientManager {
                 return;
             }
         };
-        if let Err(exc) = crate::sidecar::write_atomic(&self.client_config_path, body.as_bytes()) {
+        if let Err(exc) =
+            ados_protocol::sidecar::write_durable(&self.client_config_path, body.as_bytes())
+        {
             warn!(error = %exc, "client_config_write_failed");
         }
     }

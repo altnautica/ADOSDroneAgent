@@ -10,7 +10,7 @@ use bytes::Bytes;
 use serde_json::json;
 use tokio::sync::{broadcast, Mutex};
 
-use super::{wire, MirrorCore, VehiclePosition, MIRROR_FILE};
+use super::{wire, MirrorCore, VehiclePosition};
 use crate::connection::FcConnection;
 use crate::state::VehicleState;
 
@@ -27,7 +27,7 @@ struct MirrorFile {
 impl MirrorFile {
     fn new(dir: &str) -> Self {
         Self {
-            path: Path::new(dir).join(MIRROR_FILE),
+            path: Path::new(dir).join(ados_protocol::paths::MISSION_MIRROR_JSON),
             written: None,
             failing: false,
         }
@@ -43,7 +43,7 @@ impl MirrorFile {
         let body = core.mirror_json().to_string();
         let path = self.path.clone();
         let wrote = tokio::task::spawn_blocking(move || {
-            crate::param_cache::write_atomic(&path, body.as_bytes())
+            ados_protocol::sidecar::write_durable(&path, body.as_bytes())
         })
         .await
         .map_err(std::io::Error::other)

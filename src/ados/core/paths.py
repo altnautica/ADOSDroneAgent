@@ -109,13 +109,6 @@ ADOS_RUN_DIR = _run_base()
 # resolve to the same `/run/ados/config.yaml.lock` on Linux.
 CONFIG_LOCK = ADOS_RUN_DIR / "config.yaml.lock"
 
-# IPC sockets
-STATE_SOCK = ADOS_RUN_DIR / "state.sock"
-# The supervisor's Unix control socket (role changes, bind sessions). The
-# supervisor binds it; Python callers forward one JSON request per connection.
-SUPERVISOR_SOCK = ADOS_RUN_DIR / "supervisor.sock"
-
-
 # Ingest socket for the local logging and telemetry store. The store's
 # writer process binds this; every producer (the native services and this
 # Python agent) connects and ships length-prefixed msgpack frames. The
@@ -127,42 +120,17 @@ LOGD_INGEST_SOCK = ADOS_RUN_DIR / "logd.sock"
 # Query socket for the local logging and telemetry store. The store binds
 # this trusted local plane (0o660, tmpfs) and serves the read API on it with
 # no auth — anything on-box that can open the socket is already inside the
-# trust boundary. The `ados logs` CLI and the FastAPI reverse-proxy bridge
-# both prefer it because it answers even when the FastAPI surface on :8080 is
-# down. Absent until the store is installed and started.
+# trust boundary. The `ados logs` CLI prefers it because it answers even when
+# the HTTP front on :8080 is down. Absent until the store is installed and
+# started.
 LOGD_QUERY_SOCK = ADOS_RUN_DIR / "logd-query.sock"
 
-# The detected HAL board dict, persisted once at status time so a separate
-# on-box reader (the native control surface) can serve the full board block
-# without an in-process HAL-detect port of its own.
-BOARD_JSON = ADOS_RUN_DIR / "board.json"
 # Live wfb-ng radio stats snapshot (rssi, snr, packets, fec, bitrate).
 # Written ~once per second by whichever wfb manager owns the radio:
 # WfbManager on the drone profile, WfbRxManager on the GS profile.
-# Read by the API layer + the OLED dashboard tile + the LCD link
-# stats page. The cross-process file is the right shape because the
-# wfb subprocess and the api subprocess don't share memory and the
-# wfb stats need to surface to multiple consumers per box.
+# Read by the HTTP front, the OLED dashboard tile and the LCD link
+# stats page.
 WFB_STATS_JSON = ADOS_RUN_DIR / "wfb-stats.json"
-
-# Live LCD shell state — current page id and modal stack identifiers,
-# persisted across service restarts so the operator returns to the
-# screen they last left after a reboot. Atomic-write JSON.
-LCD_STATE_PATH = ADOS_RUN_DIR / "lcd-state.json"
-
-# Remote page-set request file. Written by the REST surface
-# (``POST /api/v1/display/page``) and consumed by the OLED service's
-# navigator watcher. Atomic-write JSON; the watcher unlinks after
-# applying so the same request is not reapplied on every tick.
-LCD_PAGE_REQUEST_PATH = ADOS_RUN_DIR / "lcd-page-request.json"
-
-# PNG of the most recently rendered panel frame. The native display
-# writer (``ados-display``) writes it after each render at ~1 Hz, so the
-# REST snapshot endpoint (``GET /api/v1/display/snapshot``) can serve
-# exactly what the LCD shows without re-reading the framebuffer or
-# depending on PIL. Absent until the native writer has rendered a frame;
-# the endpoint falls back to a direct framebuffer read in that window.
-LCD_SNAPSHOT_PATH = ADOS_RUN_DIR / "lcd-snapshot.png"
 
 # ---------------------------------------------------------------------------
 # Config directory: /etc/ados/
@@ -184,19 +152,11 @@ PAIRING_JSON = (
     else ADOS_ETC_DIR / "pairing.json"
 )
 PROFILE_CONF = ADOS_ETC_DIR / "profile.conf"
-DISPLAY_CONF_PATH = ADOS_ETC_DIR / "display.conf"
 AP_PASSPHRASE_PATH = ADOS_ETC_DIR / "ap-passphrase"
 # Stable-MAC pin verdicts per USB WiFi adapter. Written by the installer's
 # mac-pin step and the supervisor reconciler (``ados-macpin``); read by the
 # CLI, the cloud heartbeat and the config migrator that rekeys overrides.
 MAC_PINS_STATE_PATH = ADOS_ETC_DIR / "mac-pins.state"
-
-# Touchscreen calibration matrix saved by the LCD calibration wizard.
-# JSON-serialized affine + metadata. Loaded by the touch input bridge
-# at startup; absence triggers the wizard on first run when the touch
-# chip is present.
-TOUCH_CALIB_PATH = ADOS_ETC_DIR / "touch.calib"
-
 
 # Secret material written by setup flows. Files under this directory should
 # be created with owner-only permissions and must never be returned by APIs.
@@ -205,9 +165,6 @@ CLOUDFLARE_TUNNEL_TOKEN_PATH = SECRETS_DIR / "cloudflare-tunnel-token"
 
 # Ground-station side-files (legacy + active migrations)
 GS_UI_JSON = ADOS_ETC_DIR / "ground-station-ui.json"
-
-# Peripherals
-PERIPHERALS_GLOB = "/etc/ados/peripherals/*.yaml"
 
 # Plugins
 PLUGIN_RUN_DIR = ADOS_RUN_DIR / "plugins"
@@ -244,7 +201,6 @@ LOG_STORE_DIR = ADOS_VAR_DIR / "logd"
 # Persistent state files (setup wizard, hardware snapshot, etc.)
 STATE_DIR = ADOS_VAR_DIR / "state"
 SETUP_STATE_DIR = ADOS_VAR_DIR / "setup"
-SETUP_STATE_PATH = SETUP_STATE_DIR / "state.json"
 
 # Hardware-check snapshot. Written at first-boot, on operator
 # Rescan, and on a successful TTL-bounded refresh inside the

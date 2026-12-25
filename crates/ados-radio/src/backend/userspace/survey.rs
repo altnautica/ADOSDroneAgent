@@ -62,7 +62,7 @@ pub fn survey_payload(adapter: &str, pass: &BTreeMap<u8, ChannelActivity>) -> Va
         .collect();
     json!({
         "version": ados_protocol::contracts::sidecar_version("channel-survey").unwrap_or(1),
-        "wall_time_unix": crate::hop::now_unix(),
+        "wall_time_unix": ados_link_model::hop::now_unix(),
         "adapter": adapter,
         "dwell_ms": SURVEY_DWELL_MS,
         "channels": channels,
@@ -91,16 +91,18 @@ pub fn ranking_from(body: &Value, now_unix: f64) -> Option<Vec<(u8, u32)>> {
 
 /// The ranking the survey sidecar holds now, if fresh.
 pub fn read_ranking() -> Option<Vec<(u8, u32)>> {
-    let text = std::fs::read_to_string(ados_protocol::paths::channel_survey_json()).ok()?;
-    ranking_from(&serde_json::from_str(&text).ok()?, crate::hop::now_unix())
+    let doc = ados_protocol::sidecar::read_fresh("channel-survey", std::time::SystemTime::now());
+    ranking_from(&doc.fresh()?, ados_link_model::hop::now_unix())
 }
 
 /// Start the survey loop when `radio.adapters` gives an adapter the survey
 /// role, over the standard channels the host's regulatory domain enables. The
 /// survey only listens, so it runs without a pinned regulatory posture.
 pub fn spawn_configured(cancel: Shutdown) {
-    let cfg = crate::config::RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path());
-    let Some(bus_path) = cfg.path_for(crate::config::AdapterRole::Survey) else {
+    let cfg = ados_link_model::config::RadioAdaptersConfig::load_from(
+        &ados_protocol::paths::config_path(),
+    );
+    let Some(bus_path) = cfg.path_for(ados_link_model::config::AdapterRole::Survey) else {
         return;
     };
     tokio::spawn(async move {

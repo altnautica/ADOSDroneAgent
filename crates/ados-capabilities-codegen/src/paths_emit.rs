@@ -272,7 +272,7 @@ pub fn emit_rust(sidecars: &[SidecarRow], sockets: &[SocketRow]) -> String {
         }
     }
     o.push_str("\n// Socket file names.\n");
-    for s in sockets {
+    for s in sockets.iter().filter(|s| !templated(&s.path)) {
         o.push_str(&format!(
             "pub const {}_SOCK: &str = \"{}\";\n",
             const_stem(&s.id),
@@ -357,7 +357,7 @@ pub fn emit_python(sidecars: &[SidecarRow], sockets: &[SocketRow]) -> String {
         }
     }
     o.push('\n');
-    for s in sockets {
+    for s in sockets.iter().filter(|s| !templated(&s.path)) {
         o.push_str(&format!(
             "{}_SOCK = \"{}\"\n",
             const_stem(&s.id),
@@ -452,6 +452,12 @@ mod tests {
                     owner: "ados-clock".into(),
                     slow_client: Some(SlowClient::DropFrame),
                 },
+                SocketRow {
+                    id: "plugin-session".into(),
+                    path: "/run/ados/plugins/<plugin_id>/host.sock".into(),
+                    owner: "ados-plugin-host".into(),
+                    slow_client: None,
+                },
             ],
         )
     }
@@ -480,6 +486,9 @@ mod tests {
         ));
         // A templated path has no accessor.
         assert!(!rs.contains("fn config_status_json"));
+        assert!(rs.contains("id: \"plugin-session\""));
+        assert!(!rs.contains("PLUGIN_SESSION_SOCK"));
+        assert!(!rs.contains("fn plugin_session_sock"));
     }
 
     #[test]
@@ -493,6 +502,8 @@ mod tests {
         assert!(py.contains(
             "\"hid-cmd\": {\"path\": \"/run/ados/hid-cmd.sock\", \"owner\": \"ados-hid\"}"
         ));
+        assert!(py.contains("\"plugin-session\": {"));
+        assert!(!py.contains("PLUGIN_SESSION_SOCK"));
         assert!(py.contains("def run_path(entry_id: str) -> Path:"));
     }
 

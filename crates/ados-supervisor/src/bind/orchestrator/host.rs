@@ -16,8 +16,9 @@ use ados_protocol::sidecar::write_atomic;
 use async_trait::async_trait;
 
 use super::InjectionPrepOutcome;
-use crate::bind::keys::{self, FleetIdentity};
+use crate::bind::keys;
 use crate::bind::{iface, socat, BindRole, UPSTREAM_DRONE_KEY, UPSTREAM_GS_KEY};
+use ados_link_model::config::FleetIdentity;
 
 /// How long `wfb_keygen` may run before it is killed and the bind fails.
 const WFB_KEYGEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -111,7 +112,7 @@ pub trait BindHost: Send + Sync {
     fn write_sentinel(&self, body: &[u8]);
 
     /// The bind-state sentinel as last written, `None` when absent.
-    fn read_sentinel(&self) -> Option<Vec<u8>>;
+    fn read_sentinel(&self) -> Option<serde_json::Value>;
 }
 
 /// The real host.
@@ -271,7 +272,7 @@ impl BindHost for SystemHost {
         }
     }
 
-    fn read_sentinel(&self) -> Option<Vec<u8>> {
-        std::fs::read(ados_protocol::paths::bind_state_json()).ok()
+    fn read_sentinel(&self) -> Option<serde_json::Value> {
+        ados_protocol::sidecar::read_fresh("bind-state", SystemTime::now()).fresh()
     }
 }

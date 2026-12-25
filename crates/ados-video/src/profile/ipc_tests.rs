@@ -3,6 +3,10 @@ use crate::config::CameraConfig;
 #[cfg(unix)]
 use crate::profile::base_settings;
 use crate::profile::lease::test_support::spawn_applier;
+#[cfg(unix)]
+use ados_link_model::encoder::{
+    release_lease_at, set_bitrate_ceiling_at, set_lease_at, set_profile_at, state_at,
+};
 
 fn control() -> Arc<EncoderControl> {
     let cfg = CameraConfig::default();
@@ -216,13 +220,4 @@ async fn the_socket_round_trip_reaches_the_real_server() {
 
     shutdown.trigger();
     let _ = tokio::time::timeout(Duration::from_secs(2), server).await;
-}
-
-#[test]
-fn an_absent_or_corrupt_sidecar_reads_as_none_not_a_panic() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(read_state_from(&dir.path().join("missing.json")).is_none());
-    let bad = dir.path().join("bad.json");
-    std::fs::write(&bad, b"{not json").unwrap();
-    assert!(read_state_from(&bad).is_none());
 }

@@ -37,7 +37,7 @@
 //! Two independent controllers steer the same encoder and must not clobber each
 //! other:
 //!
-//! * the **profile** (this module's [`VideoProfile`]) owns width / height / fps
+//! * the **profile** ([`VideoProfile`]) owns width / height / fps
 //!   and the profile's nominal bitrate — driven by the operator's hero choice;
 //! * the **bitrate ceiling** ([`EncoderControl::request_ceiling`]) is a clamp
 //!   only — driven by the adaptive-bitrate ladder in `ados-radio`.
@@ -86,57 +86,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use ados_link_model::encoder::{EncoderSettings, EncoderState, VideoProfile};
 use tokio::sync::watch;
 
 use crate::config::CameraConfig;
-pub use crate::config::CameraProfile as EncoderSettings;
 
-pub use ipc::{
-    read_state, read_state_from, release_lease, release_lease_at, serve, set_bitrate_ceiling,
-    set_bitrate_ceiling_at, set_lease, set_lease_at, set_profile, set_profile_at, state, state_at,
-};
-use lease::{LeaseTable, LeaseView, MonotonicClock, SystemClock};
-
-/// Which attention profile the encoder is running.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum VideoProfile {
-    /// The operator's selected aircraft: the full `video.camera` settings.
-    Hero,
-    /// Every other registered aircraft: 320x180 / 1 fps / 50 kbps.
-    #[default]
-    Thumbnail,
-}
-
-impl VideoProfile {
-    /// The wire string (`"hero"` / `"thumbnail"`) used by the HTTP routes, the
-    /// command socket and the sidecar.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Hero => "hero",
-            Self::Thumbnail => "thumbnail",
-        }
-    }
-
-    /// Parse a wire string. Case-sensitive and exact — an operator typo must
-    /// fail loudly rather than silently pick a profile.
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "hero" => Some(Self::Hero),
-            "thumbnail" => Some(Self::Thumbnail),
-            _ => None,
-        }
-    }
-}
-
-impl std::fmt::Display for VideoProfile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+pub use ipc::serve;
+use lease::{LeaseTable, MonotonicClock, SystemClock};
 
 /// The profile a node boots into, from its `video.mode`.
 ///
@@ -182,85 +138,6 @@ pub fn resolve(
         s.bitrate_kbps = s.bitrate_kbps.min(c);
     }
     s
-}
-
-/// The full encoder attention state, as published on the sidecar and returned
-/// by every command-socket op.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EncoderState {
-    /// The effective profile: hero while any lease is live, else the base.
-    pub profile: VideoProfile,
-    /// The adaptive ladder's clamp, or `None` when unclamped. `ados-radio`
-    /// self-heals off this field, so it must always be present in the sidecar
-    /// (JSON `null` when clear).
-    pub ceiling_kbps: Option<u32>,
-    pub width: u32,
-    pub height: u32,
-    pub fps: u32,
-    pub bitrate_kbps: u32,
-    /// The ceiling above was ACCEPTED but has deliberately NOT been pushed to
-    /// the encoder, because applying it would have cost a respawn worth more
-    /// than the change buys (see the orchestrator's ceiling-deferral rule).
-    /// `bitrate_kbps` therefore reports what the encoder is really running, not
-    /// the clamp — the two disagreeing is the whole point of this flag, and a
-    /// consumer that renders the ceiling as the live bitrate would be reporting
-    /// a value the encoder never received.
-    #[serde(default)]
-    pub ceiling_deferred: bool,
-    /// Encoder-only respawns since `ados-video` started. A climbing counter is
-    /// the visible form of a respawn storm: every respawn costs a fresh
-    /// SPS/PPS, a decoder reset and a black frame, so an oscillating adaptive
-    /// ladder is diagnosable from this sidecar instead of from an operator
-    /// reporting a blinking picture. The radio ladder carries its own
-    /// equivalent counter.
-    #[serde(default)]
-    pub encoder_respawns: u64,
-    /// The profile the node runs with no lease live: the boot profile or the
-    /// last plain set. `None` only in a sidecar written before leases existed.
-    #[serde(default)]
-    pub base_profile: Option<VideoProfile>,
-    /// The live hero leases. `expires_in_s` is `None` for an internal lease
-    /// with no expiry (the attached vision engine).
-    #[serde(default)]
-    pub leases: Vec<LeaseView>,
-}
-
-impl EncoderState {
-    pub fn new(profile: VideoProfile, ceiling_kbps: Option<u32>, s: EncoderSettings) -> Self {
-        Self {
-            profile,
-            ceiling_kbps,
-            width: s.width,
-            height: s.height,
-            fps: s.fps,
-            bitrate_kbps: s.bitrate_kbps,
-            ceiling_deferred: false,
-            encoder_respawns: 0,
-            base_profile: Some(profile),
-            leases: Vec::new(),
-        }
-    }
-
-    /// Mark the accepted ceiling as held back from the encoder.
-    pub fn with_ceiling_deferred(mut self, deferred: bool) -> Self {
-        self.ceiling_deferred = deferred;
-        self
-    }
-
-    /// Stamp the encoder-only respawn count the publisher has observed.
-    pub fn with_encoder_respawns(mut self, respawns: u64) -> Self {
-        self.encoder_respawns = respawns;
-        self
-    }
-
-    pub fn settings(&self) -> EncoderSettings {
-        EncoderSettings {
-            width: self.width,
-            height: self.height,
-            fps: self.fps,
-            bitrate_kbps: self.bitrate_kbps,
-        }
-    }
 }
 
 /// What the command socket asked for, and the monotonic request generation a
@@ -411,23 +288,17 @@ impl EncoderControl {
     }
 }
 
-/// Write the attention state sidecar with a temp-file-plus-rename, so a reader
+/// Write the attention state sidecar atomically, so a reader
 /// polling it at 10 Hz (the state-snapshot builder, which feeds the swarm
 /// beacon's hero bit) can never observe a torn file.
 pub fn write_sidecar(path: &Path, state: &EncoderState) -> std::io::Result<()> {
-    let body = serde_json::to_vec(state).map_err(std::io::Error::other)?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &body)?;
-    std::fs::rename(&tmp, path)
+    ados_protocol::sidecar::write_json_atomic(path, state, 0o644)
 }
 
 /// [`write_sidecar`] on the blocking pool.
 ///
-/// Called from the async health tick; the tmp-plus-rename is correct and the
-/// sync filesystem work is what does not belong on a reactor worker.
+/// Called from the async health tick; the sync
+/// filesystem work does not belong on a reactor worker.
 pub async fn write_sidecar_async(
     path: std::path::PathBuf,
     state: EncoderState,

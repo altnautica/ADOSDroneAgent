@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ados_protocol::shutdown::Shutdown;
+use ados_service::{notify, signals::StopSignals};
 use anyhow::Result;
 use tokio::sync::Mutex;
 
@@ -35,43 +36,6 @@ use crate::{run_firewall_reconciler, ShareUplinkFirewall, UplinkManager, UplinkR
 /// Cadence of the cellular session reconcile: how soon a failed dial or a
 /// dropped session is retried.
 const MODEM_RECONCILE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
-
-fn init_logging() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-net"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-net"))
-        .try_init();
-}
-
-/// Notify systemd of readiness (no-op off Linux / outside a notify unit).
-#[cfg(target_os = "linux")]
-fn notify_ready() {
-    let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);
-}
-
-#[cfg(not(target_os = "linux"))]
-fn notify_ready() {}
 
 /// Wire the real ethernet + Wi-Fi-client + cellular modem managers. The modem
 /// fills the `wwan0` slot; its `is_up` only reports kernel-iface liveness, so
@@ -100,12 +64,12 @@ fn build_managers(
 
 /// The `ados-net` binary's entry point.
 pub fn run() -> std::process::ExitCode {
-    exit_code(serve())
+    ados_service::exit_code(serve())
 }
 
 #[tokio::main]
 async fn serve() -> Result<()> {
-    init_logging();
+    ados_service::logging::init("ados-net");
 
     let runner = Arc::new(TokioCmdRunner);
     let device_id = ados_protocol::identity::device_id(None);
@@ -314,10 +278,10 @@ async fn serve() -> Result<()> {
         tracing::info!("usb_gadget_configfs_absent_skipping");
     }
 
-    notify_ready();
+    notify::ready();
 
     // Health loop: tick now, then every HEALTH_INTERVAL, until SIGTERM/SIGINT.
-    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut stop = StopSignals::new()?;
     let mut interval = tokio::time::interval(crate::health::HEALTH_INTERVAL);
     loop {
         tokio::select! {
@@ -335,12 +299,8 @@ async fn serve() -> Result<()> {
                 // Keep the tethered host's DHCP server alive on usb0.
                 usb_gadget.supervise().await;
             }
-            _ = tokio::signal::ctrl_c() => {
-                tracing::info!("uplink router stopping (SIGINT)");
-                break;
-            }
-            _ = sigterm.recv() => {
-                tracing::info!("uplink router stopping (SIGTERM)");
+            signal = stop.recv() => {
+                tracing::info!(signal, "uplink router stopping");
                 break;
             }
         }
@@ -361,16 +321,4 @@ async fn serve() -> Result<()> {
     cmdsock_task.abort();
 
     Ok(())
-}
-
-/// Map a daemon body's result to the process exit code the way a
-/// `fn main() -> Result<()>` reports it: `Error: {err:?}` on stderr, status 1.
-fn exit_code(result: anyhow::Result<()>) -> std::process::ExitCode {
-    match result {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            std::process::ExitCode::FAILURE
-        }
-    }
 }

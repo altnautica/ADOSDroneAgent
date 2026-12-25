@@ -31,16 +31,13 @@ use ados_control_core::ipc::state_client::{default_state_socket, StateIpcClient}
 use ados_control_core::ipc::swarm_client::{default_swarm_socket, SwarmIpcClient};
 use ados_control_core::serve::{
     bind_proxy_protocol, bind_tcp, bind_unix, serve_proxy_protocol, serve_tcp, serve_unix, tcp_app,
-    unix_app,
 };
 use ados_control_core::state::{AppState, PairingPaths};
 
-mod signals;
 mod startup;
 mod tasks;
 mod watchdog;
 
-use signals::*;
 pub use startup::{DaemonPaths, WATCHDOG_PING_INTERVAL};
 pub use tasks::run_with_paths;
 
@@ -76,42 +73,15 @@ fn run_command(program: &str, args: &[&str]) -> bool {
         .success()
 }
 
-fn init_logging() {
-    let filter = ados_protocol::log_filter::directives();
-
-    #[cfg(target_os = "linux")]
-    {
-        use tracing_subscriber::prelude::*;
-        use tracing_subscriber::EnvFilter;
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new(&filter))
-        .try_init();
-}
-
 /// The binary's entry: run the daemon (or the one-shot side-effect mode) and
 /// map the outcome to the process exit code.
 pub fn run() -> std::process::ExitCode {
-    match serve() {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            std::process::ExitCode::FAILURE
-        }
-    }
+    ados_service::exit_code(serve())
 }
 
 #[tokio::main]
 async fn serve() -> Result<()> {
-    init_logging();
+    ados_service::logging::init_local();
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(APPLY_SIDE_EFFECTS_FLAG) {
         let old = args
@@ -184,7 +154,7 @@ pub async fn run_daemon() -> Result<()> {
         tracing::info!("loopback-only front: not advertising on the network");
         None
     };
-    let result = run_with_paths(paths, shutdown_signal()).await;
+    let result = run_with_paths(paths, ados_service::signals::stop_requested()).await;
     // Withdraw before exiting, so a GCS browsing mid-shutdown does not list a
     // node whose pairing front has already stopped answering.
     stop.trigger();

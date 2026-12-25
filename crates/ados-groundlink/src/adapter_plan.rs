@@ -3,8 +3,8 @@
 //! `radio.adapters` config, and hand the mesh-role adapter back to the kernel
 //! for the mesh carrier.
 
+use ados_link_model::config::RadioAdaptersConfig;
 use ados_radio::adapter::{AdapterPlan, DetectedAdapter, DetectionOutcome};
-use ados_radio::config::RadioAdaptersConfig;
 
 /// What one resolution pass found.
 #[derive(Debug, Clone)]

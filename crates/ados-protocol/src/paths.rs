@@ -142,6 +142,7 @@ pub const CAMERA_USB_RECOVERY_JSON: &str = "camera-usb-recovery.json";
 pub const CAMERA_USB_RECOVERY_MAX_AGE_MS: u64 = 60000;
 pub const JANITOR_JSON: &str = "janitor.json";
 pub const PIC_STATE_JSON: &str = "pic-state.json";
+pub const PIC_STATE_MAX_AGE_MS: u64 = 20000;
 pub const GROUND_STATION_INPUT_JSON: &str = "ground-station-input.json";
 pub const GPIO_OUTPUT_JSON: &str = "gpio-output.json";
 pub const BOARD_JSON: &str = "board.json";
@@ -170,10 +171,20 @@ pub const GNSS_JSON: &str = "gnss.json";
 pub const GNSS_MAX_AGE_MS: u64 = 5000;
 pub const CAPTURE_STORAGE_JSON: &str = "capture-storage.json";
 pub const CAPTURE_STORAGE_MAX_AGE_MS: u64 = 30000;
+pub const VISION_STATUS_JSON: &str = "vision-status.json";
+pub const VISION_STATUS_MAX_AGE_MS: u64 = 10000;
+pub const MISSION_MIRROR_JSON: &str = "mission-mirror.json";
+pub const PEER_BACKFILL_JSON: &str = "peer-backfill.json";
+pub const GROUND_PRESENCE_LISTENER_JSON: &str = "ground-presence-listener.json";
+pub const RADIO_FLEET_APPLY_JSON: &str = "radio-fleet-apply.json";
+pub const GS_INPUT_STATE_JSON: &str = "gs-input-state.json";
+pub const GS_INPUT_STATE_MAX_AGE_MS: u64 = 3000;
+pub const GROUND_STATION_UPLINK_JSON: &str = "ground-station-uplink.json";
+pub const GROUND_STATION_MODEM_JSON: &str = "ground-station-modem.json";
+pub const GROUND_STATION_WIFI_CLIENT_JSON: &str = "ground-station-wifi-client.json";
+pub const PROFILE_DETECT_JSON: &str = "profile-detect.json";
 
 // Socket file names.
-pub const API_INTERNAL_SOCK: &str = "api-internal.sock";
-pub const AUX_CMD_SOCK: &str = "aux-cmd.sock";
 pub const AUX_RPC_RESPONSES_SOCK: &str = "aux-rpc-responses.sock";
 pub const BUTTONS_SOCK: &str = "buttons.sock";
 pub const CAMERA_POSE_SOCK: &str = "camera-pose.sock";
@@ -205,6 +216,18 @@ pub const VISION_SOCK: &str = "vision.sock";
 pub const WFB_CMD_SOCK: &str = "wfb-cmd.sock";
 pub const WIFI_CMD_SOCK: &str = "wifi-cmd.sock";
 pub const PLUGIN_EVENTS_SOCK: &str = "_events.sock";
+pub const PLUGIN_CONTROL_SOCK: &str = "_control.sock";
+pub const CONTROL_SOCK: &str = "control.sock";
+pub const VISION_DETECTIONS_SOCK: &str = "vision-detections.sock";
+pub const VISION_FRAMES_SOCK: &str = "vision-frames.sock";
+pub const VISION_DEPTH_SOCK: &str = "vision-depth.sock";
+pub const VISION_DEPTH_FRAMES_SOCK: &str = "vision-depth-frames.sock";
+pub const VISION_SUBJECT_SOCK: &str = "vision-subject.sock";
+pub const VISION_RKNN_SOCK: &str = "vision-rknn.sock";
+pub const VISION_HAILO_SOCK: &str = "vision-hailo.sock";
+pub const VISION_TAP_MAIN_SOCK: &str = "vision-tap-main.sock";
+pub const SIMCLOCK_RELAY_SOCK: &str = "relay.sock";
+pub const SIMCLOCK_PARTICIPANTS_SOCK: &str = "participants.sock";
 
 /// Every registered sidecar.
 #[rustfmt::skip]
@@ -239,7 +262,7 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "video-profile", path: "/run/ados/video-profile.json", max_age_ms: None, writer: "ados-video" },
     SidecarPath { id: "camera-usb-recovery", path: "/run/ados/camera-usb-recovery.json", max_age_ms: Some(60000), writer: "ados-supervisor" },
     SidecarPath { id: "janitor", path: "/run/ados/janitor.json", max_age_ms: None, writer: "ados-supervisor" },
-    SidecarPath { id: "pic-state", path: "/run/ados/pic-state.json", max_age_ms: None, writer: "ados-hid" },
+    SidecarPath { id: "pic-state", path: "/run/ados/pic-state.json", max_age_ms: Some(20000), writer: "ados-hid" },
     SidecarPath { id: "ground-station-input", path: "/etc/ados/ground-station-input.json", max_age_ms: None, writer: "ados-hid" },
     SidecarPath { id: "gpio-output", path: "/run/ados/gpio-output.json", max_age_ms: None, writer: "ados-gpio" },
     SidecarPath { id: "board", path: "/run/ados/board.json", max_age_ms: None, writer: "ados-hal-probe" },
@@ -253,7 +276,7 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "lcd-latency", path: "/run/ados/lcd-latency.json", max_age_ms: Some(10000), writer: "ados-video" },
     SidecarPath { id: "lcd-fb-stats", path: "/run/ados/lcd-fb-stats.json", max_age_ms: Some(10000), writer: "ados-display" },
     SidecarPath { id: "lcd-state", path: "/run/ados/lcd-state.json", max_age_ms: None, writer: "ados-display" },
-    SidecarPath { id: "lcd-page-request", path: "/run/ados/lcd-page-request.json", max_age_ms: None, writer: "ados-api" },
+    SidecarPath { id: "lcd-page-request", path: "/run/ados/lcd-page-request.json", max_age_ms: None, writer: "ados-control" },
     SidecarPath { id: "lcd-plugin-page", path: "/run/ados/lcd-plugin-page.json", max_age_ms: None, writer: "ados-plugin-host" },
     SidecarPath { id: "lcd-plugin-tap", path: "/run/ados/lcd-plugin-tap.json", max_age_ms: None, writer: "ados-display" },
     SidecarPath { id: "clock", path: "/run/ados/sensing/clock.json", max_age_ms: Some(5000), writer: "ados-clock" },
@@ -261,13 +284,21 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "sensorhub", path: "/run/ados/sensorhub.json", max_age_ms: Some(5000), writer: "ados-sensorhub" },
     SidecarPath { id: "gnss", path: "/run/ados/gnss.json", max_age_ms: Some(5000), writer: "ados-gnss" },
     SidecarPath { id: "capture-storage", path: "/run/ados/capture-storage/capture-storage.json", max_age_ms: Some(30000), writer: "ados-supervisor" },
+    SidecarPath { id: "vision-status", path: "/run/ados/vision-status.json", max_age_ms: Some(10000), writer: "ados-vision" },
+    SidecarPath { id: "mission-mirror", path: "/run/ados/mission-mirror.json", max_age_ms: None, writer: "ados-mavlink-router" },
+    SidecarPath { id: "peer-backfill", path: "/run/ados/peer-backfill.json", max_age_ms: None, writer: "ados-radio" },
+    SidecarPath { id: "ground-presence-listener", path: "/run/ados/ground-presence-listener.json", max_age_ms: None, writer: "ados-groundlink" },
+    SidecarPath { id: "radio-fleet-apply", path: "/run/ados/radio-fleet-apply.json", max_age_ms: None, writer: "ados-control" },
+    SidecarPath { id: "gs-input-state", path: "/run/ados/gs-input-state.json", max_age_ms: Some(3000), writer: "ados-hid" },
+    SidecarPath { id: "ground-station-uplink", path: "/etc/ados/ground-station-uplink.json", max_age_ms: None, writer: "ados-net, ados-control" },
+    SidecarPath { id: "ground-station-modem", path: "/etc/ados/ground-station-modem.json", max_age_ms: None, writer: "ados-net" },
+    SidecarPath { id: "ground-station-wifi-client", path: "/etc/ados/ground-station-wifi-client.json", max_age_ms: None, writer: "ados-net" },
+    SidecarPath { id: "profile-detect", path: "/run/ados/profile-detect.json", max_age_ms: None, writer: "ados-control" },
 ];
 
 /// Every registered socket.
 #[rustfmt::skip]
 pub const SOCKETS: &[SocketPath] = &[
-    SocketPath { id: "api-internal", path: "/run/ados/api-internal.sock", owner: "ados-api", slow_client: None },
-    SocketPath { id: "aux-cmd", path: "/run/ados/aux-cmd.sock", owner: "ados-radio", slow_client: None },
     SocketPath { id: "aux-rpc-responses", path: "/run/ados/aux-rpc-responses.sock", owner: "ados-control", slow_client: None },
     SocketPath { id: "buttons", path: "/run/ados/buttons.sock", owner: "ados-hid", slow_client: None },
     SocketPath { id: "camera-pose", path: "/run/ados/camera-pose.sock", owner: "ados-mavlink-router", slow_client: Some(SlowClient::Evict) },
@@ -299,6 +330,20 @@ pub const SOCKETS: &[SocketPath] = &[
     SocketPath { id: "wfb-cmd", path: "/run/ados/wfb-cmd.sock", owner: "ados-radio", slow_client: None },
     SocketPath { id: "wifi-cmd", path: "/run/ados/wifi-cmd.sock", owner: "ados-net", slow_client: None },
     SocketPath { id: "plugin-events", path: "/run/ados/plugin-host/_events.sock", owner: "ados-plugin-host", slow_client: None },
+    SocketPath { id: "plugin-control", path: "/run/ados/plugin-host/_control.sock", owner: "ados-plugin-host", slow_client: None },
+    SocketPath { id: "control", path: "/run/ados/control.sock", owner: "ados-control", slow_client: None },
+    SocketPath { id: "vision-detections", path: "/run/ados/vision-detections.sock", owner: "ados-vision", slow_client: Some(SlowClient::Evict) },
+    SocketPath { id: "vision-frames", path: "/run/ados/vision-frames.sock", owner: "ados-vision", slow_client: Some(SlowClient::Evict) },
+    SocketPath { id: "vision-depth", path: "/run/ados/vision-depth.sock", owner: "ados-vision", slow_client: Some(SlowClient::Evict) },
+    SocketPath { id: "vision-depth-frames", path: "/run/ados/vision-depth-frames.sock", owner: "ados-vision", slow_client: Some(SlowClient::Evict) },
+    SocketPath { id: "vision-subject", path: "/run/ados/vision-subject.sock", owner: "ados-vision", slow_client: Some(SlowClient::Evict) },
+    SocketPath { id: "vision-rknn", path: "/run/ados/vision-rknn.sock", owner: "ados-vision-rknn", slow_client: None },
+    SocketPath { id: "vision-hailo", path: "/run/ados/vision-hailo.sock", owner: "ados-vision-hailo", slow_client: None },
+    SocketPath { id: "vision-tap-main", path: "/run/ados/vision-tap-main.sock", owner: "ados-video", slow_client: None },
+    SocketPath { id: "simclock-relay", path: "/run/ados/simclock/relay.sock", owner: "ados-clock", slow_client: None },
+    SocketPath { id: "simclock-participants", path: "/run/ados/simclock/participants.sock", owner: "ados-clock", slow_client: None },
+    SocketPath { id: "plugin-session", path: "/run/ados/plugins/<plugin_id>/host.sock", owner: "ados-plugin-host", slow_client: None },
+    SocketPath { id: "plugin-http", path: "/run/ados/plugin-http/<plugin_id>/http.sock", owner: "plugin", slow_client: None },
 ];
 
 /// A per-host root directory.
@@ -711,14 +756,54 @@ pub fn capture_storage_json() -> PathBuf {
     resolve("/run/ados/capture-storage/capture-storage.json")
 }
 
-/// `/run/ados/api-internal.sock`, resolved under [`run_dir`].
-pub fn api_internal_sock() -> PathBuf {
-    resolve("/run/ados/api-internal.sock")
+/// `/run/ados/vision-status.json`, resolved under [`run_dir`].
+pub fn vision_status_json() -> PathBuf {
+    resolve("/run/ados/vision-status.json")
 }
 
-/// `/run/ados/aux-cmd.sock`, resolved under [`run_dir`].
-pub fn aux_cmd_sock() -> PathBuf {
-    resolve("/run/ados/aux-cmd.sock")
+/// `/run/ados/mission-mirror.json`, resolved under [`run_dir`].
+pub fn mission_mirror_json() -> PathBuf {
+    resolve("/run/ados/mission-mirror.json")
+}
+
+/// `/run/ados/peer-backfill.json`, resolved under [`run_dir`].
+pub fn peer_backfill_json() -> PathBuf {
+    resolve("/run/ados/peer-backfill.json")
+}
+
+/// `/run/ados/ground-presence-listener.json`, resolved under [`run_dir`].
+pub fn ground_presence_listener_json() -> PathBuf {
+    resolve("/run/ados/ground-presence-listener.json")
+}
+
+/// `/run/ados/radio-fleet-apply.json`, resolved under [`run_dir`].
+pub fn radio_fleet_apply_json() -> PathBuf {
+    resolve("/run/ados/radio-fleet-apply.json")
+}
+
+/// `/run/ados/gs-input-state.json`, resolved under [`run_dir`].
+pub fn gs_input_state_json() -> PathBuf {
+    resolve("/run/ados/gs-input-state.json")
+}
+
+/// `/etc/ados/ground-station-uplink.json`, resolved under [`run_dir`].
+pub fn ground_station_uplink_json() -> PathBuf {
+    resolve("/etc/ados/ground-station-uplink.json")
+}
+
+/// `/etc/ados/ground-station-modem.json`, resolved under [`run_dir`].
+pub fn ground_station_modem_json() -> PathBuf {
+    resolve("/etc/ados/ground-station-modem.json")
+}
+
+/// `/etc/ados/ground-station-wifi-client.json`, resolved under [`run_dir`].
+pub fn ground_station_wifi_client_json() -> PathBuf {
+    resolve("/etc/ados/ground-station-wifi-client.json")
+}
+
+/// `/run/ados/profile-detect.json`, resolved under [`run_dir`].
+pub fn profile_detect_json() -> PathBuf {
+    resolve("/run/ados/profile-detect.json")
 }
 
 /// `/run/ados/aux-rpc-responses.sock`, resolved under [`run_dir`].
@@ -874,4 +959,64 @@ pub fn wifi_cmd_sock() -> PathBuf {
 /// `/run/ados/plugin-host/_events.sock`, resolved under [`run_dir`].
 pub fn plugin_events_sock() -> PathBuf {
     resolve("/run/ados/plugin-host/_events.sock")
+}
+
+/// `/run/ados/plugin-host/_control.sock`, resolved under [`run_dir`].
+pub fn plugin_control_sock() -> PathBuf {
+    resolve("/run/ados/plugin-host/_control.sock")
+}
+
+/// `/run/ados/control.sock`, resolved under [`run_dir`].
+pub fn control_sock() -> PathBuf {
+    resolve("/run/ados/control.sock")
+}
+
+/// `/run/ados/vision-detections.sock`, resolved under [`run_dir`].
+pub fn vision_detections_sock() -> PathBuf {
+    resolve("/run/ados/vision-detections.sock")
+}
+
+/// `/run/ados/vision-frames.sock`, resolved under [`run_dir`].
+pub fn vision_frames_sock() -> PathBuf {
+    resolve("/run/ados/vision-frames.sock")
+}
+
+/// `/run/ados/vision-depth.sock`, resolved under [`run_dir`].
+pub fn vision_depth_sock() -> PathBuf {
+    resolve("/run/ados/vision-depth.sock")
+}
+
+/// `/run/ados/vision-depth-frames.sock`, resolved under [`run_dir`].
+pub fn vision_depth_frames_sock() -> PathBuf {
+    resolve("/run/ados/vision-depth-frames.sock")
+}
+
+/// `/run/ados/vision-subject.sock`, resolved under [`run_dir`].
+pub fn vision_subject_sock() -> PathBuf {
+    resolve("/run/ados/vision-subject.sock")
+}
+
+/// `/run/ados/vision-rknn.sock`, resolved under [`run_dir`].
+pub fn vision_rknn_sock() -> PathBuf {
+    resolve("/run/ados/vision-rknn.sock")
+}
+
+/// `/run/ados/vision-hailo.sock`, resolved under [`run_dir`].
+pub fn vision_hailo_sock() -> PathBuf {
+    resolve("/run/ados/vision-hailo.sock")
+}
+
+/// `/run/ados/vision-tap-main.sock`, resolved under [`run_dir`].
+pub fn vision_tap_main_sock() -> PathBuf {
+    resolve("/run/ados/vision-tap-main.sock")
+}
+
+/// `/run/ados/simclock/relay.sock`, resolved under [`run_dir`].
+pub fn simclock_relay_sock() -> PathBuf {
+    resolve("/run/ados/simclock/relay.sock")
+}
+
+/// `/run/ados/simclock/participants.sock`, resolved under [`run_dir`].
+pub fn simclock_participants_sock() -> PathBuf {
+    resolve("/run/ados/simclock/participants.sock")
 }

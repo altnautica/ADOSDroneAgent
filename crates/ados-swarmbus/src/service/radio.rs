@@ -22,7 +22,7 @@ pub(super) async fn radio_supervisor(
     // A key file that exists but cannot be read refuses the bus: it is not
     // started on the cold-start constant. Re-checked until it reads cleanly.
     let mut keys = loop {
-        if let Some(k) = FleetKeyWatch::new(ados_radio::paths::drone_key()) {
+        if let Some(k) = FleetKeyWatch::new(ados_link_model::keys::drone_key()) {
             break k;
         }
         tracing::error!("swarm_bus_refused: key_unavailable");
@@ -214,8 +214,9 @@ pub fn resolve_interface(cfg: &SwarmBusConfig) -> Option<String> {
 
 /// Read the live interface out of the radio service's `wfb-stats.json`.
 pub fn interface_from_sidecar(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let v: Value = serde_json::from_str(&text).ok()?;
+    let v: Value =
+        ados_protocol::sidecar::read_fresh_from(path, "wfb-stats", std::time::SystemTime::now())
+            .fresh()?;
     let iface = v.get("interface")?.as_str()?.trim();
     (!iface.is_empty()).then(|| iface.to_string())
 }

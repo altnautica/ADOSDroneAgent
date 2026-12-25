@@ -39,7 +39,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use ados_hid::pic_view::{injector_refused, read_pic_view, PicView};
+use ados_link_model::pic_view::{injector_refused, read_pic_view, PicView};
 use ados_protocol::ipc::InjectorClaim;
 use ados_protocol::pairing_posture::{load_pairing, Pairing};
 use ados_protocol::shutdown::Shutdown;
@@ -149,7 +149,10 @@ impl Default for GateFeed {
 impl GateFeed {
     /// Resolve the on-box paths once (respecting `ADOS_PAIRING_JSON`).
     pub fn new() -> Self {
-        Self::with_paths(default_pairing_path(), ados_hid::paths::pic_state_json())
+        Self::with_paths(
+            default_pairing_path(),
+            ados_protocol::paths::pic_state_json(),
+        )
     }
 
     /// A feed over explicit paths (tests, alternate run dirs).

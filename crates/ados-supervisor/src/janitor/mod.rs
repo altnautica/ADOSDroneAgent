@@ -251,7 +251,7 @@ impl Janitor {
     pub async fn publish_capture_storage(
         &mut self,
         profile: &str,
-        progress: &crate::sdnotify::MonitorProgress,
+        progress: &ados_service::progress::MonitorProgress,
     ) {
         #[cfg(not(target_os = "linux"))]
         let _ = (profile, progress);
@@ -269,7 +269,7 @@ impl Janitor {
     async fn capture_pass(
         &mut self,
         mode: capture::PassMode,
-        progress: &crate::sdnotify::MonitorProgress,
+        progress: &ados_service::progress::MonitorProgress,
     ) -> u64 {
         if !self.capture.active() {
             return 0;
@@ -293,7 +293,7 @@ impl Janitor {
     /// interval, and evicts on that interval only while the janitor is
     /// enabled. `progress` is stamped between capture sessions so a long
     /// eviction keeps the systemd watchdog fed.
-    pub async fn tick(&mut self, progress: &crate::sdnotify::MonitorProgress) {
+    pub async fn tick(&mut self, progress: &ados_service::progress::MonitorProgress) {
         #[cfg(not(target_os = "linux"))]
         let _ = progress;
         #[cfg(target_os = "linux")]

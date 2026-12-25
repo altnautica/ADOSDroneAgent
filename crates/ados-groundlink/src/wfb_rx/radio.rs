@@ -62,7 +62,7 @@ pub trait GroundRadio: Send + Sync {
 
     /// The radio's capabilities for the RadioCaps this station advertises;
     /// `None` on a radio that does not advertise (the kernel path).
-    fn local_caps(&self) -> Option<ados_radio::hop::caps::LocalCaps> {
+    fn local_caps(&self) -> Option<ados_link_model::hop::caps::LocalCaps> {
         None
     }
 

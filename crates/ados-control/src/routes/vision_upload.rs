@@ -360,23 +360,9 @@ fn upsert_catalog(
     write_catalog(&catalog_path, &body)
 }
 
-/// Replace the catalog atomically: a uniquely named temp sibling, fsynced,
-/// renamed over the target, so the engine never reads a half-written list.
+/// Replace the catalog atomically, so the engine never reads a half-written list.
 fn write_catalog(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write as _;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", random_token()));
-    let tmp = PathBuf::from(tmp);
-    let written = (|| -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written.map_err(|e| e.to_string())
+    ados_protocol::sidecar::write_atomic(path, bytes, 0o644).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

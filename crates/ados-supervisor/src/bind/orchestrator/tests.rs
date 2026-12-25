@@ -236,13 +236,6 @@ async fn reclaims_the_lock_only_from_a_finished_or_wedged_session() {
     assert!(!idle.lock_reclaimable());
 }
 
-#[test]
-fn sentinel_active_false_when_absent() {
-    // The real sentinel path almost certainly does not exist in the test
-    // env; a missing/garbled file reads as not-active.
-    let _ = read_sentinel_active();
-}
-
 #[tokio::test]
 async fn session_active_is_true_during_idle_setup_window_while_is_active_is_false() {
     // The exact race the supervisor gate must cover: a bind has committed to

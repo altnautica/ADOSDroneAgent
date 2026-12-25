@@ -25,7 +25,6 @@ use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 use ados_protocol::logd::emitter::EventEmitter;
 use tokio::sync::watch;
 
-use crate::pair_proof::STATS_FRESH_CEILING;
 /// How often the sidecar is sampled.
 const TICK: Duration = Duration::from_secs(2);
 
@@ -113,20 +112,12 @@ pub fn next(state: &mut State, live: bool, now: Instant) -> Action {
 ///
 /// `None` reads a sidecar that is absent, stale, unparseable or from another
 /// profile — all of which mean "no evidence of a link", never "maybe".
-async fn link_live(previous: Option<u64>) -> (bool, Option<u64>) {
-    let path = ados_protocol::paths::wfb_stats_json();
-    let age = tokio::fs::metadata(&path)
-        .await
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| std::time::SystemTime::now().duration_since(t).ok());
-    if age.map(|a| a > STATS_FRESH_CEILING).unwrap_or(true) {
-        return (false, previous);
-    }
-    let Ok(text) = tokio::fs::read_to_string(path).await else {
-        return (false, previous);
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+fn link_live(previous: Option<u64>) -> (bool, Option<u64>) {
+    let Some(value) = ados_protocol::sidecar::read_fresh::<serde_json::Value>(
+        "wfb-stats",
+        std::time::SystemTime::now(),
+    )
+    .fresh() else {
         return (false, previous);
     };
     if value.get("profile").and_then(|v| v.as_str()) != Some("ground_station") {
@@ -177,7 +168,7 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
     let mut packets: Option<u64> = None;
 
     loop {
-        let (live, next_packets) = link_live(packets).await;
+        let (live, next_packets) = link_live(packets);
         packets = next_packets;
         match next(&mut state, live, Instant::now()) {
             Action::Hold => match spawn_inhibitor() {

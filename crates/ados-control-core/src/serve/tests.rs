@@ -74,28 +74,16 @@ fn ws_headers(subprotocol: Option<&str>) -> http::HeaderMap {
 fn ws_ticket_admits_authentic_upgrade_and_rejects_the_rest() {
     let key = "ados_secret";
     let paired = Pairing::Paired(key.to_string());
+    let scope = "plugins.install_job:job-1";
     let ticket = WsTicketIssuer::from_api_key(key)
-        .mint("setup.cloudflare_logs", 30)
+        .mint(scope, 30)
         .unwrap()
         .token;
-
-    // A WS upgrade carrying an authentic ticket subprotocol is admitted.
     let good = ws_headers(Some(&format!("ados-ws-ticket, {ticket}")));
-    let ws = "/api/v1/setup/cloudflare/logs";
-    assert!(ws_upgrade_ticket_admits(&good, &paired, ws));
-    // The same authentic ticket on a native stream's path → refused at the
-    // edge (its scope is bound to the proxied logs stream; a native stream
-    // checks its own ticket in its handler).
-    assert!(!ws_upgrade_ticket_admits(
-        &good,
-        &paired,
-        "/api/vision/detections/ws"
-    ));
-    // A path with no bound scope admits no ticket.
-    assert!(!ws_upgrade_ticket_admits(&good, &paired, "/api/status"));
+    let ws = "/api/plugins/jobs/job-1";
 
     // No ticket in the subprotocol list → not admitted.
-    assert!(!ws_upgrade_ticket_admits(&ws_headers(None), &paired, ws));
+    assert!(!native_ws_ticket_admits(&ws_headers(None), &paired, ws));
 
     // A valid ticket present but the request is NOT a WS upgrade → not admitted.
     let mut plain = http::HeaderMap::new();
@@ -103,19 +91,23 @@ fn ws_ticket_admits_authentic_upgrade_and_rejects_the_rest() {
         "sec-websocket-protocol",
         format!("ados-ws-ticket, {ticket}").parse().unwrap(),
     );
-    assert!(!ws_upgrade_ticket_admits(&plain, &paired, ws));
+    assert!(!native_ws_ticket_admits(&plain, &paired, ws));
 
     // Unpaired agent → the edge handles openness elsewhere; the ticket helper
     // never admits on its own.
-    assert!(!ws_upgrade_ticket_admits(&good, &Pairing::Unpaired, ws));
+    assert!(!native_ws_ticket_admits(&good, &Pairing::Unpaired, ws));
 
     // A ticket signed by a DIFFERENT pairing key → rejected.
     let forged = WsTicketIssuer::from_api_key("other-key")
-        .mint("setup.cloudflare_logs", 30)
+        .mint(scope, 30)
         .unwrap()
         .token;
     let bad = ws_headers(Some(&format!("ados-ws-ticket, {forged}")));
-    assert!(!ws_upgrade_ticket_admits(&bad, &paired, ws));
+    assert!(!native_ws_ticket_admits(&bad, &paired, ws));
+
+    // A WS upgrade carrying an authentic ticket subprotocol is admitted, once.
+    assert!(native_ws_ticket_admits(&good, &paired, ws));
+    assert!(!native_ws_ticket_admits(&good, &paired, ws));
 }
 
 /// A native plugin stream admits only a ticket minted for the scope its own
@@ -469,7 +461,7 @@ fn only_the_media_plane_may_carry_a_session_in_the_url() {
 // characters matching no literal in the relay denylist, the public list
 // or `routing::is_native`. The request therefore missed every gate AND
 // missed the native router, fell through to the reverse proxy, and the
-// residual FastAPI decoded it the way every ASGI server does — serving
+// service behind it decoded it the way every ASGI server does — serving
 // `/api/v1/setup/reboot` to a caller holding no credential.
 //
 // This is the test that would have caught the whole class.

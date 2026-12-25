@@ -1,7 +1,7 @@
 //! Ground-station relay/receiver/mesh configuration, read from the
 //! `ground_station:` block of `/etc/ados/config.yaml`.
 //!
-//! The sibling `ados_radio::config::WfbConfig` covers only the `video.wfb:`
+//! The sibling `ados_link_model::config::WfbConfig` covers only the `video.wfb:`
 //! block (the radio link). The relay and receiver loops need a few extra
 //! fields that live under `ground_station:` in Python (`WfbRelayConfig`,
 //! `WfbReceiverConfig`, `MeshConfig`). Field names and defaults mirror the

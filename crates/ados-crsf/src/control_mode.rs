@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use tokio::sync::{watch, Mutex};
 
-use crate::sources::{ControlMode, SourceMerge};
+use crate::sources::SourceMerge;
+use ados_link_model::control_mode::ControlMode;
 
 /// The read cadence.
 pub const POLL: Duration = Duration::from_millis(100);
@@ -19,13 +20,13 @@ pub const POLL: Duration = Duration::from_millis(100);
 /// The sidecar path under the resolved runtime dir.
 pub fn sidecar_path() -> PathBuf {
     PathBuf::from(crate::paths::run_path(
-        ados_hid::pilot_input::status::GS_INPUT_STATE,
+        ados_protocol::paths::GS_INPUT_STATE_JSON,
     ))
 }
 
 /// Apply the sidecar's mode to the merge, logging a change. Returns the mode.
 pub async fn apply(path: &Path, merge: &Mutex<SourceMerge>) -> ControlMode {
-    let mode = ados_hid::pilot_input::status::read_control_mode(path);
+    let mode = ados_link_model::control_mode::read_control_mode(path);
     let mut m = merge.lock().await;
     if m.control_mode() != mode {
         tracing::info!(
@@ -53,8 +54,9 @@ pub async fn run(path: PathBuf, merge: Arc<Mutex<SourceMerge>>, mut scope: watch
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::{ChannelSource, ChannelSourceMode};
-    use ados_hid::pilot_input::status::{GsInputState, ModeSource};
+    use crate::sources::ChannelSource;
+    use ados_link_model::control_mode::{GsInputState, ModeSource};
+    use ados_link_model::pic_view::ChannelSourceMode;
 
     #[tokio::test]
     async fn the_sidecar_mode_selects_the_lane_source() {

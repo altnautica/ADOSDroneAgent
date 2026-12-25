@@ -1,49 +1,7 @@
-//! Process plumbing for the `ados-vision` daemon binary: logging setup, the
-//! systemd readiness ping, board SoC resolution and the shutdown waits.
+//! Process plumbing for the `ados-vision` daemon binary: board SoC resolution
+//! and the paced source reopen.
 
 use std::time::Duration;
-
-/// Install the tracing subscriber: journald on Linux (fmt elsewhere) plus the
-/// logd layer.
-pub fn init_tracing() {
-    use ados_protocol::logd::layer::LogdLayer;
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::EnvFilter;
-
-    let filter = ados_protocol::log_filter::directives();
-
-    // The logd layer ships records to the logging daemon's ingest socket
-    // alongside the primary sink; it is best-effort and never blocks the service.
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(journald) = tracing_journald::layer() {
-            let _ = tracing_subscriber::registry()
-                .with(EnvFilter::new(&filter))
-                .with(journald)
-                .with(LogdLayer::new("ados-vision"))
-                .try_init();
-            return;
-        }
-    }
-
-    let _ = tracing_subscriber::registry()
-        .with(EnvFilter::new(&filter))
-        .with(tracing_subscriber::fmt::layer())
-        .with(LogdLayer::new("ados-vision"))
-        .try_init();
-}
-
-/// systemd readiness ping. No-op off Linux and when not run under a
-/// `Type=notify` unit (`NOTIFY_SOCKET` unset).
-#[cfg(target_os = "linux")]
-pub fn sd_ready() {
-    if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
-        tracing::debug!(error = %e, "sd_notify READY failed");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn sd_ready() {}
 
 /// The board's SoC for backend selection: `ADOS_BOARD_SOC` when set, else the
 /// one the board probe published, else `unknown`.
@@ -77,24 +35,6 @@ pub async fn backoff(cancel: &ados_protocol::shutdown::Shutdown, pause: Duration
     tokio::select! {
         _ = tokio::time::sleep(pause) => false,
         _ = cancel.wait() => true,
-    }
-}
-
-/// Resolve when the service receives SIGTERM or SIGINT.
-pub async fn wait_for_shutdown() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
-        let mut int = signal(SignalKind::interrupt()).expect("install SIGINT handler");
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
     }
 }
 

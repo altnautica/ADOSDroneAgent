@@ -17,7 +17,6 @@ fn cfg(mode: &str) -> SwarmControlConfig {
     SwarmControlConfig {
         enabled: true,
         mode: mode.into(),
-        experimental_motion: true,
         ..Default::default()
     }
 }

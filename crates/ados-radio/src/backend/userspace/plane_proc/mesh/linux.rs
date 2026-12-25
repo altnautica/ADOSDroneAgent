@@ -22,9 +22,9 @@ use super::{
     MESH_PORT,
 };
 use crate::backend::userspace::client::RadiodClient;
-use crate::config::WfbConfig;
 use crate::reg_gate::Posture;
 use crate::session_epoch::{KeyEpochs, PlaneEpochs};
+use ados_link_model::config::WfbConfig;
 
 async fn request(client: &RadiodClient, m: Msg, what: &str) -> Result<(), String> {
     match client.request(m).await {

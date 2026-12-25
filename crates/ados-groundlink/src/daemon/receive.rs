@@ -14,7 +14,7 @@ pub(super) async fn receive_loop(
     presence_cache: GsPresenceCache,
     hop_follower: presence::HopFollower,
     aux_counters: crate::AuxCounters,
-    progress: ados_supervisor::sdnotify::MonitorProgress,
+    progress: MonitorProgress,
 ) {
     let clock: Arc<dyn crate::watchdog::Clock> = Arc::new(SystemClock::default());
     // Every retune (acquirer sweep, hop follow) lands on all WFB adapters at
@@ -41,8 +41,8 @@ pub(super) async fn receive_loop(
         progress.mark();
         // Pairing gate: without the rx key on disk there is nothing to receive.
         // (The Python side blocks here too; the pairing flow lands the key.)
-        if !ados_radio::paths::wfb_rx_key().exists() {
-            tracing::info!(expected = %ados_radio::paths::wfb_rx_key().display(), "ground_wfb_blocked_unpaired");
+        if !ados_link_model::keys::wfb_rx_key().exists() {
+            tracing::info!(expected = %ados_link_model::keys::wfb_rx_key().display(), "ground_wfb_blocked_unpaired");
             // Say so on the sidecar too. This arm used to `continue` without
             // writing anything, so a ground station with no key published NOTHING
             // — and an unlinked pair had one half simply missing from every

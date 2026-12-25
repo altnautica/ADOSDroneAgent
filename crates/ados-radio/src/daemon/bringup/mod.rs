@@ -17,14 +17,14 @@ use ados_protocol::wfb_status::LinkState;
 
 use crate::adapter;
 use crate::backend::{BringUp, LivePlanes, RadioError, Selected};
-use crate::config::WfbConfig;
-use crate::hop::{pair_key_for, respawn_channel};
-use crate::link_proof::RxProof;
-use crate::link_quality::LinkStats;
-use crate::paths::{load_shared_key, wfb_tx_key, SharedKey};
 use crate::process::PlaneHandle;
 use crate::reg_gate::BRINGUP_RETRY_SECS;
 use crate::watchdog::{new_counters, CounterHandle, WatchdogCounters};
+use ados_link_model::config::WfbConfig;
+use ados_link_model::hop::{pair_key_for, respawn_channel};
+use ados_link_model::keys::{load_shared_key, wfb_tx_key, SharedKey};
+use ados_link_model::link_proof::RxProof;
+use ados_link_model::link_quality::LinkStats;
 
 use super::service::Service;
 use super::sidecar::{
@@ -58,7 +58,7 @@ pub(super) struct GroupCtx {
     pub(super) reg_status: adapter::RegStatus,
     /// The peer's RadioCaps for this generation: the control-plane listener
     /// records them, the caps loop and the heartbeat read them.
-    pub(super) caps: Arc<crate::hop::caps::CapsExchange>,
+    pub(super) caps: Arc<ados_link_model::hop::caps::CapsExchange>,
 }
 
 fn park_retry() -> Park {
@@ -315,7 +315,7 @@ pub(super) async fn bring_up_group(
         proc,
         adapter_info,
         reg_status,
-        caps: Arc::new(crate::hop::caps::CapsExchange::new(
+        caps: Arc::new(ados_link_model::hop::caps::CapsExchange::new(
             &ados_protocol::identity::device_id(None),
         )),
     })

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use super::*;
-use crate::config::WfbConfig;
+use ados_link_model::config::WfbConfig;
 use ados_protocol::link_feedback::{LinkFeedback, LinkFeedbackSidecar};
 
 mod ticks;
@@ -94,7 +94,7 @@ fn controller_seeds_the_mcs_ladder_from_config() {
     assert_eq!(ctrl.mcs.current(), 3);
     // An out-of-range cap is clamped rather than trusted.
     let capped = controller(7, 1);
-    assert_eq!(capped.mcs.cap(), mcs_ladder::LADDER_MAX_MCS);
+    assert_eq!(capped.mcs.cap(), mcs::LADDER_MAX_MCS);
 }
 
 /// The controller and `ados-video` agree at boot (both "no ceiling"), so the
@@ -305,7 +305,7 @@ async fn reconcile_publishes_over_the_socket_then_goes_quiet() {
         br#"{"profile":"hero","ceiling_kbps":1200,"width":1280,"height":720,"fps":30,"bitrate_kbps":1200}"#,
     )
     .unwrap();
-    let observed = ados_video::profile::read_state_from(&sidecar).expect("sidecar parses");
+    let observed = ados_link_model::encoder::read_state_from(&sidecar).expect("sidecar parses");
     ctrl.reconcile_encoder_ceiling(Some(1200), Some(&observed))
         .await;
     assert_eq!(seen.lock().await.len(), 1, "steady state must send nothing");

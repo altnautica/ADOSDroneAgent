@@ -72,8 +72,12 @@ impl GpioOutputState {
     /// Read the state from `path`. Returns `None` when the file is missing or
     /// malformed; the caller then treats the service as having driven nothing.
     pub fn load(path: &Path) -> Option<GpioOutputState> {
-        let text = std::fs::read_to_string(path).ok()?;
-        let state: GpioOutputState = serde_json::from_str(&text).ok()?;
+        let state: GpioOutputState = ados_protocol::sidecar::read_fresh_from(
+            path,
+            "gpio-output",
+            std::time::SystemTime::now(),
+        )
+        .fresh()?;
         // Best-effort schema-drift signal: an older file (version 0) warns but is
         // still used. Never a reject.
         ados_protocol::sidecar::check_sidecar_version(

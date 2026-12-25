@@ -6,8 +6,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
+use ados_protocol::sidecar::read_fresh_from;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -41,10 +42,9 @@ struct MirrorItem {
     z: Option<f64>,
 }
 
-/// The navigation items in a mirror file's text; `None` when it is not one, or
-/// is of a revision other than `rev`.
-pub(super) fn parse(text: &str, rev: u64) -> Option<Arc<[MissionItem]>> {
-    let file: MirrorFile = serde_json::from_str(text).ok()?;
+/// The navigation items in a mirror file; `None` when it is of a revision other
+/// than `rev`.
+fn route_of(file: MirrorFile, rev: u64) -> Option<Arc<[MissionItem]>> {
     if file.rev != rev {
         return None;
     }
@@ -80,7 +80,7 @@ pub(super) struct RouteLoader {
 impl RouteLoader {
     pub fn new(run_dir: &Path) -> Self {
         Self {
-            path: run_dir.join(crate::routes::nav::MIRROR_FILE),
+            path: run_dir.join(ados_protocol::paths::MISSION_MIRROR_JSON),
             rev: None,
             items: Arc::default(),
             missed: None,
@@ -96,7 +96,7 @@ impl RouteLoader {
 
     /// The items of the mission `snapshot` names; empty while there is none or
     /// its file cannot be read.
-    pub async fn follow(&mut self, now: Instant, snapshot: &Value) -> Arc<[MissionItem]> {
+    pub fn follow(&mut self, now: Instant, snapshot: &Value) -> Arc<[MissionItem]> {
         let rev = snapshot
             .get("mission")
             .and_then(|m| m.get("rev"))
@@ -114,8 +114,8 @@ impl RouteLoader {
         if waiting {
             return self.items.clone();
         }
-        let text = tokio::fs::read_to_string(&self.path).await;
-        match text.ok().and_then(|t| parse(&t, rev)) {
+        let mirror = read_fresh_from(&self.path, "mission-mirror", SystemTime::now()).fresh();
+        match mirror.and_then(|file| route_of(file, rev)) {
             Some(items) => {
                 self.rev = Some(rev);
                 self.items = items;
@@ -147,6 +147,10 @@ mod tests {
         .to_string()
     }
 
+    fn parse(text: &str, rev: u64) -> Option<Arc<[MissionItem]>> {
+        route_of(serde_json::from_str(text).unwrap(), rev)
+    }
+
     fn seqs(items: &[MissionItem]) -> Vec<u16> {
         items.iter().map(|i| i.seq).collect()
     }
@@ -164,38 +168,34 @@ mod tests {
         // Without a home slot the first item is flown.
         assert_eq!(seqs(&parse(&file(3, false, &items), 3).unwrap()), [0, 1, 4]);
         assert_eq!(parse(&file(3, true, &items), 4), None, "another revision");
-        assert_eq!(parse("{", 3), None);
         let long: Vec<Value> = (1..400).map(|s| item(s, 16, json!(5.0))).collect();
         assert_eq!(parse(&file(3, true, &long), 3).unwrap().len(), ROUTE_CAP);
     }
 
-    #[tokio::test]
-    async fn the_route_follows_the_snapshots_revision() {
+    #[test]
+    fn the_route_follows_the_snapshots_revision() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(crate::routes::nav::MIRROR_FILE);
+        let path = dir.path().join(ados_protocol::paths::MISSION_MIRROR_JSON);
         let snap = |rev: u64| json!({"mission": {"state": "loaded", "rev": rev}});
         let mut loader = RouteLoader::new(dir.path());
         let t0 = Instant::now();
-        assert!(loader.follow(t0, &snap(1)).await.is_empty(), "no file yet");
+        assert!(loader.follow(t0, &snap(1)).is_empty(), "no file yet");
 
         // The file is there, but the miss is not retried at once.
         std::fs::write(&path, file(1, true, &[item(1, 16, json!(5.0))])).unwrap();
-        assert!(loader.follow(t0, &snap(1)).await.is_empty());
+        assert!(loader.follow(t0, &snap(1)).is_empty());
         let t1 = t0 + RETRY;
-        assert_eq!(seqs(&loader.follow(t1, &snap(1)).await), [1]);
+        assert_eq!(seqs(&loader.follow(t1, &snap(1))), [1]);
 
         // The same revision is not read again.
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(seqs(&loader.follow(t1, &snap(1)).await), [1]);
+        assert_eq!(seqs(&loader.follow(t1, &snap(1))), [1]);
 
         // A new revision never draws the old route.
-        assert!(loader.follow(t1, &snap(2)).await.is_empty());
+        assert!(loader.follow(t1, &snap(2)).is_empty());
         let two = [item(1, 16, json!(5.0)), item(2, 16, json!(5.0))];
         std::fs::write(&path, file(3, true, &two)).unwrap();
-        assert_eq!(seqs(&loader.follow(t1, &snap(3)).await), [1, 2]);
-        assert!(loader
-            .follow(t1, &json!({"mission": null}))
-            .await
-            .is_empty());
+        assert_eq!(seqs(&loader.follow(t1, &snap(3))), [1, 2]);
+        assert!(loader.follow(t1, &json!({"mission": null})).is_empty());
     }
 }

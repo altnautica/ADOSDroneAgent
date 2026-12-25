@@ -102,7 +102,7 @@ fn channel_filter(cid: u32) -> ([u8; RX_MATCH_LEN], [u8; RX_MATCH_LEN]) {
 /// (`1..=tx_power_max_dbm`) under either posture: the budget guards the
 /// adapter's supply, and the region's legal limit is the radio driver's to
 /// apply once the posture's regulatory mode is set.
-pub(crate) fn budget_qdbm(cfg: &crate::config::WfbConfig) -> i16 {
+pub(crate) fn budget_qdbm(cfg: &ados_link_model::config::WfbConfig) -> i16 {
     let max = cfg.tx_power_max_dbm.max(crate::cmdsock::TX_POWER_MIN_DBM);
     i16::from(
         cfg.tx_power_dbm

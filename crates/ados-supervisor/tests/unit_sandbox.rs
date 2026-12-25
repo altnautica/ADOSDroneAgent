@@ -45,30 +45,6 @@ const fn unit(
 
 const UNITS: &[Unit] = &[
     unit(
-        "ados-api",
-        "ados-api",
-        &[
-            "src/ados/api",
-            "src/ados/core",
-            "src/ados/hal",
-            "src/ados/services/api",
-            "src/ados/setup",
-        ],
-        &[
-            // Radio keys: presence and fingerprint.
-            "/etc/drone.key",
-            "/etc/gs.key",
-            // Programs and scripts it runs, in their own transient units.
-            "/opt/ados/bin/ados-control",
-            "/opt/ados/bin/ados-supervisor",
-            "/opt/ados/source",
-            "/usr/local/share/ados/scripts/drivers",
-            // Listed.
-            "/opt/ados/models/vision",
-            "/var/log/ados",
-        ],
-    ),
-    unit(
         "ados-batman",
         "ados-groundlink",
         GROUNDLINK,
@@ -98,12 +74,15 @@ const UNITS: &[Unit] = &[
             "crates/ados-tailscale/src",
         ],
         &[
-            // Programs and the web assets it serves.
+            // Programs, scripts it runs in their own transient units, and the
+            // web assets it serves.
             "/opt/ados/bin",
             "/opt/ados/share",
+            "/opt/ados/source",
             "/opt/homebrew/bin",
             "/usr/bin",
             "/usr/local/bin",
+            "/usr/local/share/ados/scripts/drivers",
             // The clock's sync marker.
             "/run/systemd/timesync/synchronized",
         ],
@@ -158,7 +137,7 @@ const UNITS: &[Unit] = &[
     unit(
         "ados-radio-bind@",
         "",
-        &["crates/ados-radio/src"],
+        &["crates/ados-radio/src", "crates/ados-link-model/src"],
         // The bind session's inputs, prepared by the supervisor, and the
         // radio service's own files.
         &[
@@ -232,7 +211,7 @@ const UNITS: &[Unit] = &[
     unit(
         "ados-wfb",
         "ados-radio",
-        &["crates/ados-radio/src"],
+        &["crates/ados-radio/src", "crates/ados-link-model/src"],
         // The bind session's files (`ados-radio-bind@`) and the key at its
         // legacy place, read.
         &["/etc/bind.key", "/etc/bind.yaml", "/etc/drone.key"],

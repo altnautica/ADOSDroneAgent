@@ -29,7 +29,6 @@ use tracing::{debug, info, warn};
 use crate::cmd::{CmdRunner, TokioCmdRunner};
 use crate::managers::modem_at::{self, SerialTransport};
 use crate::router::UplinkManager;
-use crate::sidecar;
 
 mod config;
 mod session;

@@ -37,12 +37,9 @@
 //! routes take only the query form: their own body `force` answers a different
 //! question (take the radio from the access point), so it never overrides.
 //!
-//! The guard is one router layer, so it covers the routes this process serves
-//! natively and the ones it proxies to the residual API alike, and it runs
-//! before either. Matching is by method plus the decoded request path, so a
-//! route that moves from the residual into this process stays covered without
-//! any change here. The body is read only when the vehicle counts as armed and
-//! the query carries no override, and it is forwarded unchanged.
+//! The guard is one router layer in front of every route. Matching is by method
+//! plus the decoded request path. The body is read only when the vehicle counts
+//! as armed and the query carries no override, and it is forwarded unchanged.
 //!
 //! The armed source is the router's vehicle-state snapshot, judged by
 //! [`ados_protocol::armed::judgement::VehicleArmed`]: on a ground station the drone it
@@ -359,7 +356,7 @@ fn plugin_permission_revoke(path: &str) -> bool {
 }
 
 /// Whether the query string carries `force=1` (or `force=true`).
-fn query_forces(query: Option<&str>) -> bool {
+pub(crate) fn query_forces(query: Option<&str>) -> bool {
     query.is_some_and(|q| {
         q.split('&')
             .any(|pair| matches!(pair, "force=1" | "force=true"))
@@ -390,6 +387,21 @@ pub fn armed_refusal() -> Response {
         .into_response()
 }
 
+/// Whether an action that drops a link is refused now, absent the override.
+pub(crate) fn refuses_now(guard: &ArmedGuardState) -> bool {
+    // The profile comes from the cached config snapshot, so a guarded request
+    // does not parse `config.yaml` on the reactor.
+    let ground_station = match ados_control_core::vehicle_guard::node_profile(&guard.app).as_str() {
+        "drone" => false,
+        "ground-station" => true,
+        // No vehicle here, so no router whose state could name one.
+        _ => return false,
+    };
+    guard
+        .vehicle
+        .refuses(ground_station, guard.app.state.snapshot_at())
+}
+
 /// The router layer. See the module docs.
 pub async fn armed_guard(
     State(guard): State<ArmedGuardState>,
@@ -407,18 +419,7 @@ pub async fn armed_guard(
     if query_forces(request.uri().query()) {
         return next.run(request).await;
     }
-    // The profile comes from the cached config snapshot, so a guarded request
-    // does not parse `config.yaml` on the reactor.
-    let ground_station = match ados_control_core::vehicle_guard::node_profile(&guard.app).as_str() {
-        "drone" => false,
-        "ground-station" => true,
-        // No vehicle here, so no router whose state could name one.
-        _ => return next.run(request).await,
-    };
-    if !guard
-        .vehicle
-        .refuses(ground_station, guard.app.state.snapshot_at())
-    {
+    if !refuses_now(&guard) {
         return next.run(request).await;
     }
 

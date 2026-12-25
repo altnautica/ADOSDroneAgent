@@ -25,12 +25,13 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use ados_protocol::service_notify::{self, LoopWatchdog};
+use ados_service::notify::{self, LoopWatchdog};
+use ados_service::signals::stop_requested;
 use tokio::sync::watch;
 
 use crate::adapter;
-use crate::config::WfbConfig;
-use signals::{wait_for_shutdown, wait_for_shutdown_flag};
+use ados_link_model::config::WfbConfig;
+use signals::wait_for_shutdown_flag;
 
 /// Poll interval while waiting for the WFB TX key (unpaired state).
 const KEY_WAIT_INTERVAL: Duration = Duration::from_secs(5);
@@ -68,26 +69,13 @@ pub async fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    {
-        use ados_protocol::logd::layer::LogdLayer;
-        use tracing_subscriber::prelude::*;
-
-        // fmt as the primary sink (this binary has no journald layer) plus the
-        // logd layer that ships records to the logging daemon's ingest socket;
-        // the logd layer is best-effort and never blocks the service. This runs
-        // only on the service path, after the one-shot adapter-list mode has
-        // already returned (that mode must keep stdout pure JSON).
-        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
-        let _ = tracing_subscriber::registry()
-            .with(filter)
-            .with(tracing_subscriber::fmt::layer())
-            .with(LogdLayer::new("ados-radio"))
-            .try_init();
-    }
+    // Only on the service path: the one-shot adapter list above keeps stdout
+    // pure JSON.
+    ados_service::logging::init_stdout("ados-radio");
     tracing::info!("wfb_service_starting");
     // Up from here on, parked at a gate or not: units ordered after this one do
     // not wait for a radio.
-    service_notify::ready();
+    notify::ready();
     let watchdog = LoopWatchdog::from_env(WATCHDOG_LOOPS);
 
     let config_path = ados_protocol::paths::config_path();
@@ -101,12 +89,12 @@ pub async fn run() -> ExitCode {
     // Profile gate: the WFB TX service is drone-only. On a ground station this
     // binary must idle (the GS runs ados-wfb-rx) so it doesn't clobber the GS's
     // wfb-stats.json. Defensive — the supervisor already profile-gates the unit.
-    if crate::config::profile_is_ground_station(
+    if ados_link_model::config::profile_is_ground_station(
         &config_path,
-        Path::new(crate::config::PROFILE_CONF),
+        Path::new(ados_link_model::config::PROFILE_CONF),
     ) {
         tracing::warn!("wfb_tx_idle_on_ground_station_profile");
-        watchdog.attend(wait_for_shutdown()).await;
+        watchdog.attend(stop_requested()).await;
         return ExitCode::SUCCESS;
     }
 
@@ -131,7 +119,7 @@ pub async fn run() -> ExitCode {
 
     // ── Signal handler ────────────────────────────────────────────────────
     tokio::spawn(async move {
-        wait_for_shutdown().await;
+        stop_requested().await;
         // Send always succeeds while the receiver lives; if the service already
         // returned there is nothing left to signal.
         let _ = shutdown_tx.send(true);
@@ -141,7 +129,7 @@ pub async fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
-    if cfg.role == crate::config::ROLE_RELAY {
+    if cfg.role == ados_link_model::config::ROLE_RELAY {
         // An airborne relay carries another drone's link, not its own.
         #[cfg(feature = "userspace-usb")]
         watchdog
@@ -194,7 +182,7 @@ async fn wait_for_fleet_identity(
     let mut cfg = cfg;
     let mut logged = false;
     loop {
-        let Some(err) = crate::config::fleet_identity_error(
+        let Some(err) = ados_link_model::config::fleet_identity_error(
             cfg.fleet_id,
             cfg.fleet_slot,
             /* is_ground_station = */ false,

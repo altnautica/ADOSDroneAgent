@@ -35,11 +35,12 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_protocol::commands::HidCommand;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use ados_control_core::state::AppState;
 
@@ -63,7 +64,9 @@ fn hid_cmd_sock(run_dir: &Path) -> PathBuf {
 /// unparseably / replied `ok:false` (a transport-level failure the front maps to
 /// the `E_GAMEPAD_PRIMARY_FAILED` 500).
 async fn set_primary_cmd(socket: &Path, device_id: &str) -> Option<Value> {
-    let request = json!({"op": "set_primary", "device_id": device_id});
+    let request = HidCommand::SetPrimary {
+        device_id: Some(device_id.to_string()),
+    };
     let obj = ados_control_core::ipc::cmd::roundtrip_object(
         socket,
         &request,
@@ -129,6 +132,7 @@ pub struct GamepadPrimarySet {
 mod tests {
     use super::*;
     use axum::response::Response;
+    use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixListener;
 

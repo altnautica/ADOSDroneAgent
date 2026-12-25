@@ -25,7 +25,7 @@ pub struct RequestHeaders {
 }
 
 /// The outcome of the proxied-route auth decision. `Accept` forwards the
-/// request to the residual upstream; `Reject` is turned into a response by the
+/// request to its handler; `Reject` is turned into a response by the
 /// caller with the exact status + `{"detail"|"error": ...}` body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {

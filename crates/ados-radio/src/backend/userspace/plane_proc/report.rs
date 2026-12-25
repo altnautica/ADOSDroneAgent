@@ -179,7 +179,7 @@ impl TxReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::link_quality::LinkQualityMonitor;
+    use ados_link_model::link_quality::LinkQualityMonitor;
 
     #[test]
     fn receive_lines_parse_back_through_the_link_monitor() {

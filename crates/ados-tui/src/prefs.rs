@@ -158,39 +158,14 @@ impl PrefsStore {
         }
     }
 
-    /// Persist atomically (write `tui.json.tmp`, then rename). Owner-only on
-    /// unix: the file can hold pairing keys. A no-op when not writable.
+    /// Persist atomically. Owner-only on unix: the file can hold pairing keys. A no-op when not writable.
     pub fn save(&self) -> std::io::Result<()> {
         let (Some(path), true) = (self.path.as_ref(), self.writable) else {
             return Ok(());
         };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
         let body = serde_json::to_string_pretty(&self.prefs)
             .map_err(|e| std::io::Error::other(e.to_string()))?;
-        // A leftover temp file could carry wider permissions; start fresh and
-        // create it owner-only, so a pairing key is never readable by others,
-        // even between the write and the rename.
-        match std::fs::remove_file(&tmp) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        {
-            use std::io::Write;
-            let mut file = options.open(&tmp)?;
-            file.write_all(body.as_bytes())?;
-            file.sync_all()?;
-        }
-        std::fs::rename(&tmp, path)
+        ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o600)
     }
 
     /// The file path, when one could be resolved.
@@ -257,13 +232,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_saved_file_is_owner_only_even_over_a_leftover_temp() {
+    fn the_saved_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let dir = temp_dir("mode");
         let file = dir.join("tui.json");
-        let tmp = file.with_extension("json.tmp");
-        std::fs::write(&tmp, "stale").unwrap();
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
         let store = PrefsStore::load(Some(file.clone()));
         store.save().unwrap();
         let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
@@ -291,7 +263,10 @@ mod tests {
         store.save().unwrap();
         let back = PrefsStore::load(Some(file.clone()));
         assert_eq!(back.prefs, store.prefs);
-        assert!(!file.with_extension("json.tmp").exists());
+        assert_eq!(
+            std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
+            1
+        );
         assert!(std::fs::read_to_string(&file)
             .unwrap()
             .contains("\"theme\": \"brand-light\""));

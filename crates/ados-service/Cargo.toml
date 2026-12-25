@@ -1,0 +1,24 @@
+[package]
+name = "ados-service"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What every agent daemon's entry point repeats: logging, systemd readiness and watchdog, stop and reload signals, and the exit code."
+
+[dependencies]
+# `tracing-layer`: the log-shipping layer and the configured log filter.
+ados-protocol = { workspace = true, features = ["tracing-layer"] }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tracing-journald = { workspace = true }
+
+[dev-dependencies]
+# Paused-clock harness for the watchdog tests.
+tokio = { workspace = true, features = ["test-util"] }

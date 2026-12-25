@@ -7,11 +7,11 @@ use tokio::sync::Mutex;
 
 use super::planes::UserspacePlanes;
 use super::{aux_planes, Session};
-use crate::config::WfbConfig;
-use crate::link_quality::LinkStats;
 use crate::process::{
     fec_ratio_valid, mcs_index_valid, ApplyCounters, PlaneControl, TxPlaneCounters, TxPlaneTotals,
 };
+use ados_link_model::config::WfbConfig;
+use ados_link_model::link_quality::LinkStats;
 
 const DATA_PORT: u8 = 0;
 const CONTROL_PORT: u8 = 1;
@@ -221,10 +221,10 @@ impl PlaneControl for UserspaceControl {
             self.planes.remove(port);
         }
     }
-    fn data_phy(&self) -> Option<crate::hop::caps::LinkPhy> {
+    fn data_phy(&self) -> Option<ados_link_model::hop::caps::LinkPhy> {
         self.planes.data_phy()
     }
-    async fn set_data_phy(&mut self, phy: crate::hop::caps::LinkPhy) -> bool {
+    async fn set_data_phy(&mut self, phy: ados_link_model::hop::caps::LinkPhy) -> bool {
         if self.planes.data_phy() != Some(phy) {
             self.planes.set_data_phy(phy).await;
             tracing::info!(

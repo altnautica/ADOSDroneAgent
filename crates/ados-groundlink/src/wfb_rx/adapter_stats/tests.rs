@@ -1,9 +1,9 @@
 //! Per-adapter stats tests.
 
 use super::*;
+use ados_link_model::config::RadioAdaptersConfig;
 use ados_protocol::radio_adapters::AdapterRole;
 use ados_radio::adapter::{resolve_roles, AdapterPlan, DetectedAdapter};
-use ados_radio::config::RadioAdaptersConfig;
 
 fn detected(i: u8) -> DetectedAdapter {
     DetectedAdapter {

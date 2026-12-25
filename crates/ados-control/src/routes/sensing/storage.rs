@@ -15,7 +15,7 @@ use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use ados_config::capture_storage::{list_volumes_live, Volume, SIDECAR_MAX_AGE};
+use ados_config::capture_storage::{list_volumes_live, Volume};
 
 use super::{fresh_map, with_present, SensingPaths};
 use ados_control_core::state::AppState;
@@ -55,13 +55,7 @@ pub(crate) fn storage_body(
 ) -> Value {
     let side = CAPTURE_PROFILES
         .contains(&profile)
-        .then(|| {
-            fresh_map(
-                &paths.registered("capture-storage"),
-                Some(SIDECAR_MAX_AGE),
-                now,
-            )
-        })
+        .then(|| fresh_map(paths, "capture-storage", now))
         .flatten();
     let Some(side) = side else {
         return absent_body();
@@ -209,7 +203,9 @@ mod tests {
         let vols = [vol("/mnt/nvme0", "nvme0n1")];
         let fresh = storage_body(&p, "drone", &vols, SystemTime::now());
         assert_eq!(fresh["present"], true);
-        let later = SystemTime::now() + SIDECAR_MAX_AGE + std::time::Duration::from_secs(1);
+        let later = SystemTime::now()
+            + ados_config::capture_storage::SIDECAR_MAX_AGE
+            + std::time::Duration::from_secs(1);
         let stale = storage_body(&p, "drone", &vols, later);
         assert_eq!(stale["present"], false);
         assert_eq!(stale["capture"], Value::Null);

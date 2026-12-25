@@ -5,11 +5,11 @@
 
 use super::*;
 use crate::backend::{LivePlanes, RadioBackend};
-use crate::hop::caps::{
+use ados_link_model::hop::caps::{
     build_radio_caps, is_narrowband, negotiate, slot_clock_us_at, CapsExchange, LinkPhy, RadioCaps,
     BASELINE_WIDTH_MHZ, CAPS_INTERVAL,
 };
-use crate::hop::width_switch::WidthLeader;
+use ados_link_model::hop::width_switch::WidthLeader;
 
 /// Bind the control plane (retried until it succeeds) and run
 /// [`caps_leader_on`].

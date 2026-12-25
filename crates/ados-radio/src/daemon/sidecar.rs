@@ -13,10 +13,11 @@ use serde_json::json;
 
 use crate::backend::BackendKind;
 use crate::bitrate::BitrateSnapshot;
-use crate::config::WfbConfig;
-use crate::link_quality::LinkStats;
-use crate::paths::{run_path, wfb_tx_key, write_sidecar};
+use crate::paths::{run_path, write_sidecar};
 use crate::watchdog::WatchdogCounters;
+use ados_link_model::config::WfbConfig;
+use ados_link_model::keys::wfb_tx_key;
+use ados_link_model::link_quality::LinkStats;
 
 use crate::daemon::txrate::TxRates;
 

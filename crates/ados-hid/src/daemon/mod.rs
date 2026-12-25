@@ -40,18 +40,6 @@ async fn socket_answers(sock: &Path, request: &[u8]) -> bool {
     matches!(tokio::time::timeout(PROBE_BOUND, probe).await, Ok(Ok(_)))
 }
 
-/// Map a daemon body's result to the process exit code the way a
-/// `fn main() -> Result<()>` reports it: `Error: {err:?}` on stderr, status 1.
-fn exit_code(result: anyhow::Result<()>) -> std::process::ExitCode {
-    match result {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            std::process::ExitCode::FAILURE
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

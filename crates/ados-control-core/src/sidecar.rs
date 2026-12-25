@@ -5,25 +5,22 @@
 //! error, wrong root type) so a route renders "not known" rather than failing.
 
 use std::path::Path;
+use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
-/// Read + parse a sidecar file into an object, or `None` on any gap (absent /
-/// read error / non-object body).
-pub fn read_object(path: &Path) -> Option<Map<String, Value>> {
-    let text = std::fs::read_to_string(path).ok()?;
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(map)) => Some(map),
-        _ => None,
-    }
+/// The registered sidecar `id` at `path` as an object, or `None` on any gap
+/// (absent, past its registered window at `now`, read error, non-object body).
+pub fn read_object(path: &Path, id: &str, now: SystemTime) -> Option<Map<String, Value>> {
+    ados_protocol::sidecar::read_fresh_from(path, id, now).fresh()
 }
 
 /// [`read_object`] plus the best-effort schema-drift warning against the
-/// shared contract registry. Never rejects on a version mismatch: a stale
-/// sidecar from an older agent still reads.
-pub fn read_versioned(path: &Path, contract_id: &str) -> Option<Map<String, Value>> {
-    let obj = read_object(path)?;
-    warn_on_version_drift(&obj, contract_id);
+/// shared contract registry. Never rejects on a version mismatch: a sidecar
+/// from an agent of another version still reads.
+pub fn read_versioned(path: &Path, id: &str, now: SystemTime) -> Option<Map<String, Value>> {
+    let obj = read_object(path, id, now)?;
+    warn_on_version_drift(&obj, id);
     Some(obj)
 }
 
@@ -35,12 +32,6 @@ pub fn warn_on_version_drift(obj: &Map<String, Value>, contract_id: &str) {
     }
 }
 
-/// Read + deserialize a sidecar file into `T`, or `None` on any gap.
-pub fn read_typed<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,30 +39,23 @@ mod tests {
     #[test]
     fn read_object_handles_absent_list_and_object_bodies() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(read_object(&dir.path().join("absent.json")), None);
+        let now = SystemTime::now();
+        let read = |path: &Path| read_object(path, "bind-state", now);
+        assert_eq!(read(&dir.path().join("absent.json")), None);
         let list = dir.path().join("list.json");
         std::fs::write(&list, "[1,2,3]").unwrap();
-        assert_eq!(read_object(&list), None);
+        assert_eq!(read(&list), None);
         let garbage = dir.path().join("garbage.json");
         std::fs::write(&garbage, "{not json").unwrap();
-        assert_eq!(read_object(&garbage), None);
+        assert_eq!(read(&garbage), None);
         let obj = dir.path().join("obj.json");
         std::fs::write(&obj, r#"{"neighbors":[],"version":1}"#).unwrap();
-        let got = read_versioned(&obj, "mesh-state").expect("an object body reads");
+        let written = std::fs::metadata(&obj).unwrap().modified().unwrap();
+        let got = read_versioned(&obj, "mesh-state", written).expect("an object body reads");
         assert!(got.contains_key("neighbors"));
-    }
-
-    #[test]
-    fn read_typed_rejects_a_wrong_shape() {
-        #[derive(serde::Deserialize)]
-        struct Doc {
-            n: u32,
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("doc.json");
-        std::fs::write(&path, r#"{"n":7}"#).unwrap();
-        assert_eq!(read_typed::<Doc>(&path).map(|d| d.n), Some(7));
-        std::fs::write(&path, r#"{"n":"seven"}"#).unwrap();
-        assert!(read_typed::<Doc>(&path).is_none());
+        // Past the registered window the writer has stopped, so nothing reads.
+        let window = ados_protocol::paths::max_age("mesh-state").unwrap();
+        let late = written + window + std::time::Duration::from_secs(1);
+        assert_eq!(read_versioned(&obj, "mesh-state", late), None);
     }
 }

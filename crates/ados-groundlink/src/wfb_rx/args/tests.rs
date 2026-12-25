@@ -2,7 +2,7 @@
 
 use super::vendored::RxCommand;
 use super::*;
-use ados_radio::config::{link_id, WfbConfig, FLEET_MAX_SLOTS, SLOT_GROUND};
+use ados_link_model::config::{link_id, WfbConfig, FLEET_MAX_SLOTS, SLOT_GROUND};
 
 const EPOCH_FLOOR: u64 = 1_800_000_000;
 
@@ -113,8 +113,8 @@ fn detected(i: u8) -> ados_radio::adapter::DetectedAdapter {
 
 #[test]
 fn every_receiver_listens_on_each_rx_adapter_in_order_and_skips_mesh_and_tx_only() {
+    use ados_link_model::config::{AdapterEntry, AdapterMatch, AdapterRole, RadioAdaptersConfig};
     use ados_radio::adapter::{resolve_roles, AdapterPlan};
-    use ados_radio::config::{AdapterEntry, AdapterMatch, AdapterRole, RadioAdaptersConfig};
     // Five adapters: wlan2 transmits only, wlan5 is the mesh carrier, the
     // rest receive. wfb_rx gets the receivers in detection order.
     let entry = |usb: &str, role| AdapterEntry {
@@ -202,7 +202,7 @@ fn the_three_per_slot_egress_ranges_never_overlap_or_alias_a_fixed_port() {
         ] {
             assert!(seen.insert(port), "duplicate egress port {port}");
             assert!(
-                ados_radio::config::is_fleet_rx_port(port),
+                ados_link_model::config::is_fleet_rx_port(port),
                 "{port} must be inside the guarded fleet receive span"
             );
         }
@@ -212,8 +212,8 @@ fn the_three_per_slot_egress_ranges_never_overlap_or_alias_a_fixed_port() {
     // operator aux-port guard rejecting the span cannot reject them.
     assert!(!seen.contains(&TX_CONTROL_PORT));
     assert!(!seen.contains(&AUX_TX_PORT));
-    assert!(!ados_radio::config::is_fleet_rx_port(TX_CONTROL_PORT));
-    assert!(!ados_radio::config::is_fleet_rx_port(AUX_TX_PORT));
+    assert!(!ados_link_model::config::is_fleet_rx_port(TX_CONTROL_PORT));
+    assert!(!ados_link_model::config::is_fleet_rx_port(AUX_TX_PORT));
 }
 
 #[test]

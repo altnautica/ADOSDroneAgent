@@ -35,6 +35,7 @@
 //! dropping the unit.
 
 use ados_protocol::shutdown::Shutdown;
+use ados_service::signals;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -45,9 +46,10 @@ use tokio::sync::{watch, Mutex, Notify};
 use crate::cmdsock::{self, CmdState};
 use crate::config::{profile_is_drone, CrsfLaneConfig, LaneMode};
 use crate::sidecar::{build_stats_value, write_stats_sidecar, StatsInputs};
-use crate::sources::{ChannelSourceMode, SourceMerge};
+use crate::sources::SourceMerge;
 use crate::transport::{open_serial, run_rx, run_tx, TelemetryState, WireCounters, CRSF_BAUD};
 use ados_crsf_codec::link::{derive_state, LaneState, LinkInputs};
+use ados_link_model::pic_view::ChannelSourceMode;
 
 const PROFILE_CONF: &str = "/etc/ados/profile.conf";
 /// Sidecar heartbeat cadence while the lane runs.
@@ -70,20 +72,7 @@ pub fn run() -> std::process::ExitCode {
 
 #[tokio::main]
 async fn serve() {
-    {
-        use ados_protocol::logd::layer::LogdLayer;
-        use tracing_subscriber::prelude::*;
-
-        // fmt as the primary sink plus the logd layer that ships records to
-        // the logging daemon's ingest socket; the logd layer is best-effort
-        // and never blocks the service.
-        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
-        let _ = tracing_subscriber::registry()
-            .with(filter)
-            .with(tracing_subscriber::fmt::layer())
-            .with(LogdLayer::new("ados-crsf"))
-            .try_init();
-    }
+    ados_service::logging::init_stdout("ados-crsf");
     tracing::info!("crsf_service_starting");
 
     // Shutdown is a latching watch flag, not a one-shot notify: once SIGTERM
@@ -91,28 +80,12 @@ async fn serve() {
     // on the first signal still sees the shutdown on the next loop iteration.
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     tokio::spawn(async move {
-        wait_for_shutdown().await;
+        signals::stop_requested().await;
         let _ = shutdown_tx.send(true);
     });
 
-    // SIGHUP = in-process config reload. `notify_one` stores a permit when no
-    // arm is waiting, so a reload landing mid-teardown is not lost; a burst of
-    // reloads coalesces into one re-read.
-    let reload = Arc::new(Notify::new());
-    #[cfg(unix)]
-    {
-        let reload = reload.clone();
-        tokio::spawn(async move {
-            use tokio::signal::unix::{signal, SignalKind};
-            let Ok(mut hup) = signal(SignalKind::hangup()) else {
-                return;
-            };
-            while hup.recv().await.is_some() {
-                tracing::info!("crsf_config_reload_signal");
-                reload.notify_one();
-            }
-        });
-    }
+    // SIGHUP = in-process config reload.
+    let reload = signals::reload_requests();
 
     run_until_shutdown(
         &ados_protocol::paths::config_path(),
@@ -224,24 +197,6 @@ async fn idle_with_sidecar(
                 write_stats_sidecar(state, inputs, Some(metrics));
             }
         }
-    }
-}
-
-/// Resolve when SIGTERM or SIGINT is received.
-async fn wait_for_shutdown() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
-        let mut int = signal(SignalKind::interrupt()).expect("SIGINT handler");
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
     }
 }
 

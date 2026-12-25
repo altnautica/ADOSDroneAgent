@@ -18,7 +18,7 @@ impl BindOrchestrator {
         &self,
         role: BindRole,
         peer_device_id: Option<String>,
-        fleet: Option<keys::FleetIdentity>,
+        fleet: Option<ados_link_model::config::FleetIdentity>,
     ) -> Result<(), BindError> {
         // A rig holding no key keeps the fleet addressing the ground station's
         // registry issued it, from the moment it is issued: whether or not this
@@ -137,7 +137,7 @@ impl BindOrchestrator {
         &self,
         role: BindRole,
         peer_device_id: Option<String>,
-        fleet: Option<keys::FleetIdentity>,
+        fleet: Option<ados_link_model::config::FleetIdentity>,
     ) -> Result<(), BindError> {
         let bind_iface = role.bind_iface();
         if !self

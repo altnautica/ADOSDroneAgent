@@ -79,7 +79,9 @@ fn seen() -> std::sync::MutexGuard<'static, Seen> {
 
 /// The engine's broadcast socket under the run dir.
 fn detections_socket(app: &AppState) -> PathBuf {
-    app.paths.run_dir.join("vision-detections.sock")
+    app.paths
+        .run_dir
+        .join(ados_protocol::paths::VISION_DETECTIONS_SOCK)
 }
 
 /// Host CLOCK_MONOTONIC in milliseconds, the clock `ts_ms` is stamped on.

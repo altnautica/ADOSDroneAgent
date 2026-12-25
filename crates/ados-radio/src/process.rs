@@ -18,9 +18,9 @@ use std::sync::Arc;
 use ados_proc::logcap::cap_log;
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 
-use crate::config::{WfbConfig, CONTROL_MCS};
 use crate::session_epoch::{KeyEpochs, PlaneEpochs};
 use crate::video_queue::VideoQueue;
+use ados_link_model::config::{WfbConfig, CONTROL_MCS};
 
 mod args;
 mod aux_plane;
@@ -261,8 +261,8 @@ impl AuxSettings {
 /// The aggregator lock is held while the block is published, so two readers can
 /// never publish out of order.
 pub struct UplinkFeed {
-    agg: tokio::sync::Mutex<crate::link_quality::UplinkAggregator>,
-    link: Arc<tokio::sync::Mutex<crate::link_quality::LinkStats>>,
+    agg: tokio::sync::Mutex<ados_link_model::link_quality::UplinkAggregator>,
+    link: Arc<tokio::sync::Mutex<ados_link_model::link_quality::LinkStats>>,
 }
 
 #[cfg(test)]

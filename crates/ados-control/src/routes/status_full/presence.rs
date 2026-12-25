@@ -7,7 +7,6 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use ados_config::capture_storage::SIDECAR_MAX_AGE;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -19,9 +18,10 @@ fn unit_on(unit: &str, profile: &str) -> bool {
     ados_protocol::units::find(unit).is_some_and(|u| u.on_profile(profile))
 }
 
-/// Whether `path` holds a JSON sidecar younger than `max_age` at `now`.
-fn fresh(path: &Path, max_age: std::time::Duration, now: SystemTime) -> bool {
-    ados_protocol::sidecar::read_fresh_at::<Value>(path, Some(max_age), now).is_fresh()
+/// Whether the registered sidecar `id` under `run` is inside its window at `now`.
+fn fresh(run: &Path, id: &'static str, now: SystemTime) -> bool {
+    ados_protocol::sidecar::read_fresh_from::<Value>(&run.join(run_relative(id)), id, now)
+        .is_fresh()
 }
 
 /// Where the flags look.
@@ -58,12 +58,8 @@ pub(crate) fn presence_flags(
             || dirs.etc.join("sensorhub-enabled").exists());
     let gnss = ados_protocol::node_presence::gnss_present(profile, dirs.run, now);
     // The same window the session admission check trusts the volume over.
-    let capture_storage = CAPTURE_PROFILES.contains(&profile)
-        && fresh(
-            &dirs.run.join(run_relative("capture-storage")),
-            SIDECAR_MAX_AGE,
-            now,
-        );
+    let capture_storage =
+        CAPTURE_PROFILES.contains(&profile) && fresh(dirs.run, "capture-storage", now);
     PresenceFlags {
         clock,
         sensor_hub,
@@ -75,7 +71,8 @@ pub(crate) fn presence_flags(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::routes::sensing::FRESH;
+    use ados_config::capture_storage::SIDECAR_MAX_AGE;
+    use ados_protocol::paths::max_age;
     use std::path::PathBuf;
     use std::time::Duration;
 
@@ -148,7 +145,7 @@ mod tests {
     fn a_stale_gnss_sidecar_is_not_presence() {
         let f = fixture();
         std::fs::write(f.run.join("gnss.json"), "{}").unwrap();
-        let later = SystemTime::now() + FRESH + Duration::from_secs(5);
+        let later = SystemTime::now() + max_age("gnss").unwrap() + Duration::from_secs(5);
         assert!(!flags_at("ground_station", &f, later)[2]);
         // Unparseable is not presence either.
         std::fs::write(f.run.join("gnss.json"), "not json").unwrap();

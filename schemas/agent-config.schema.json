@@ -2550,21 +2550,6 @@
       "title": "PairRearmConfig",
       "type": "object"
     },
-    "PairingConfig": {
-      "properties": {
-        "state_path": {
-          "default": "/etc/ados/pairing.json",
-          "title": "State Path",
-          "type": "string",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-api"
-          ]
-        }
-      },
-      "title": "PairingConfig",
-      "type": "object"
-    },
     "PilotConfig": {
       "description": "Stick profile, height reference, obstacle handling and limits.",
       "properties": {
@@ -3465,11 +3450,6 @@
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
-        },
-        "experimental_motion": {
-          "default": false,
-          "title": "Experimental Motion",
           "type": "boolean"
         },
         "flock": {
@@ -5586,12 +5566,6 @@
         }
       }
     },
-    "pairing": {
-      "$ref": "#/$defs/PairingConfig",
-      "default": {
-        "state_path": "/etc/ados/pairing.json"
-      }
-    },
     "pilot": {
       "$ref": "#/$defs/PilotConfig"
     },
@@ -5711,7 +5685,6 @@
         "default_formation": "line",
         "default_spacing": 10,
         "enabled": false,
-        "experimental_motion": false,
         "flock": {
           "alignment": 60,
           "cohesion": 40,
