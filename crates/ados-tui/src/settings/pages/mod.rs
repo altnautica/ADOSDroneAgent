@@ -7,6 +7,7 @@ pub mod capture;
 pub mod cellular;
 pub mod discovery;
 pub mod display;
+mod fleet_router;
 pub mod hotspot;
 pub mod kit;
 pub mod mac_pin;

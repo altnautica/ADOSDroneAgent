@@ -302,6 +302,12 @@ where
         state.paths.run_dir.clone(),
     ));
 
+    // The drone's own Wi-Fi link, which `GET /api/telemetry` tells the ground
+    // station.
+    if profile == "drone" {
+        tokio::spawn(crate::routes::wifi_link::run_sampler());
+    }
+
     // A node nobody has set up yet proposes its profile from the hardware.
     tokio::spawn(crate::routes::setup::detect::seed::seed_profile(
         state.clone(),

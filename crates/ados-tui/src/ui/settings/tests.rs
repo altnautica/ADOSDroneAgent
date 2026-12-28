@@ -19,6 +19,8 @@ use crate::settings::schema::Kind;
 use crate::theme::ThemeId;
 use crate::ui::tests::{draw, feed, test_app};
 
+mod fleet_router;
+
 fn profile_app(profile: &str) -> App {
     let mut app = test_app();
     let status = json!({

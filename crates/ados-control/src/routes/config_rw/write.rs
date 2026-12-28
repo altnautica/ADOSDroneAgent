@@ -155,21 +155,32 @@ impl Refusal {
     }
 }
 
-/// The hotspot's radios are one list, so no scalar write can hold them.
-const HOTSPOT_RADIOS: &str = "network.hotspot.radios";
-const HOTSPOT_RADIOS_ELSEWHERE: &str =
-    "the hotspot radios are set together, with PUT /api/v1/ground-station/network/ap";
+/// Settings another route writes, each with everything beneath it, and what a
+/// write of one here is told: the hotspot's radios are one list, which no scalar
+/// can hold, and the router is of no use without its passphrase, which is not in
+/// the config.
+const SET_ELSEWHERE: &[(&str, &str)] = &[
+    (
+        "network.hotspot.radios",
+        "the hotspot radios are set together, with PUT /api/v1/ground-station/network/ap",
+    ),
+    (
+        "network.fleet_router",
+        "the fleet router is set together, with PUT /api/v1/ground-station/network/fleet-router",
+    ),
+];
 
 /// Judge one change against its own field and put it into `next`, returning
 /// the value as the field's type.
 fn check_field(next: &mut Value, key: &str, value: &Value) -> Result<Value, Refusal> {
-    if key
-        .strip_prefix(HOTSPOT_RADIOS)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-    {
+    let covers = |subtree: &str| {
+        key.strip_prefix(subtree)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    if let Some((_, message)) = SET_ELSEWHERE.iter().find(|(subtree, _)| covers(subtree)) {
         return Err(Refusal::Rule {
             field: key.to_string(),
-            message: HOTSPOT_RADIOS_ELSEWHERE.to_string(),
+            message: message.to_string(),
         });
     }
     if !matches!(value, Value::Bool(_) | Value::Number(_) | Value::String(_)) {

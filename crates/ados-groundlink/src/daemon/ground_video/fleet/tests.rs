@@ -343,7 +343,7 @@ async fn the_station_shows_the_selected_drone_from_the_link_that_carries_it() {
                 "device_id": "drone-0002", "focus": false, "group": null, "last_seen_ms": null,
                 "moving": false, "name": "", "retry_pct": null, "rx_mbps": null, "signal_dbm": null, "slot": 2,
                 "system_id": null, "system_id_conflict": false, "tier": "low",
-                "tier_pinned": false, "video": {"grid_kbps": null, "grid_path": grid_path,
+                "tier_pinned": false, "via_router": false, "video": {"grid_kbps": null, "grid_path": grid_path,
                 "last_frame_age_ms": null, "main_kbps": null, "main_path": grid_path}}]})
     };
     let sidecar = bench.dir.path().join("fleet-members.json");

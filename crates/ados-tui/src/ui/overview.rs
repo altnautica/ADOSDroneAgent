@@ -244,10 +244,10 @@ mod fleet_line_tests {
             (
                 join(
                     "joining",
-                    Some("Waiting for the hotspot ADOS-GS-FIELD."),
+                    Some("Waiting for the network ADOS-GS-FIELD."),
                     None,
                 ),
-                "Fleet joining ground-0001 · Waiting for the hotspot ADOS-GS-FIELD.",
+                "Fleet joining ground-0001 · Waiting for the network ADOS-GS-FIELD.",
             ),
             (
                 join("joined", None, Some(3)),
@@ -256,10 +256,10 @@ mod fleet_line_tests {
             (
                 join(
                     "joined",
-                    Some("Not on the hotspot ADOS-GS-FIELD now."),
+                    Some("Not on the network ADOS-GS-FIELD now."),
                     Some(3),
                 ),
-                "Fleet joined ground-0001 · slot 3 · Not on the hotspot ADOS-GS-FIELD now.",
+                "Fleet joined ground-0001 · slot 3 · Not on the network ADOS-GS-FIELD now.",
             ),
             (
                 join("refused", Some("This join file has expired."), None),

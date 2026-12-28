@@ -125,7 +125,7 @@
     },
     {
       "arguments": [],
-      "help": "Write a join file that lets drones join by themselves.\n\nThe file holds the hotspot passphrase, so keep it private. Making a new one\nstops the previous one from adding more drones.",
+      "help": "Write a join file that lets drones join by themselves.\n\nThe file holds the passphrase of the WiFi the drones join, so keep it\nprivate. Making a new one stops the previous one from adding more drones.",
       "options": [
         {
           "default": null,
@@ -155,6 +155,15 @@
           "type": "integer range"
         },
         {
+          "default": null,
+          "flags": [
+            "--network"
+          ],
+          "help": "The WiFi the drones join. Without it: the router when it is on, else the hotspot.",
+          "required": false,
+          "type": "choice"
+        },
+        {
           "default": false,
           "flags": [
             "--force"
@@ -177,7 +186,7 @@
     },
     {
       "arguments": [],
-      "help": "Show every drone and how it is connected.\n\nA * marks the selected drone (see `ados fleet select`).\n\nExits 3 when a drone is offline, a hotspot is not running, or a removed drone\nhas not confirmed.",
+      "help": "Show every drone and how it is connected.\n\nA * marks the selected drone (see `ados fleet select`).\n\nExits 3 when a drone is offline, a hotspot is not running, the router cannot\nbe used, or a removed drone has not confirmed.",
       "options": [
         {
           "default": false,
@@ -1373,6 +1382,87 @@
       "help": "Clear any pinned region; radiate on the configured channel out of the box.",
       "options": [],
       "path": "network regulatory unrestricted"
+    },
+    {
+      "arguments": [],
+      "help": "Your own WiFi router for the drones (ground station).",
+      "options": [],
+      "path": "network router"
+    },
+    {
+      "arguments": [],
+      "help": "Switch the router off. Its settings stay saved.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network router off"
+    },
+    {
+      "arguments": [],
+      "help": "Switch the router on, with these settings.\n\nWhat is left out stays as it was saved. After a new name or passphrase,\ndrones need a new join file. A personal computer is also opened to the\nnetwork, because drones could not register with it otherwise.\n\nExits 3 when the settings are saved but drones cannot use the router yet.",
+      "options": [
+        {
+          "default": null,
+          "flags": [
+            "--ssid"
+          ],
+          "help": "The router's WiFi name.",
+          "required": false,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--pass-file"
+          ],
+          "help": "File holding the router's WiFi passphrase (8 to 63 characters).",
+          "required": false,
+          "type": "file"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--port"
+          ],
+          "help": "MAC address of the wired port the router is on; '' finds it automatically.",
+          "required": false,
+          "type": "text"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network router set"
+    },
+    {
+      "arguments": [],
+      "help": "Show the router and this ground station's address on it.\n\nExits 3 when it is switched on but drones cannot use it.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network router show"
     },
     {
       "arguments": [],

@@ -2,12 +2,26 @@
 //!
 //! Every drone starts at `fleet.policy.grid_tier`. Two things lower that:
 //!
-//! * the hotspot it is on: a channel busier than `busy_high_pct` for
-//!   [`BUSY_HOLD`] lowers every drone on it one tier, and one quieter than
-//!   `busy_low_pct` for [`QUIET_HOLD`] raises them one;
-//! * its own link: more than [`RETRY_HIGH_PCT`] of the frames sent to it
-//!   needing a retry for [`BUSY_HOLD`] lowers that drone alone, and
-//!   [`QUIET_HOLD`] without that raises it one.
+//! * the access point it is on: one that is bad for [`BUSY_HOLD`] lowers every
+//!   drone on it one tier, and one that is good for [`QUIET_HOLD`] raises them
+//!   one;
+//! * its own link: the same, for that drone alone.
+//!
+//! What is bad and good is in [`verdict`]. A hotspot is judged by how busy its
+//! channel is (`busy_high_pct`, `busy_low_pct`) and a drone there by its retries.
+//! On the operator's router a drone is judged by its answers and its picture, and
+//! an access point by its drones. That is one cause seen twice, so while such an
+//! access point is bad its drones take no step of their own, and its step counts
+//! as theirs. A drone that stays bad while the access point is not bad any more
+//! takes its own step.
+//!
+//! What a router drone's polls and picture say comes late: a poll sent before a
+//! step is only given up on after it, and stays among the last five for seconds.
+//! So a step starts the evidence afresh, from when the lower tier can be in force
+//! ([`SETTLE`]), for every drone it lowers. One that does not answer is judged by
+//! its lost polls for as long as Wi-Fi carries it, half a minute at most. Its
+//! access point's steps stay in its tier even when it is gone, so it does not come
+//! back at full size.
 //!
 //! A hotspot that is still over its limit [`BUSY_HOLD`] after its drones went to
 //! the lowest tier is spent ([`Controller::is_spent`]): only fewer drones help it.
@@ -36,17 +50,22 @@ use ados_config::fleet_policy::{FleetPolicy, GridTier};
 use ados_link_model::encoder::VideoTier;
 
 mod backoff;
+mod polls;
+pub(crate) mod verdict;
 
 pub(crate) use backoff::Backoff;
+pub use polls::Polls;
+pub use verdict::Verdict;
 
-/// How long a hotspot or a link stays bad before quality drops.
+/// How long an access point or a link stays bad before quality drops.
 pub const BUSY_HOLD: Duration = Duration::from_secs(5);
 /// How long it stays good before quality comes back.
 pub const QUIET_HOLD: Duration = Duration::from_secs(30);
 /// A step up taken back this soon was one too many.
 const RELAPSE: Duration = Duration::from_secs(60);
-/// A drone's own link is bad above this share of retries.
-pub const RETRY_HIGH_PCT: f64 = 30.0;
+/// How long after a step the lower tier is in force at the latest: a drone is told
+/// within half a second, one try may be lost, and a single encoder restarts.
+const SETTLE: Duration = Duration::from_secs(3);
 
 /// The lease a drone's tier is held under. A drone that loses its station
 /// goes back to its own tier when it runs out.
@@ -60,18 +79,12 @@ const LEASE_RETRY: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Default)]
 pub struct DroneLink {
     pub device_id: String,
-    /// The hotspot radio that carries it.
+    /// The hotspot radio or the router's access point that carries it.
     pub ap_id: Option<String>,
-    pub retry_pct: Option<f64>,
-}
-
-/// What one reading says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Verdict {
-    Bad,
-    Good,
-    /// Between the limits, or not known.
-    Neither,
+    /// Its own link.
+    pub verdict: Verdict,
+    /// It says nothing about its access point now, whose steps it still takes.
+    pub silent: bool,
 }
 
 /// How many tiers one cause has taken off, and since when it has been bad or
@@ -80,22 +93,32 @@ enum Verdict {
 struct Steps {
     down: usize,
     since: Option<(Verdict, Instant)>,
+    /// When a tier was last taken off.
+    lowered: Option<Instant>,
     /// It stayed bad for a full wait with nothing left to take off.
     spent: bool,
     ups: Backoff,
     /// The next step up has to wait.
     waits: bool,
-    /// What the waits were learnt with: the drones on the hotspot, or the hotspot
-    /// a drone is on. And since when it is something else.
+    /// What the waits were learnt with: the drones on the access point, or the
+    /// access point a drone is on. And since when it is something else.
     with: BTreeSet<String>,
     changed: Option<Instant>,
 }
 
 impl Steps {
-    fn observe(&mut self, verdict: Verdict, now: Instant, most: usize, with: BTreeSet<String>) {
+    /// Take one reading; whether a full bad wait ended with it.
+    fn observe(
+        &mut self,
+        verdict: Verdict,
+        now: Instant,
+        most: usize,
+        with: BTreeSet<String>,
+    ) -> bool {
         self.follow(with, now);
-        self.step(verdict, now, most);
+        let lowered = self.step(verdict, now, most);
         self.waits = self.down > 0 && self.ups.holds(now);
+        lowered
     }
 
     /// Forget the waits once what they were learnt with has changed for good: a
@@ -110,13 +133,18 @@ impl Steps {
         }
     }
 
-    fn step(&mut self, verdict: Verdict, now: Instant, most: usize) {
+    fn step(&mut self, verdict: Verdict, now: Instant, most: usize) -> bool {
         self.down = self.down.min(most);
         self.spent &= verdict == Verdict::Bad;
+        // A bad spell goes on while the access point answers for it.
+        let spell = match verdict {
+            Verdict::Shared => Verdict::Bad,
+            other => other,
+        };
         let since = match self.since {
-            Some((held, since)) if held == verdict => since,
+            Some((held, since)) if held == spell => since,
             _ => {
-                self.since = Some((verdict, now));
+                self.since = Some((spell, now));
                 now
             }
         };
@@ -124,16 +152,20 @@ impl Steps {
         match verdict {
             Verdict::Bad if held >= BUSY_HOLD => {
                 self.spent = self.down == most;
-                self.down = (self.down + 1).min(most);
+                if self.down < most {
+                    self.down += 1;
+                    self.lowered = Some(now);
+                }
                 self.ups.taken_back(now, RELAPSE);
             }
             Verdict::Good if held >= QUIET_HOLD && self.down > 0 && !self.ups.holds(now) => {
                 self.down -= 1;
                 self.ups.tries(now);
             }
-            _ => return,
+            _ => return false,
         }
-        self.since = Some((verdict, now));
+        self.since = Some((spell, now));
+        verdict == Verdict::Bad
     }
 }
 
@@ -153,7 +185,8 @@ fn below(base: VideoTier) -> usize {
 
 #[derive(Debug, Default)]
 pub struct Controller {
-    hotspots: BTreeMap<String, Steps>,
+    /// The hotspots and the router's access points.
+    aps: BTreeMap<String, Steps>,
     links: BTreeMap<String, Steps>,
     tiers: BTreeMap<String, VideoTier>,
 }
@@ -163,43 +196,53 @@ impl Controller {
     /// every drone on it at the lowest tier, or its last step up did not last.
     /// Not while its drones have just changed, which may have helped already.
     pub fn is_spent(&self, id: &str) -> bool {
-        self.hotspots
+        self.aps
             .get(id)
             .is_some_and(|s| s.spent || (s.waits && s.changed.is_none()))
     }
 
-    /// Whether the drones on hotspot `id` send less because of it.
+    /// Whether the drones on access point `id` send less because of it.
     pub fn is_lowered(&self, id: &str) -> bool {
-        self.hotspots.get(id).is_some_and(|s| s.down > 0)
+        self.down(id) > 0
     }
 
-    /// One pass, once a second. `hotspots` is each radio's airtime, `held` the
-    /// drones to leave alone (in focus, or fixed by the operator). Answers the
-    /// tier of every drone in `drones`.
+    /// How many tiers access point `id` has taken off its drones.
+    pub fn down(&self, id: &str) -> usize {
+        self.aps.get(id).map_or(0, |s| s.down)
+    }
+
+    /// From when on the polls and the picture of a router drone on access point
+    /// `ap_id` count; `None` when all do.
+    pub fn counts_from(&self, device_id: &str, ap_id: Option<&str>) -> Option<Instant> {
+        let own = self.links.get(device_id).and_then(|s| s.lowered);
+        let shared = ap_id.and_then(|id| self.aps.get(id)?.lowered);
+        own.max(shared).map(|at| at + SETTLE)
+    }
+
+    /// One pass, once a second. `aps` judges every hotspot and every access point
+    /// of the router, `held` are the drones to leave alone (in focus, or fixed by
+    /// the operator). Answers the tier of every drone in `drones`.
     pub fn tick(
         &mut self,
         now: Instant,
         policy: &FleetPolicy,
-        hotspots: &BTreeMap<String, Option<f64>>,
+        aps: &BTreeMap<String, Verdict>,
         drones: &[DroneLink],
         held: &BTreeSet<String>,
     ) -> &BTreeMap<String, VideoTier> {
         let base = base_tier(policy);
         let most = below(base);
 
-        self.hotspots.retain(|id, _| hotspots.contains_key(id));
-        for (id, busy) in hotspots {
-            let verdict = match busy {
-                Some(b) if *b > f64::from(policy.busy_high_pct) => Verdict::Bad,
-                Some(b) if *b < f64::from(policy.busy_low_pct) => Verdict::Good,
-                _ => Verdict::Neither,
-            };
+        self.aps.retain(|id, _| aps.contains_key(id));
+        let mut lowered: BTreeSet<&str> = BTreeSet::new();
+        for (id, verdict) in aps {
             let on = drones.iter().filter(|d| d.ap_id.as_ref() == Some(id));
+            let on = on.filter(|d| !d.silent);
             let on = on.map(|d| d.device_id.clone()).collect();
-            self.hotspots
-                .entry(id.clone())
-                .or_default()
-                .observe(verdict, now, most, on);
+            let steps = self.aps.entry(id.clone()).or_default();
+            if steps.observe(*verdict, now, most, on) {
+                lowered.insert(id);
+            }
         }
 
         let known: BTreeSet<&str> = drones.iter().map(|d| d.device_id.as_str()).collect();
@@ -214,19 +257,22 @@ impl Controller {
                 }
                 continue;
             }
-            let verdict = match drone.retry_pct {
-                Some(r) if r > RETRY_HIGH_PCT => Verdict::Bad,
-                Some(_) => Verdict::Good,
-                None => Verdict::Neither,
-            };
+            let ap = drone.ap_id.as_deref();
             let own = self.links.entry(drone.device_id.clone()).or_default();
-            own.observe(verdict, now, most, drone.ap_id.iter().cloned().collect());
-            let hotspot = drone
-                .ap_id
-                .as_ref()
-                .and_then(|id| self.hotspots.get(id))
+            if drone.verdict == Verdict::Shared && ap.is_some_and(|id| lowered.contains(id)) {
+                // That step was for this time too.
+                own.since = None;
+            }
+            own.observe(
+                drone.verdict,
+                now,
+                most,
+                ap.map(str::to_owned).into_iter().collect(),
+            );
+            let shared = ap
+                .and_then(|id| self.aps.get(id))
                 .map_or(0, |steps| steps.down);
-            let tier = VideoTier::ALL[most.saturating_sub(own.down + hotspot)];
+            let tier = VideoTier::ALL[most.saturating_sub(own.down + shared)];
             self.tiers.insert(drone.device_id.clone(), tier);
         }
         &self.tiers
@@ -304,6 +350,9 @@ impl TierLease {
     }
 }
 
+#[cfg(test)]
+#[path = "gs_fleet_quality/router_tests.rs"]
+mod router_tests;
 #[cfg(test)]
 #[path = "gs_fleet_quality/swing_tests.rs"]
 mod swing_tests;

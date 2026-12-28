@@ -52,10 +52,12 @@ impl Air {
             .map(|id| DroneLink {
                 device_id: id.clone(),
                 ap_id: Some("a".into()),
-                retry_pct: Some(1.0),
+                verdict: verdict::on_hotspot(Some(1.0)),
+                ..Default::default()
             })
             .collect();
-        let hotspots = BTreeMap::from([("a".to_string(), Some(self.busy))]);
+        let airtime = verdict::hotspot(Some(self.busy), &self.policy);
+        let hotspots = BTreeMap::from([("a".to_string(), airtime)]);
         let now = self.now();
         let held = BTreeSet::new();
         let tiers = self
@@ -149,11 +151,13 @@ fn a_weak_link_of_its_own_is_raised_ever_more_rarely_too() {
             device_id: "d1".into(),
             ap_id: Some("a".into()),
             // Too much for it at `grid`, fine below.
-            retry_pct: Some(if tier == Grid { 50.0 } else { 5.0 }),
+            verdict: verdict::on_hotspot(Some(if tier == Grid { 50.0 } else { 5.0 })),
+            ..Default::default()
         };
         let now = start + Duration::from_secs(second);
-        let hotspots = BTreeMap::from([("a".to_string(), Some(20.0))]);
         let policy = FleetPolicy::default();
+        let airtime = verdict::hotspot(Some(20.0), &policy);
+        let hotspots = BTreeMap::from([("a".to_string(), airtime)]);
         let next = c.tick(now, &policy, &hotspots, &[drone], &BTreeSet::new())["d1"];
         if next > tier {
             ups.push(second);

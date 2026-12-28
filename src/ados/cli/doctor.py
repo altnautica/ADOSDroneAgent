@@ -1,9 +1,9 @@
 """``ados doctor``: check this node and say how to fix what is wrong.
 
 It looks at what a node needs before it can work: programs, WiFi dongles,
-country, hotspots, video server, camera. For a stream that breaks on a node
-whose checks pass, ``ados diag video`` and ``ados diag link`` follow it hop by
-hop.
+country, hotspots, fleet router, video server, camera. For a stream that breaks
+on a node whose checks pass, ``ados diag video`` and ``ados diag link`` follow
+it hop by hop.
 """
 
 from __future__ import annotations

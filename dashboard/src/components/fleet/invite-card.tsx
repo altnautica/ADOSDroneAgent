@@ -1,5 +1,5 @@
 import { Download } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
@@ -11,6 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/ca
 export interface InviteCardProps {
   invite: FleetInvite;
   secondsLeft: number;
+  /** Which network the next file is for. */
+  networkChoice: ReactNode;
   /** Both reject when the station refused, after reporting it. */
   onNewFile: () => Promise<void>;
   onRevoke: () => Promise<void>;
@@ -18,7 +20,7 @@ export interface InviteCardProps {
 
 /** The live join file: where it goes, how long it admits drones, and the
  *  drones that used it. */
-export function InviteCard({ invite, secondsLeft, onNewFile, onRevoke }: InviteCardProps) {
+export function InviteCard({ invite, secondsLeft, networkChoice, onNewFile, onRevoke }: InviteCardProps) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState<"new" | "revoke" | null>(null);
   // The newest drone first, so the one just powered on is where the eye is.
@@ -72,7 +74,12 @@ export function InviteCard({ invite, secondsLeft, onNewFile, onRevoke }: InviteC
             if (!open) setAsking(null);
           }}
           title={t("fleetLinks.invite.newTitle")}
-          description={t("fleetLinks.invite.newBody")}
+          description={
+            <div className="space-y-3">
+              <p>{t("fleetLinks.invite.newBody")}</p>
+              {networkChoice}
+            </div>
+          }
           confirmLabel={t("fleetLinks.invite.newFile")}
           onConfirm={onNewFile}
         />

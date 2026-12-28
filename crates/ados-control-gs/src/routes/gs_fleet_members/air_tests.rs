@@ -1,6 +1,5 @@
 use super::*;
 
-const STATIONS: &str = include_str!("testdata/station_dump.txt");
 const SURVEY: &str = include_str!("testdata/survey_dump.txt");
 
 /// A dump with one station's sent and retried totals.
@@ -15,29 +14,6 @@ fn survey(active: u64, busy: u64) -> String {
         "Survey data from wlan1\n\tfrequency:\t\t\t5180 MHz [in use]\n\
          \tchannel active time:\t\t{active} ms\n\tchannel busy time:\t\t{busy} ms\n"
     )
-}
-
-#[test]
-fn a_station_dump_reads_by_mac() {
-    let stations = parse_stations(STATIONS);
-    assert_eq!(stations.len(), 2);
-    assert_eq!(
-        stations["02:00:00:00:00:21"],
-        Station {
-            signal_dbm: Some(-58),
-            rx_mbps: Some(390.0),
-            tx: Some((48_211, 1_903)),
-        }
-    );
-    // A driver that has not heard the station yet leaves lines out.
-    assert_eq!(
-        stations["02:00:00:00:00:22"],
-        Station {
-            signal_dbm: Some(-71),
-            ..Default::default()
-        }
-    );
-    assert!(parse_stations("").is_empty());
 }
 
 #[test]

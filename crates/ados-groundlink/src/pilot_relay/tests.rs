@@ -224,6 +224,7 @@ fn member(slot: u8) -> FleetMember {
         "link_note": null, "moving": false, "name": "", "retry_pct": null, "rx_mbps": null, "signal_dbm": null, "slot": slot,
         "system_id": 1, "system_id_conflict": true, "tier": "grid",
         "tier_pinned": false,
+        "via_router": false,
         "video": {"grid_kbps": null, "grid_path": null, "last_frame_age_ms": null,
                   "main_kbps": null, "main_path": null},
     }))

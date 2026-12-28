@@ -5,10 +5,10 @@ which transport carries which kind of traffic, and the rules for using each
 one. ADOS Drone Agent is local-first and field-deployed: the link between the
 two rigs keeps working when the operator has no LAN and no Internet.
 
-Two transports connect a drone to its ground station, and they rank equally:
-the **WFB radio** and the **ground-station hotspot**. A drone may have either
-one or both. The ground station owns both ends of each, which is what makes
-them fit for the job.
+Two kinds of link connect a drone to its ground station, and they rank equally:
+the **WFB radio** and **WiFi**. The WiFi is either the **ground-station
+hotspot** or a **fleet router** that the operator has entered in the ground
+station. A drone may have the radio, WiFi or both.
 
 ## The layers
 
@@ -65,6 +65,40 @@ this path needs a broadcast or a name lookup.
   exchange never use the hotspot. A drone that has only the hotspot has no
   hop coordination, no radio presence and no swarm beacon.
 
+### Fleet router
+
+An ordinary WiFi router or access point that the operator has entered in the
+ground station (`network.fleet_router`). The ground station is on it by
+Ethernet and the drones are on its WiFi. It carries the same traffic as the
+hotspot: video, MAVLink, HTTP and detections. Both may run at the same time.
+
+The ground station does not host this network. It is allowed all the same,
+because the operator chose it for the fleet and the ground station knows what
+it needs to: the network name, the passphrase and its own address there.
+Nothing on this path needs a broadcast or a name lookup.
+
+- **Addresses.** The router runs its own network and DHCP, and reserves one
+  address for the ground station. The network must be a private IPv4 `/24`,
+  for example `192.168.50.0/24`. It cannot be `192.168.4.0/24` or
+  `192.168.7.0/24`, which the ground station uses for its hotspot and USB. A
+  drone whose address is outside the hotspot's `/24` is on the router.
+- **Joining.** A drone joins with the same kind of file as for the hotspot. It
+  holds the router's network name and passphrase and the ground station's
+  address on the router. The network name must not be hidden, and the security
+  is WPA2 or mixed WPA2/WPA3.
+- **Access.** The router is not trusted, and neither is anyone on it. The join
+  is sealed and every call is proven, exactly as on the hotspot. An unpaired
+  ground station makes no join file for the router. Once it has a station key
+  and a router passphrase, it gives a caller on the router no access without
+  its PIN while it is unpaired.
+- **A changed address.** If the router gives the ground station another
+  address, the ground station tells each connected drone with an authenticated
+  call, and warns the operator to reserve the old one.
+- **What stays off it.** Hop coordination, presence beacons, the bind exchange
+  and the swarm beacon, as on the hotspot. The ground station cannot read the
+  router's airtime either, so it does not move drones between the router and
+  the radio to save airtime.
+
 ### Operator network (fallback)
 
 The operator's own tailnet (Tailscale) or a Cloudflare tunnel. Mission Control
@@ -78,9 +112,10 @@ drone-to-ground transport.
 
 ### Somebody else's LAN (convenience)
 
-Any WiFi or Ethernet network that the ground station does not host, such as
-the operator's office or home network. Mission Control uses it to reach a
-node's web UI, setup pages, plugin installs and logs.
+Any other WiFi or Ethernet network that the ground station does not host, such
+as the operator's office or home network. A network is a fleet router only once
+the operator has entered it as one. Mission Control uses somebody else's LAN to
+reach a node's web UI, setup pages, plugin installs and logs.
 
 It never carries drone-to-ground traffic. It is usually absent or unreliable in
 the field, and neither rig controls it. Removing it breaks nothing between the
@@ -100,29 +135,32 @@ implemented in the current release; the architecture does not rule it out.
 | HopAnnounce / HopAck | WFB radio (stream 1) | Every other layer |
 | PresenceBeacon | WFB radio (stream 1) | Every other layer |
 | Swarm beacon | WFB radio (its own lane) | Every other layer |
-| Video, drone to ground station | WFB radio (stream 0), ground-station hotspot | Operator network, somebody else's LAN |
-| MAVLink, drone to ground station | WFB radio (streams 2 and 3), ground-station hotspot | Operator network, somebody else's LAN |
-| HTTP, ground station to drone | WFB radio (streams 2 and 3), ground-station hotspot | Operator network, somebody else's LAN |
-| Detections, drone to ground station | WFB radio (streams 2 and 3), ground-station hotspot | Operator network, somebody else's LAN |
-| Mission Control to a node | Somebody else's LAN, operator network, the hotspot of the ground station it is joined to | WFB radio directly: the ground station relays |
+| Video, drone to ground station | WFB radio (stream 0), ground-station hotspot, fleet router | Operator network, somebody else's LAN |
+| MAVLink, drone to ground station | WFB radio (streams 2 and 3), ground-station hotspot, fleet router | Operator network, somebody else's LAN |
+| HTTP, ground station to drone | WFB radio (streams 2 and 3), ground-station hotspot, fleet router | Operator network, somebody else's LAN |
+| Detections, drone to ground station | WFB radio (streams 2 and 3), ground-station hotspot, fleet router | Operator network, somebody else's LAN |
+| Mission Control to a node | Somebody else's LAN, operator network, the hotspot or fleet router of the ground station it is joined to | WFB radio directly: the ground station relays |
 
 If your new code talks rig to rig, ask which layer it is on. If the answer is
-a network the ground station does not host, you have a bug.
+a network that is neither hosted by the ground station nor entered in it as the
+fleet router, you have a bug.
 
 ## When a drone has both links
 
-Mission Control talks to the ground station, and the ground station talks to
-the drone. The operator's connection therefore stays the same whichever link
-carries the drone. Code that can use both links follows these rules:
+The two links are the radio and WiFi, whether that is the hotspot or the fleet
+router. Mission Control talks to the ground station, and the ground station
+talks to the drone. The operator's connection therefore stays the same
+whichever link carries the drone. Code that can use both links follows these
+rules:
 
 - **Commands and sticks use one link at a time.** The ground station picks it.
   Sending a command on both could run it twice.
 - **Telemetry and heartbeats may use both.** The receiver drops the duplicates.
-- **HTTP uses the hotspot while the drone answers there**, and the radio
-  otherwise.
+- **HTTP, video and detections use WiFi while the drone is heard there**, and
+  the radio otherwise.
 
-Video, commands and detections do not move between the two links by themselves
-in the current release.
+The ground station moves a drone to the radio when its WiFi is lost and the
+radio hears it. It moves the drone back once WiFi has been clean for a while.
 
 ## Why somebody else's LAN is not a drone-to-ground path
 
@@ -140,9 +178,15 @@ Three concrete failures rule it out:
   one.
 
 The hotspot has none of these problems: the address is fixed, the subnet is
-known, and no broadcast or mDNS lookup is involved. Hop coordination and
-presence still stay on the radio, because a frame that arrives over WiFi says
-nothing about whether the radio link works.
+known, and no broadcast or mDNS lookup is involved.
+
+A fleet router avoids them too, although the ground station does not host it.
+The join file holds the ground station's address, and the drones are told when
+it changes. The subnet has to be a `/24`, and the ground station refuses any
+other. No broadcast or mDNS lookup is involved here either.
+
+Hop coordination and presence still stay on the radio, because a frame that
+arrives over WiFi says nothing about whether the radio link works.
 
 ## Where in the code each layer lives
 
@@ -157,10 +201,14 @@ nothing about whether the radio link works.
 | Hop follower and presence on the ground station | `crates/ados-groundlink/src/presence.rs`, `crates/ados-groundlink/src/presence/` |
 | Swarm beacon | `crates/ados-swarmbus/src/` |
 | Bind orchestration and key storage | `crates/ados-supervisor/src/bind/` |
-| Fleet slots, and each drone's hotspot address | `crates/ados-groundlink/src/fleet.rs` |
+| Fleet slots, and each drone's WiFi address | `crates/ados-groundlink/src/fleet.rs` |
 | Hotspot: access point configuration and health | `crates/ados-net/src/managers/hostapd.rs`, `crates/ados-net/src/managers/hostapd/` |
+| Fleet router: settings | `crates/ados-config/src/fleet_router.rs` |
+| Fleet router: the ground station's port and address on it | `crates/ados-net/src/fleet_router.rs` |
+| Fleet router: a drone following a changed ground-station address | `crates/ados-control/src/routes/network_fleet_station.rs` |
 | Join file and join request | `crates/ados-protocol/src/fleet_join.rs` |
-| Whether a drone answers over the hotspot | `crates/ados-control-core/src/lan_links.rs` |
+| Whether a drone answers over WiFi | `crates/ados-control-core/src/lan_links.rs` |
+| Which link carries each drone | `crates/ados-control-gs/src/routes/gs_fleet_bearer.rs` |
 | HTTP from the ground station to a drone | `crates/ados-control-gs/src/routes/gs_relay_proxy.rs` |
 | Media server on the ground station | `crates/ados-groundlink/src/daemon/ground_video/` |
 | Tailnet access | `crates/ados-tailscale/src/` |
@@ -178,24 +226,27 @@ State on a node:
 
 When introducing any inter-rig path, every one of these must be true:
 
-- The path runs on the WFB radio or on the ground station's own hotspot. Hop
-  coordination, presence, bind and the swarm beacon run on the radio only.
-- The path does not use a network the ground station does not host, and does
-  not assume the operator has Internet access.
+- The path runs on the WFB radio, on the ground station's own hotspot or on the
+  fleet router the operator entered. Hop coordination, presence, bind and the
+  swarm beacon run on the radio only.
+- The path does not use any other network the ground station does not host, and
+  does not assume the operator has Internet access.
+- The path does not assume the ground station is at `192.168.4.1`. On a fleet
+  router it has another address, and that address can change.
 - The path does not depend on `255.255.255.255`, a subnet broadcast,
   `SO_BROADCAST` or mDNS for delivery between the drone and the ground station.
 - The path is authenticated. A radio control frame is sealed with HMAC-SHA256
   under the shared pair key: use `resolve_pair_key()` on the ground station and
   `pair_key_for()` in `crates/ados-link-model/src/hop.rs`, never one of the two
-  WFB key halves, which differ between the rigs. A call over the hotspot goes
-  through `ados-fleet-link`, which never sends the drone's key. Being on the
-  hotspot proves nothing by itself, and an address says nothing about who
-  answers.
+  WFB key halves, which differ between the rigs. A call over the hotspot or the
+  fleet router goes through `ados-fleet-link`, which never sends the drone's
+  key. Being on either network proves nothing by itself, and an address says
+  nothing about who answers.
 - A replayed or forged message cannot command a drone.
 - A command goes out on one link, never on both, and names the drone it is for.
 - A link that is not there is reported as absent. It is never replaced by the
   last value heard.
 - The path tolerates its transport restarting at any time. On the radio, the
   watchdog, a channel hop or an unpair can each restart the radio processes. On
-  the hotspot, a drone can drop off and rejoin. Retry at a fixed interval, with
-  no limit on attempts.
+  the hotspot or the fleet router, a drone can drop off and rejoin. Retry at a
+  fixed interval, with no limit on attempts.

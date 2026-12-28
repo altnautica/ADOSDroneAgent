@@ -20,7 +20,7 @@ def radio(radio_id: str, channel: int, **changes):
         "channel": channel,
         "width_mhz": 80,
         "standard": "ac",
-        "max_stations": 15,
+        "max_stations": 13,
         "iface": f"wlan{radio_id}",
         "bssid": None,
         "up": True,
@@ -61,7 +61,7 @@ def run(*args: str):
 def test_status_is_ok_when_every_radio_runs(station) -> None:
     result = run("status")
     assert result.exit_code == 0, result.output
-    assert "ADOS-GS-FIELD" in result.output and "1 of 15" in result.output
+    assert "ADOS-GS-FIELD" in result.output and "1 of 13" in result.output
     assert json.loads(run("status", "--json").output) == BOTH
 
 
@@ -89,7 +89,7 @@ def test_set_changes_one_radio_and_keeps_the_others(station) -> None:
     result = run("set", "--radio", "b", "--channel", "157", "--width", "40", "--standard", "ax")
     assert result.exit_code == 0, result.output
     (sent,) = station.sent("PUT", AP)
-    kept = {"match": "", "max_stations": 15}
+    kept = {"match": "", "max_stations": 13}
     assert sent == {
         "radios": [
             {"id": "a", "channel": 36, "width_mhz": 80, "standard": "ac", **kept},

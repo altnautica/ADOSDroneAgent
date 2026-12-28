@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use super::*;
 
 mod answers;
+mod switch;
 
 const GS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 
@@ -27,6 +28,15 @@ struct Machine {
     networks: Vec<String>,
     settled: Vec<String>,
     may_move: bool,
+    /// Whether a scan finds the network.
+    in_range: bool,
+    scans: usize,
+    /// Held by a test while a scan runs.
+    scanning: Option<Arc<tokio::sync::Barrier>>,
+    activations: usize,
+    /// Whether the network takes the drone, and whether it is on it.
+    takes: bool,
+    on_network: bool,
     /// The slot, fleet and key each radio setup offered carried.
     radios: Vec<(u8, u16, Option<[u8; 64]>)>,
     radio_waits: bool,
@@ -59,6 +69,33 @@ impl JoinHost for FakeHost {
         }
         machine.networks.push(file.ssid.clone());
         Ok(())
+    }
+    async fn link_may_drop(&self) -> bool {
+        self.machine.lock().unwrap().may_move
+    }
+    async fn on_fleet_network(&self) -> bool {
+        self.machine.lock().unwrap().on_network
+    }
+    async fn network_in_range(&self, _ssid: &str) -> bool {
+        let scanning = {
+            let mut machine = self.machine.lock().unwrap();
+            machine.scans += 1;
+            machine.scanning.clone()
+        };
+        if let Some(done) = scanning {
+            done.wait().await;
+        }
+        self.machine.lock().unwrap().in_range
+    }
+    async fn activate_network(&self) -> Result<(), String> {
+        let mut machine = self.machine.lock().unwrap();
+        machine.activations += 1;
+        machine.on_network = machine.takes;
+        if machine.takes {
+            Ok(())
+        } else {
+            Err("no answer".into())
+        }
     }
     async fn write_config(&self, key: &str, value: serde_json::Value) -> Result<(), String> {
         let mut machine = self.machine.lock().unwrap();
@@ -108,7 +145,7 @@ const CHALLENGE: &str = "00112233445566778899aabbccddeeff";
 
 enum Says {
     Sealed(JoinReply),
-    /// A body nobody sealed, as anyone on the hotspot could send.
+    /// A body nobody sealed, as anyone on the network could send.
     Plain(u16, String),
 }
 
@@ -188,6 +225,7 @@ async fn bench() -> Bench {
             hostname: "raspberrypi".into(),
             addr: Some(Ipv4Addr::new(192, 168, 4, 21)),
             may_move: true,
+            in_range: true,
             ..Default::default()
         })),
         says,
@@ -325,11 +363,22 @@ async fn out_of_range_it_saves_the_network_and_waits() {
     b.join_file("ground-0001").store(&b.paths.pending).unwrap();
     b.machine().addr = None;
     let mut joiner = b.joiner();
-    assert_eq!(joiner.step().await.unwrap().state, JoinState::Joining);
+    let status = joiner.step().await.unwrap();
+    assert_eq!(status.state, JoinState::Joining);
+    assert_eq!(
+        status.reason.as_deref(),
+        Some("Waiting for the network ADOS-GS-FIELD.")
+    );
     assert_eq!(b.machine().networks.len(), 1);
     assert_eq!(b.asked(), 0);
     b.machine().addr = Some(Ipv4Addr::new(192, 168, 4, 21));
     assert_eq!(joiner.step().await.unwrap().state, JoinState::Joined);
+    b.machine().addr = None;
+    let status = joiner.step().await.unwrap();
+    assert_eq!(
+        status.reason.as_deref(),
+        Some("Not on the network ADOS-GS-FIELD now.")
+    );
 }
 
 #[tokio::test]
@@ -437,32 +486,4 @@ async fn an_unusable_boot_file_stays_and_is_named_in_the_status() {
     let status = joiner.step().await.unwrap();
     assert_eq!(status.state, JoinState::Refused);
     assert!(status.reason.unwrap().contains("version 9"));
-}
-
-#[tokio::test]
-async fn an_armed_drone_moves_to_its_radio_later() {
-    let b = bench().await;
-    b.machine().may_move = false;
-    b.join_file("ground-0001").store(&b.paths.pending).unwrap();
-    let mut joiner = b.joiner();
-    joiner.step().await;
-    b.machine().may_move = true;
-    joiner.step().await;
-    joiner.step().await;
-    assert_eq!(b.machine().settled.len(), 2, "asked until it moved");
-    drop(b.dir);
-}
-
-#[tokio::test]
-async fn a_slot_no_drone_can_fly_on_changes_nothing() {
-    let b = bench().await;
-    b.answers(JoinReply::Admitted(JoinAnswer {
-        slot: 0,
-        bssid: None,
-        radio: None,
-    }));
-    b.join_file("ground-0001").store(&b.paths.pending).unwrap();
-    let status = b.joiner().step().await.unwrap();
-    assert_eq!(status.state, JoinState::Joining);
-    assert!(b.paths.pending.exists() && !b.pairing().paired);
 }

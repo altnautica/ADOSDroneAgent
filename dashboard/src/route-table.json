@@ -200,10 +200,7 @@
     "path": "/settings/network",
     "label": "Network",
     "profiles": null,
-    "roles": null,
-    "hosts": [
-      "appliance"
-    ]
+    "roles": null
   },
   {
     "key": "settings-cellular",

@@ -1,4 +1,4 @@
-//! Rendering for the Fleet tab: the counts, one line per radio, and the table.
+//! Rendering for the Fleet tab: the counts, one line per link, and the table.
 
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -6,23 +6,17 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 
+use super::links::{hotspot, opt, radio_group, router};
 use super::FleetTab;
 use crate::app::{Core, FrameOut, Hit};
-use crate::model::fleet::{
-    age, radio_label, time_left, Bearer, Fleet, Hotspot, Member, RadioGroup, Reserved,
-};
+use crate::model::fleet::{age, time_left, Bearer, Fleet, Member, Reserved};
 use crate::poll::ResourceId;
-use crate::theme::Theme;
 use crate::ui::widgets::{rows, scroll_offset, truncate, truncate_line};
 
 /// From this width the headings carry their units.
 const WIDE: u16 = 116;
 /// Rows the table keeps for its heading and drones, whatever is above it.
 const MIN_TABLE: u16 = 7;
-
-fn opt<T>(v: Option<T>, text: impl Fn(T) -> String) -> String {
-    v.map_or_else(|| "—".into(), text)
-}
 
 /// Which drone the ground station's own cockpit, controller and screen are on,
 /// named here because its marked row may be scrolled away.
@@ -75,9 +69,11 @@ pub(super) fn render(
         top.push(station_controls(core, fleet));
     }
     top.extend(fleet.reserved.iter().map(|r| reserved(core, r)));
+    top.extend(fleet.router.iter().map(|r| router(t, r)));
     top.extend(fleet.hotspots.iter().map(|h| hotspot(t, h)));
-    if fleet.hotspots.is_empty() {
-        top.push(Line::from(Span::styled("No hotspot is set up", t.dim())));
+    if fleet.hotspots.is_empty() && fleet.router.is_none() {
+        let none = "No hotspot or fleet router is set up";
+        top.push(Line::from(Span::styled(none, t.dim())));
     }
     top.extend(fleet.radio_groups.iter().map(|g| radio_group(t, g)));
     let room = usize::from(area.height.saturating_sub(1 + MIN_TABLE)).max(1);
@@ -173,94 +169,6 @@ fn header(tab: &FleetTab, fleet: &Fleet, f: &mut Frame, area: Rect, core: &Core)
         Paragraph::new(Span::styled(invite, t.dim())).alignment(Alignment::Right),
         area,
     );
-}
-
-/// `  busy 31%`, coloured from the shares where the ground station starts to
-/// step drones down.
-fn busy(t: &Theme, pct: Option<f64>) -> [Span<'static>; 2] {
-    let style = match pct {
-        Some(p) if p > 70.0 => Style::default().fg(t.error()),
-        Some(p) if p >= 50.0 => Style::default().fg(t.warning()),
-        _ => t.text(),
-    };
-    [
-        Span::styled("  busy ", t.dim()),
-        Span::styled(format!("{:>4}", opt(pct, |p| format!("{p:.0}%"))), style),
-    ]
-}
-
-fn hotspot(t: &Theme, h: &Hotspot) -> Line<'static> {
-    let mut spans = vec![Span::styled(
-        format!("{:<10}", format!("Hotspot {}", radio_label(&h.id))),
-        t.accented(),
-    )];
-    spans.push(Span::styled(
-        format!(
-            "  ch {:<3} {:>3} MHz",
-            opt(h.channel, |c| c.to_string()),
-            opt(h.width_mhz, |w| w.to_string())
-        ),
-        t.text(),
-    ));
-    if h.up {
-        spans.push(Span::styled(
-            format!(
-                "  {:>5} drones",
-                format!(
-                    "{}/{}",
-                    opt(h.stations, |n| n.to_string()),
-                    opt(h.max_stations, |n| n.to_string())
-                )
-            ),
-            t.text(),
-        ));
-        spans.extend(busy(t, h.busy_pct));
-    }
-    match (&h.error, h.up) {
-        (Some(e), true) => spans.push(Span::styled(
-            format!("  {e}"),
-            Style::default().fg(t.warning()),
-        )),
-        (e, false) => spans.push(Span::styled(
-            format!("  down: {}", e.as_deref().unwrap_or("no reason reported")),
-            Style::default().fg(t.error()),
-        )),
-        (None, true) => {}
-    }
-    Line::from(spans)
-}
-
-fn radio_group(t: &Theme, g: &RadioGroup) -> Line<'static> {
-    let mut spans = vec![
-        Span::styled(
-            format!("{:<10}", format!("RTL {}", radio_label(&g.id))),
-            t.accented(),
-        ),
-        Span::styled(
-            format!(
-                "  ch {:<3}          {:>5} drones",
-                opt(g.channel, |c| c.to_string()),
-                opt(g.drones, |n| n.to_string())
-            ),
-            t.text(),
-        ),
-    ];
-    spans.extend(busy(t, g.busy_pct));
-    spans.push(Span::styled("  loss ", t.dim()));
-    spans.push(Span::styled(
-        opt(g.loss_pct, |p| format!("{p:.0}%")),
-        t.text(),
-    ));
-    spans.push(Span::raw(" "));
-    for a in &g.adapters {
-        let (text, style) = if a.up {
-            (format!(" {} {}", a.id, a.role), t.dim())
-        } else {
-            (format!(" {} down", a.id), Style::default().fg(t.error()))
-        };
-        spans.push(Span::styled(text, style));
-    }
-    Line::from(spans)
 }
 
 /// One column: its heading and width on a narrow and on a wide screen, and

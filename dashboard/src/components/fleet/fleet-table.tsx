@@ -34,6 +34,7 @@ function DroneRow({ m, groups, nodeMs }: { m: FleetMember; groups: readonly Radi
     if (m.moving) return t("fleetLinks.link.moving");
     switch (m.bearer) {
       case "wifi":
+        if (m.via_router) return t("fleetLinks.link.router");
         return m.ap_id === null ? t("fleetLinks.link.wifi") : t("fleetLinks.link.wifiOn", { id: m.ap_id.toUpperCase() });
       case "rtl":
         return group ? t("fleetLinks.link.radioOn", { channel: group.channel }) : t("fleetLinks.link.radio");

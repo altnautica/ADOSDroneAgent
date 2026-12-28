@@ -8,7 +8,7 @@
 // schema does not carry:
 //
 //   - the widget a leaf gets, from its JSON value plus its schema kind;
-//   - READ_ONLY_PATHS  paths the config GET surfaces but the PUT cannot write;
+//   - `isReadOnly`     paths the config GET surfaces but the PUT cannot write;
 //   - the curated groups that lead the tree (the common set), with an "All
 //     settings" node exposing the whole raw dump.
 //
@@ -76,12 +76,19 @@ export function widgetKind(schema: ConfigSchema | null, dotpath: string, value: 
 // `agent.board_override` is injected into the GET response from the
 // /etc/ados/board_override file — it is NOT a field on the Pydantic config, so a
 // `PUT /api/config agent.board_override` returns "Key not found". The tree shows
-// it but never offers an edit that is guaranteed to fail.
+// it but never offers an edit that is guaranteed to fail. The fleet router is set
+// as one, by its own route, and a write of a single field of it is refused.
 
-export const READ_ONLY_PATHS: ReadonlySet<string> = new Set(["agent.board_override"]);
+const FLEET_ROUTER = "network.fleet_router.";
+const BOARD_OVERRIDE = "agent.board_override";
 
 export function isReadOnly(dotpath: string): boolean {
-  return READ_ONLY_PATHS.has(dotpath);
+  return dotpath === BOARD_OVERRIDE || dotpath.startsWith(FLEET_ROUTER);
+}
+
+/** Whether a read-only path left empty means the node finds the value itself. */
+export function emptyIsAutomatic(dotpath: string): boolean {
+  return dotpath === BOARD_OVERRIDE || dotpath === `${FLEET_ROUTER}interface`;
 }
 
 /** A leaf value in words; a secret never shows its value (the read returns the

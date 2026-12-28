@@ -309,7 +309,7 @@ const PERSONAL_REASSURANCE: &str = "Your Wi-Fi, display, sleep and updates are u
 /// Who can open the console on a personal computer.
 fn personal_reach(s: &SummaryData) -> &'static str {
     if s.lan_shared {
-        "Devices on this computer's networks can reach it, the hotspot's drones included."
+        "Devices on this computer's networks can reach it, the fleet's drones included."
     } else {
         "Only this computer can reach it until you share it."
     }

@@ -28,6 +28,7 @@ function member(slot: number, over: Partial<FleetMember> = {}): FleetMember {
     name: `ados-${id}`,
     bearer: "wifi",
     ap_id: slot % 2 ? "a" : "b",
+    via_router: false,
     group: null,
     signal_dbm: -58,
     rx_mbps: 120,
@@ -71,7 +72,7 @@ function hotspot(over: Partial<HotspotView> = {}): HotspotView {
     up: true,
     error: null,
     stations: 12,
-    max_stations: 15,
+    max_stations: 13,
     busy_pct: 31,
     ...over,
   };
@@ -83,6 +84,7 @@ function fleet(over: Partial<FleetMembers> = {}): FleetMembers {
     selected: null,
     summary: { drones: 24, wifi: 23, rtl: 0, offline: 1, focus_used: 1, focus_max: 4 },
     hotspots: [hotspot()],
+    router: null,
     radio_groups: [],
     reserved: [],
     members: Array.from({ length: 24 }, (_, i) => member(i + 1)),
@@ -108,7 +110,13 @@ function invite(over: Partial<FleetInvite> = {}): FleetInvite {
 
 const inviteCard = (i: FleetInvite) =>
   renderToStaticMarkup(
-    createElement(InviteCard, { invite: i, secondsLeft: 3 * 3600, onNewFile: async () => {}, onRevoke: async () => {} }),
+    createElement(InviteCard, {
+      invite: i,
+      secondsLeft: 3 * 3600,
+      networkChoice: null,
+      onNewFile: async () => {},
+      onRevoke: async () => {},
+    }),
   );
 
 const reply = (status: number, body: unknown) =>
@@ -152,7 +160,7 @@ describe("Links page", () => {
       fleet({ hotspots: [hotspot({ up: false, error: "The adapter was unplugged.", stations: null, busy_pct: null })] }),
     );
     expect(html).toContain("The adapter was unplugged.");
-    expect(html).toContain("—/15");
+    expect(html).toContain("—/13");
     expect(html.match(/data-unknown/g)).toHaveLength(2);
   });
 
@@ -312,7 +320,8 @@ describe("adding drones", () => {
     });
     const revoked = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
 
-    expect(await downloadNewJoinFile()).toBeUndefined();
+    expect(await downloadNewJoinFile("router")).toBe("ados-test");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1].body))).toEqual({ network: "router" });
     const client = new QueryClient();
     await client.fetchQuery(fleetInviteQuery);
 

@@ -72,4 +72,18 @@ describe("schema-driven settings", () => {
     expect(editor).not.toContain(`aria-pressed="true"`);
     expect(editor).toContain("Unset");
   });
+
+  it("shows the fleet router's fields and lets none of them be changed", () => {
+    const keys = [...schema.leaves.keys()].filter((k) => k.startsWith("network.fleet_router."));
+    expect(keys).toHaveLength(3);
+    for (const key of keys) {
+      const value = key.endsWith("enabled") ? true : "";
+      const row = renderToStaticMarkup(
+        createElement(PathRow, { path: key, config: configWith(key, value), schema, onDrill: noop, onEdit: noop, write }),
+      );
+      expect(row).toContain("Read-only");
+      expect(row).not.toContain("<button");
+      expect(row.includes("Auto-detect")).toBe(key.endsWith("interface"));
+    }
+  });
 });

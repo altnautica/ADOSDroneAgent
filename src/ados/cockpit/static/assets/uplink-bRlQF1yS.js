@@ -1,1 +1,0 @@
-import{$a as e,Qa as t}from"./index-BE_rpC3M.js";function n(){return e(`/api/v1/ground-station/network`)}function r(n){return e(`/api/v1/ground-station/network/priority`,{method:`PUT`,timeoutMs:t,body:{priority:n}})}function i(n){return e(`/api/v1/ground-station/network/share_uplink`,{method:`PUT`,timeoutMs:t,body:{enabled:n}})}export{i as n,r,n as t};

@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
 use ados_control_core::probe::{capture, ProbeOutput};
+use ados_net::iw::{number, parse_stations, retry_pct};
 
 use super::window::Window;
 
@@ -17,67 +18,12 @@ use super::window::Window;
 /// holds the document back.
 const IW_TIMEOUT: Duration = Duration::from_millis(900);
 
-/// Fewer transmissions than this in the window say nothing about the share
-/// that were retries.
-const MIN_TRANSMISSIONS: u64 = 10;
-
-/// One station as the last dump reads.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Station {
-    pub signal_dbm: Option<i32>,
-    /// The rate the station last sent at.
-    pub rx_mbps: Option<f64>,
-    /// Frames sent to the station and the retries that took, since it joined.
-    pub tx: Option<(u64, u64)>,
-}
-
 /// The time a radio's channel was observed and the time it was busy, in
 /// milliseconds since the radio came up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Survey {
     pub active_ms: u64,
     pub busy_ms: u64,
-}
-
-/// The first number of `text`, a unit or a per-antenna list after it.
-fn number<T: std::str::FromStr>(text: &str) -> Option<T> {
-    text.split_whitespace().next()?.parse().ok()
-}
-
-/// The stations of an `iw … station dump`, by lowercase MAC.
-pub fn parse_stations(text: &str) -> BTreeMap<String, Station> {
-    let mut stations = BTreeMap::new();
-    let mut current: Option<(String, Station, Option<u64>, Option<u64>)> = None;
-    let mut finish = |done: Option<(String, Station, Option<u64>, Option<u64>)>| {
-        if let Some((mac, mut station, packets, retries)) = done {
-            station.tx = packets.zip(retries);
-            stations.insert(mac, station);
-        }
-    };
-    for line in text.lines().map(str::trim) {
-        if let Some(mac) = line
-            .strip_prefix("Station ")
-            .and_then(|rest| rest.split_whitespace().next())
-        {
-            finish(current.take());
-            current = Some((mac.to_ascii_lowercase(), Station::default(), None, None));
-            continue;
-        }
-        let (Some((_, station, packets, retries)), Some((key, value))) =
-            (current.as_mut(), line.split_once(':'))
-        else {
-            continue;
-        };
-        match key {
-            "signal" => station.signal_dbm = number(value),
-            "rx bitrate" => station.rx_mbps = number(value),
-            "tx packets" => *packets = number(value),
-            "tx retries" => *retries = number(value),
-            _ => {}
-        }
-    }
-    finish(current);
-    stations
 }
 
 /// The channel the radio is on, out of an `iw … survey dump` that lists every
@@ -108,16 +54,6 @@ fn busy_pct(window: &Window<Survey>) -> Option<f64> {
     let active = last.active_ms.checked_sub(first.active_ms)?;
     let busy = last.busy_ms.checked_sub(first.busy_ms)?;
     (active > 0).then(|| (busy as f64 * 100.0 / active as f64).min(100.0))
-}
-
-/// The share of the window's transmissions to a station that were retries,
-/// 0-100.
-fn retry_pct(window: &Window<(u64, u64)>) -> Option<f64> {
-    let (first, last, _) = window.span()?;
-    let packets = last.0.checked_sub(first.0)?;
-    let retries = last.1.checked_sub(first.1)?;
-    let sent = packets + retries;
-    (sent >= MIN_TRANSMISSIONS).then(|| retries as f64 * 100.0 / sent as f64)
 }
 
 /// One radio's figures now.
@@ -214,7 +150,9 @@ impl AirSampler {
                     let air = StationAir {
                         signal_dbm: station.signal_dbm,
                         rx_mbps: station.rx_mbps,
-                        retry_pct: retry_pct(window),
+                        retry_pct: window
+                            .span()
+                            .and_then(|(first, last, _)| retry_pct(first, last)),
                     };
                     (mac, air)
                 })

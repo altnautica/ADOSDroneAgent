@@ -58,11 +58,33 @@ pub(crate) fn members(n: u8) -> Value {
     })
 }
 
+/// The ground station's address on the router.
+pub(crate) const ROUTER_ADDR: &str = "192.168.50.10";
+
+/// `GET /api/v1/ground-station/fleet/members` with nine drones on a router of
+/// two access points, the second of which is short of airtime.
+pub(crate) fn router_members() -> Value {
+    let mut doc = members(9);
+    doc["hotspots"] = json!([]);
+    doc["router"] = json!({
+        "ssid": "Field", "addr": ROUTER_ADDR, "problem": null,
+        "aps": [
+            {"id": "router-020000000101", "bssid": "02:00:00:00:01:01", "drones": 5, "down": 0},
+            {"id": "router-020000000102", "bssid": "02:00:00:00:01:02", "drones": 4, "down": 1}
+        ]
+    });
+    for member in doc["members"].as_array_mut().into_iter().flatten() {
+        member["ap_id"] = Value::Null;
+        member["via_router"] = json!(true);
+    }
+    doc
+}
+
 fn hotspot(id: &str, channel: u16, stations: u32, busy: f64) -> Value {
     json!({
         "id": id, "iface": format!("wlan{channel}"), "bssid": null, "up": true, "error": null,
         "channel": channel, "width_mhz": 80, "standard": "ac", "stations": stations,
-        "max_stations": 15, "busy_pct": busy
+        "max_stations": 13, "busy_pct": busy
     })
 }
 

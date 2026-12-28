@@ -104,13 +104,27 @@ fn guessed_kind(value: Option<&Value>) -> Kind {
 /// Ends the help of a setting only the installer reads.
 pub const UPGRADE_NOTE: &str = "Applies at the next agent install or upgrade.";
 
+/// The fleet router's settings. The agent refuses them one at a time: they are
+/// set together with the router's passphrase.
+const FLEET_ROUTER: &str = "network.fleet_router.";
+/// Where the fleet router is set up instead.
+pub const FLEET_ROUTER_SETUP: &str = "Set it up with: ados network router set";
+
+fn add_sentence(help: &mut String, text: &str) {
+    if !help.is_empty() {
+        help.push_str(if help.ends_with('.') { " " } else { ". " });
+    }
+    help.push_str(text);
+}
+
 /// Build the row for a leaf with an explicit label and help.
 pub fn leaf_row(core: &Core, leaf: &Leaf, label: String, mut help: String) -> EditRow {
     if leaf.upgrade {
-        if !help.is_empty() {
-            help.push_str(if help.ends_with('.') { " " } else { ". " });
-        }
-        help.push_str(UPGRADE_NOTE);
+        add_sentence(&mut help, UPGRADE_NOTE);
+    }
+    let elsewhere = leaf.key.starts_with(FLEET_ROUTER);
+    if elsewhere {
+        add_sentence(&mut help, FLEET_ROUTER_SETUP);
     }
     let value = core
         .value(&ResourceId::Config)
@@ -120,7 +134,7 @@ pub fn leaf_row(core: &Core, leaf: &Leaf, label: String, mut help: String) -> Ed
         key: leaf.key.clone(),
         label,
         help,
-        read_only: leaf.kind == Kind::Opaque,
+        read_only: elsewhere || leaf.kind == Kind::Opaque,
         words: Default::default(),
         kind: leaf.kind.clone(),
         value,

@@ -71,6 +71,7 @@ impl App {
                 .get(self.core.tab, self.core.profile())
                 .searchable(&self.core),
             Command::InstallFile => !self.core.target.remote,
+            Command::MoveDrone => self.tabs.fleet.can_move(),
             Command::NextPane | Command::PrevPane => self
                 .tabs
                 .get(self.core.tab, self.core.profile())

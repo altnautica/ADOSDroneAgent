@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "wifi",
-          "description": "The ground station's own hotspot.",
+          "description": "The ground station's own hotspot, or the operator's router.",
           "type": "string"
         },
         {
@@ -24,7 +24,7 @@
       "description": "One drone.",
       "properties": {
         "ap_id": {
-          "description": "The id of the hotspot radio it is on.",
+          "description": "The id of the hotspot radio it is on; `null` on the operator's router.",
           "type": [
             "string",
             "null"
@@ -142,6 +142,10 @@
           "description": "An operator fixed the tier; the quality controller leaves it alone.",
           "type": "boolean"
         },
+        "via_router": {
+          "description": "It joined over the operator's router. Its signal, rate and retries are\nthen its own figures, for what it receives from and sends to the router.",
+          "type": "boolean"
+        },
         "video": {
           "$ref": "#/$defs/MemberVideo"
         }
@@ -167,6 +171,7 @@
         "system_id_conflict",
         "tier",
         "tier_pinned",
+        "via_router",
         "video"
       ],
       "type": "object"
@@ -451,6 +456,73 @@
       ],
       "type": "object"
     },
+    "RouterApView": {
+      "description": "One access point of the router, as its drones report it.",
+      "properties": {
+        "bssid": {
+          "type": "string"
+        },
+        "down": {
+          "description": "How many quality steps its drones send less because of it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "drones": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "`router-` and the BSSID without its colons.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "bssid",
+        "down",
+        "drones",
+        "id"
+      ],
+      "type": "object"
+    },
+    "RouterView": {
+      "description": "The operator's Wi-Fi router and what its access points carry.",
+      "properties": {
+        "addr": {
+          "description": "This ground station's address on it, `null` while it has none.",
+          "format": "ipv4",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "aps": {
+          "description": "The access points its drones say they are on, by id.",
+          "items": {
+            "$ref": "#/$defs/RouterApView"
+          },
+          "type": "array"
+        },
+        "problem": {
+          "description": "Why drones cannot use it, in words an operator can act on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "addr",
+        "aps",
+        "problem",
+        "ssid"
+      ],
+      "type": "object"
+    },
     "VideoTier": {
       "description": "How much video a drone sends, from least to most.",
       "oneOf": [
@@ -507,6 +579,17 @@
       },
       "type": "array"
     },
+    "router": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RouterView"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The operator's Wi-Fi router, `null` while the fleet does not use one."
+    },
     "selected": {
       "description": "The drone the ground station's own cockpit, controller and screens are\nabout: the operator's choice, else the only drone. `null` with several\nand none chosen.",
       "type": [
@@ -529,6 +612,7 @@
     "members",
     "radio_groups",
     "reserved",
+    "router",
     "selected",
     "summary",
     "v"

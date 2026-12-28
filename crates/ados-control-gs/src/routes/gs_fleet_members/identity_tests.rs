@@ -16,12 +16,9 @@ fn the_latest_word_on_any_link_is_a_drones_id() {
         })
         .collect();
     let said = |system_id, at_ms| Telemetry {
-        armed: None,
-        battery_pct: None,
-        phase: None,
         system_id: Some(system_id),
-        system_id_note: None,
         at_ms,
+        ..Default::default()
     };
     // Drone 1 answered eight seconds ago and has taken its number since; drone 3
     // has been quiet for longer than its id is shown.

@@ -1558,6 +1558,36 @@
     },
     {
       "default": false,
+      "description": "Use a fleet router",
+      "enum": null,
+      "key": "network.fleet_router.enabled",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "boolean"
+    },
+    {
+      "default": "",
+      "description": "The MAC address of the Ethernet port the router is on. Empty takes the only port that has an address.",
+      "enum": null,
+      "key": "network.fleet_router.interface",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": "",
+      "description": "The name the router broadcasts, 1 to 32 characters.",
+      "enum": null,
+      "key": "network.fleet_router.ssid",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": false,
       "description": "Enabled",
       "enum": null,
       "key": "network.hotspot.enabled",
@@ -1640,7 +1670,7 @@
       "type": "string"
     },
     {
-      "default": 15,
+      "default": 13,
       "description": "One more is turned away and joins another radio.",
       "enum": null,
       "key": "network.hotspot.radios[].max_stations",

@@ -1,5 +1,5 @@
 //! Making a join file and writing it where the operator asked. The file holds
-//! the hotspot's passphrase and a join token, so nothing here shows its
+//! the Wi-Fi passphrase and a join token, so nothing here shows its
 //! contents, not even in an error.
 
 use std::path::{Path, PathBuf};
@@ -63,6 +63,8 @@ impl FleetTab {
         core.open(Overlay::Input(input));
     }
 
+    /// The body names no network: the ground station takes its router while
+    /// that is on, else its hotspot.
     pub(super) fn make_join_file(&mut self, core: &mut Core, typed: &str) {
         match destination(typed) {
             Ok(path) => core.submit(
@@ -109,7 +111,10 @@ impl FleetTab {
                 (ToastKind::Success, wrote),
                 (
                     ToastKind::Info,
-                    format!("Admits {} drones to {}", file.max_uses, file.ssid),
+                    format!(
+                        "Admits {} drones over the Wi-Fi network {}",
+                        file.max_uses, file.ssid
+                    ),
                 ),
                 (
                     ToastKind::Info,
@@ -117,7 +122,7 @@ impl FleetTab {
                 ),
                 (
                     ToastKind::Warn,
-                    "It holds the hotspot password: delete your copy when you are done".into(),
+                    "It holds that network's password: delete your copy when you are done".into(),
                 ),
             ],
         ));

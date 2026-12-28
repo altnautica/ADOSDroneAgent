@@ -15,7 +15,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::load_yaml_or_default;
+use crate::schema::load_slice;
 
 /// The `host:` config section.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -36,7 +36,13 @@ pub fn reachable_on_lan(config_path: &Path) -> bool {
     if !kind.is_personal() {
         return true;
     }
-    load_yaml_or_default::<HostConfig>(config_path, "host").share_on_lan
+    shared_on_lan(config_path)
+}
+
+/// `host.share_on_lan` in the config file at `config_path`, read afresh. One that
+/// cannot be read is not shared.
+pub fn shared_on_lan(config_path: &Path) -> bool {
+    load_slice::<HostConfig>(config_path, "/host").is_ok_and(|host| host.share_on_lan)
 }
 
 /// [`reachable_on_lan`] for the canonical config path.
@@ -56,14 +62,19 @@ mod tests {
     }
 
     #[test]
-    fn an_explicit_flag_parses() {
-        let cfg: HostConfig = crate::yaml_or_default("share_on_lan: true\n", "host");
-        assert!(cfg.share_on_lan);
-    }
-
-    #[test]
-    fn an_unrelated_section_reads_as_not_shared() {
-        let cfg: HostConfig = crate::yaml_or_default("other: 1\n", "host");
-        assert!(!cfg.share_on_lan);
+    fn only_the_flag_in_its_own_section_shares_the_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        assert!(!shared_on_lan(&path), "no file");
+        for (text, shared) in [
+            ("host:\n  share_on_lan: true\n", true),
+            ("host:\n  share_on_lan: false\n", false),
+            ("share_on_lan: true\n", false),
+            ("agent:\n  name: base\n", false),
+            ("host: [not a map\n", false),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(shared_on_lan(&path), shared, "{text}");
+        }
     }
 }

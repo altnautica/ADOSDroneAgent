@@ -1,6 +1,7 @@
 //! The telemetry projection and the FC-liveness derivation from a state snapshot.
 
 use super::*;
+use crate::routes::wifi_link::WifiLink;
 
 /// Project a state snapshot into the vehicle-state dict: the runtime-only extras
 /// in [`IPC_ONLY_KEYS`] are stripped, and when the FC link is not alive the
@@ -84,6 +85,25 @@ pub(crate) fn project_telemetry(snapshot: Option<Value>) -> Value {
         }
         _ => json!({}),
     }
+}
+
+/// The `GET /api/telemetry` body: the projected snapshot and what this process
+/// knows by itself, which is there with no vehicle state too.
+pub(crate) fn telemetry_body(
+    snapshot: Option<Value>,
+    system_id_note: Option<String>,
+    wifi: Option<WifiLink>,
+) -> Value {
+    let mut telemetry = project_telemetry(snapshot);
+    if let Some(fields) = telemetry.as_object_mut() {
+        if let Some(note) = system_id_note {
+            fields.insert("system_id_note".into(), note.into());
+        }
+        if let Some(link) = wifi {
+            fields.insert("wifi".into(), json!(link));
+        }
+    }
+    telemetry
 }
 
 /// The parts of the `mission` block that describe the stored plan rather than

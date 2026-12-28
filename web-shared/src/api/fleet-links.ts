@@ -2,6 +2,7 @@
 // and the join file that lets new drones in. A value the station could not read
 // is null, never zero.
 
+import type { InviteNetwork, RouterView } from "../agent-api.generated";
 import { apiFetch } from "../api-fetch";
 
 // The bodies of the fleet routes.
@@ -60,6 +61,8 @@ export interface FleetMember {
   bearer: Bearer;
   /** The hotspot radio it is on. */
   ap_id: string | null;
+  /** It joined over the fleet router. */
+  via_router: boolean;
   /** The long-range radio group it is on. */
   group: string | null;
   signal_dbm: number | null;
@@ -111,6 +114,8 @@ export interface FleetMembers {
   selected: string | null;
   summary: FleetSummary;
   hotspots: HotspotView[];
+  /** The fleet router, null while it is switched off. */
+  router: RouterView | null;
   radio_groups: RadioGroupView[];
   /** Every registered drone, in slot order. */
   members: FleetMember[];
@@ -130,7 +135,7 @@ export interface FleetInvite {
   joined: { device_id: string; name: string; slot: number; at_ms: number }[];
 }
 
-/** The file a drone joins with. It carries the hotspot passphrase and the join
+/** The file a drone joins with. It carries the Wi-Fi passphrase and the join
  *  token, and the station answers with it once: keep it out of state, caches,
  *  storage and logs. */
 export interface JoinFile {
@@ -191,9 +196,10 @@ export function getFleetInvite(signal?: AbortSignal): Promise<FleetInvite> {
   return apiFetch<FleetInvite>("/api/v1/ground-station/fleet/invite", { signal });
 }
 
-/** Mint a join file; any earlier one stops working. */
-export function mintJoinFile(): Promise<JoinFile> {
-  return apiFetch<JoinFile>("/api/v1/ground-station/fleet/invite", { method: "POST", body: {} });
+/** Mint a join file for `network`; any earlier one stops working. Without one the
+ *  station takes the router while it is on, else the hotspot. */
+export function mintJoinFile(network?: InviteNetwork): Promise<JoinFile> {
+  return apiFetch<JoinFile>("/api/v1/ground-station/fleet/invite", { method: "POST", body: { network } });
 }
 
 export function revokeFleetInvite(): Promise<{ revoked: boolean }> {

@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 
 import { noteSaved, saveError, type WriteResult } from "@/stores/config-store";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
-import { formatDisplayValue, getAtPath, isGroup, isReadOnly, widgetKind } from "@/lib/settings-schema";
+import { emptyIsAutomatic, formatDisplayValue, getAtPath, isGroup, isReadOnly, widgetKind } from "@/lib/settings-schema";
 import { isSecret, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
 import { askFirst } from "@ados/web-shared/settings/ask-first.ts";
 import { configKeyLabel } from "@ados/web-shared/settings/config-words.ts";
@@ -93,7 +93,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
           <div className="break-words text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.tree.readOnly")}</div>
         </div>
         <span className="shrink-0 font-mono text-[0.85rem] text-muted-foreground">
-          {value === "" ? t("cockpit.settingsSections.tree.autoDetect") : formatDisplayValue(secret, value)}
+          {value === "" && emptyIsAutomatic(path) ? t("cockpit.settingsSections.tree.autoDetect") : formatDisplayValue(secret, value)}
         </span>
       </div>
     );

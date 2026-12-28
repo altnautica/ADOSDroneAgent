@@ -2,7 +2,7 @@
 //! document. Polled, and served without a credential, so the slow probes behind
 //! it are stored ones and the rest are bounded.
 
-mod net;
+pub(crate) mod net;
 mod steps;
 mod urls;
 mod video;
@@ -137,7 +137,7 @@ async fn build(state: &AppState, host_header: Option<&str>) -> SetupStatus {
     let mut network = network_status(&config, &local, modem.as_ref(), port, device_id);
     if network.uplink_kind.as_deref() == Some("wifi") {
         network.wifi_ssid = net::wifi_ssid(&local.host.wlan_interfaces()).await;
-        network.rssi_dbm = net::wifi_rssi_dbm(&local.host);
+        network.rssi_dbm = net::wifi_rssi_dbm(&local.host, None);
     }
     let fc = Fc::from_state(state);
     let mavlink = mavlink_access(&config, &fc, &lan_host);

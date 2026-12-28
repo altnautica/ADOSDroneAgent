@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `POST /network/fleet-station` body.",
+  "properties": {
+    "gs_addr": {
+      "description": "Its address now.",
+      "format": "ipv4",
+      "type": "string"
+    },
+    "gs_device_id": {
+      "description": "The ground station that asks.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "gs_device_id",
+    "gs_addr"
+  ],
+  "title": "FleetStationRequest",
+  "type": "object"
+}

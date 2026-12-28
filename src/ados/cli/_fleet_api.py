@@ -1,8 +1,8 @@
-"""What ``ados fleet``, ``ados video`` and ``ados network hotspot`` share.
+"""What ``ados fleet``, ``ados video`` and ``ados network hotspot | router`` share.
 
 They all drive the ground station's HTTP routes and use the same exit codes:
 0 done, 1 failed, 2 the command line cannot be used, 3 done but something is
-not right (a drone is offline, a hotspot is down).
+not right (a drone is offline, a hotspot is down, the router cannot be used).
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def station_call(
 
 
 def fleet_document() -> dict[str, Any]:
-    """The ground station's view of its hotspots, radios and drones."""
+    """The ground station's view of its hotspots, router, radios and drones."""
     return station_call("GET", f"{FLEET}/members")
 
 

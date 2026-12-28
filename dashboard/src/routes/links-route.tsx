@@ -1,5 +1,5 @@
-// Every drone on this ground station: the hotspots and radios that carry them,
-// what each one streams, and the join file that lets new ones in.
+// Every drone on this ground station: the router, hotspots and radios that carry
+// them, what each one streams, and the join file that lets new ones in.
 
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -8,13 +8,18 @@ import { useTranslation } from "react-i18next";
 
 import { FleetTable } from "@/components/fleet/fleet-table";
 import { InviteCard } from "@/components/fleet/invite-card";
+import { JoinNetworkChoice } from "@/components/fleet/join-network-choice";
 import { HotspotCard, RadioGroupCard } from "@/components/fleet/link-cards";
 import { ReservedSlots } from "@/components/fleet/reserved-slots";
+import { RouterCard } from "@/components/fleet/router-card";
 import { ReadErrorCard } from "@/components/read-error-card";
+import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/use-now";
-import { fleetInviteQuery, fleetIsLive, fleetMembersQuery, inviteSecondsLeft } from "@/lib/fleet-links";
+import { useStatus } from "@/hooks/use-status";
+import { fleetInviteQuery, fleetIsLive, fleetMembersQuery, inviteSecondsLeft, joinNetworks } from "@/lib/fleet-links";
 import { downloadNewJoinFile } from "@/lib/join-file";
+import type { InviteNetwork } from "@ados/web-shared/agent-api.generated.ts";
 import { revokeFleetInvite, type FleetMembers, type FleetSummary } from "@ados/web-shared/api/fleet-links.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { fmtUptime } from "@ados/web-shared/format.ts";
@@ -57,8 +62,9 @@ export function FleetView({ fleet, staleS, nodeMs }: { fleet: FleetMembers; stal
       ) : null}
       <div className={cn("space-y-4", staleS !== null && "opacity-60")} data-stale={staleS !== null}>
         <Counts s={fleet.summary} />
-        {fleet.hotspots.length > 0 ? (
+        {fleet.router || fleet.hotspots.length > 0 ? (
           <CardGrid>
+            {fleet.router ? <RouterCard router={fleet.router} /> : null}
             {fleet.hotspots.map((h) => (
               <HotspotCard key={h.id} h={h} />
             ))}
@@ -90,6 +96,12 @@ export function LinksRoute() {
   const members = useQuery(fleetMembersQuery);
   const invite = useQuery(fleetInviteQuery);
   const [minting, setMinting] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<InviteNetwork | null>(null);
+  const hotspotSsid = useStatus().data?.network?.hotspot_ssid?.trim() || null;
+  const networks = joinNetworks(members.data, hotspotSsid);
+  const network = (networks.find((n) => n.id === picked) ?? networks[0])?.id;
+  const networkChoice = <JoinNetworkChoice networks={networks} value={network} onChange={setPicked} />;
 
   const live = fleetIsLive(members, now);
   const staleS = live ? null : Math.max(0, (now - members.dataUpdatedAt) / 1000);
@@ -97,8 +109,8 @@ export function LinksRoute() {
   async function newFile() {
     setMinting(true);
     try {
-      await downloadNewJoinFile();
-      toast.ok(t("fleetLinks.invite.downloaded"));
+      const ssid = await downloadNewJoinFile(network);
+      toast.ok(t("fleetLinks.invite.downloaded"), t("fleetLinks.invite.holds", { ssid }));
       void invite.refetch();
     } catch (err) {
       toastFromError(err, t("fleetLinks.invite.newFailed"));
@@ -126,10 +138,18 @@ export function LinksRoute() {
       help={t("app.pages.linksBlurb")}
       variant="wide"
       actions={
-        // Without the invite's state a press could replace a file in use, so
-        // the button waits for the first answer.
-        invite.data && secondsLeft === null ? (
-          <Button size="sm" disabled={minting} onClick={() => void newFile().catch(() => undefined)}>
+        // Without the invite's state a press could replace a file in use, and
+        // without the fleet's it could not ask for the network, so the button
+        // waits for the first answer of both.
+        invite.data && secondsLeft === null && !members.isPending ? (
+          <Button
+            size="sm"
+            disabled={minting}
+            onClick={() => {
+              if (networks.length > 1) setAdding(true);
+              else void newFile().catch(() => undefined);
+            }}
+          >
             <Plus aria-hidden />
             {t("fleetLinks.invite.add")}
           </Button>
@@ -137,7 +157,13 @@ export function LinksRoute() {
       }
     >
       {invite.data && secondsLeft !== null ? (
-        <InviteCard invite={invite.data} secondsLeft={secondsLeft} onNewFile={newFile} onRevoke={revoke} />
+        <InviteCard
+          invite={invite.data}
+          secondsLeft={secondsLeft}
+          networkChoice={networkChoice}
+          onNewFile={newFile}
+          onRevoke={revoke}
+        />
       ) : invite.isError && !members.isError ? (
         <ReadErrorCard message={t("fleetLinks.invite.readFailed")} onRetry={() => void invite.refetch()} />
       ) : null}
@@ -148,6 +174,14 @@ export function LinksRoute() {
       ) : (
         <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       )}
+      <ConfirmDialog
+        open={adding}
+        onOpenChange={setAdding}
+        title={t("fleetLinks.invite.title")}
+        description={networkChoice}
+        confirmLabel={t("fleetLinks.invite.download")}
+        onConfirm={newFile}
+      />
     </PageShell>
   );
 }

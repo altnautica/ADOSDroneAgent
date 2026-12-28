@@ -1,12 +1,12 @@
 //! Settings page: the setup hotspot. Turning it on or off goes through the
 //! setup apply (`network.hotspot_enabled`); the SSID and passphrase are shown
-//! read-only.
+//! read-only. A ground station also shows its fleet router here.
 
 use ratatui::layout::Rect;
 use ratatui::Frame;
 use serde_json::{json, Value};
 
-use super::kit;
+use super::{fleet_router, kit};
 use crate::app::{at, Core, FrameOut, Hit};
 use crate::keymap::Command;
 use crate::overlay::{Overlay, OverlayResult, Ret};
@@ -28,6 +28,8 @@ const WARNING: &str = "Enabling this disconnects any active Wi-Fi client link (t
 #[derive(Default)]
 pub struct Page {
     rows: RowsState,
+    /// The width last drawn, which long texts are broken to.
+    width: usize,
 }
 
 /// A read-only row; only Enabled is editable.
@@ -101,6 +103,7 @@ impl Page {
         )));
         items.push(Item::Row(passphrase));
         items.push(note(core, WARNING, false));
+        items.extend(fleet_router::items(core, self.width));
         items
     }
 
@@ -127,8 +130,10 @@ impl Page {
 }
 
 impl Bespoke for Page {
-    fn subs(&self, _core: &Core) -> Vec<Sub> {
-        vec![kit::setup_sub()]
+    fn subs(&self, core: &Core) -> Vec<Sub> {
+        let mut subs = vec![kit::setup_sub()];
+        subs.extend(fleet_router::sub(core));
+        subs
     }
 
     fn on_command(&mut self, core: &mut Core, cmd: Command) -> bool {
@@ -197,6 +202,7 @@ impl Bespoke for Page {
     }
 
     fn render(&mut self, f: &mut Frame, area: Rect, core: &Core, out: &mut FrameOut) {
+        self.width = usize::from(area.width);
         let items = self.items(core);
         rows_view::render(
             f,

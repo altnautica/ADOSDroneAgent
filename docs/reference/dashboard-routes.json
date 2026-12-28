@@ -197,9 +197,6 @@
       "roles": null
     },
     {
-      "hosts": [
-        "appliance"
-      ],
       "key": "settings-network",
       "label": "Network",
       "path": "/settings/network",

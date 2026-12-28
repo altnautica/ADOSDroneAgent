@@ -1,30 +1,31 @@
-//! What a drone remembers about the ground station whose hotspot it joined.
+//! What a drone remembers about the ground station whose fleet it joined.
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// Where a drone records the fleet it joined over a ground station's hotspot.
-/// Only the supervisor writes it, on the ground station's answer. It removes it
-/// when the node is unpaired, and `ados-control` does when the ground station
-/// removes the drone.
+/// Where a drone records the fleet it joined over Wi-Fi. The supervisor writes
+/// it on the ground station's answer, and `ados-control` when the ground station
+/// tells the drone its new address. The supervisor removes it when the node is
+/// unpaired, and `ados-control` does when the ground station removes the drone.
+/// Each of them holds the pairing's writer lock for a write.
 pub const MEMBERSHIP_FILE: &str = "/etc/ados/fleet-membership.json";
 
-/// The fleet a drone joined over a ground station's hotspot.
+/// The fleet a drone joined over the ground station's hotspot or its router.
 ///
-/// It names no secret, so every service may read it: the hotspot's passphrase
+/// It names no secret, so every service may read it: the network's passphrase
 /// is NetworkManager's and the drone's own key is in `pairing.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FleetMembership {
     /// The ground station's device id.
     pub gs_device_id: String,
-    /// The ground station's address on its hotspot.
+    /// The ground station's address on that network.
     pub gs_addr: Ipv4Addr,
     /// The ground station's public key, as the join file named it: every later
     /// registration is sealed to it too.
     pub gs_key: String,
-    /// The hotspot's network name.
+    /// The network's name.
     pub ssid: String,
     /// The slot the ground station issued.
     pub slot: u8,
@@ -48,12 +49,12 @@ impl FleetMembership {
 }
 
 /// This drone's membership: `Some` exactly while it belongs to a fleet it
-/// joined over a ground station's hotspot.
+/// joined over Wi-Fi.
 pub fn membership() -> Option<FleetMembership> {
     FleetMembership::load(Path::new(MEMBERSHIP_FILE))
 }
 
-/// This node's address on the hotspot `gs_addr` serves; `None` while it is not
+/// This node's address on the network that holds `gs_addr`; `None` while it is not
 /// on it.
 pub fn address_toward(gs_addr: Ipv4Addr) -> Option<Ipv4Addr> {
     // Connecting a datagram socket sends nothing: it only asks the kernel which
@@ -66,8 +67,8 @@ pub fn address_toward(gs_addr: Ipv4Addr) -> Option<Ipv4Addr> {
     on_same_network(own, gs_addr).then_some(own)
 }
 
-/// Whether `own` is a client address of the hotspot `gs_addr` serves. With the
-/// hotspot out of reach the kernel answers with the address toward the default
+/// Whether `own` is a client address on the network that holds `gs_addr`. With
+/// that out of reach the kernel answers with the address toward the default
 /// gateway, on some other network.
 fn on_same_network(own: Ipv4Addr, gs_addr: Ipv4Addr) -> bool {
     own != gs_addr && own.octets()[..3] == gs_addr.octets()[..3]
@@ -78,7 +79,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_address_from_the_hotspot_counts() {
+    fn only_an_address_on_the_ground_stations_network_counts() {
         let gs = Ipv4Addr::new(192, 168, 4, 1);
         assert!(on_same_network(Ipv4Addr::new(192, 168, 4, 21), gs));
         assert!(!on_same_network(Ipv4Addr::new(192, 168, 1, 21), gs));

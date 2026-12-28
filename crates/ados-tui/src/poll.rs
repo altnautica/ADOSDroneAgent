@@ -59,6 +59,9 @@ pub enum ResourceId {
     FleetMembers,
     /// `GET /api/v1/ground-station/fleet/invite` (the live join file).
     FleetInvite,
+    /// `GET /api/v1/ground-station/network/fleet-router` (the Hotspot settings
+    /// page of a ground station).
+    FleetRouter,
     VideoConfig,
     VideoCameras,
     VideoLatency,

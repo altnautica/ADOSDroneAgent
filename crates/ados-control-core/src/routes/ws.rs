@@ -147,10 +147,11 @@ pub fn extract_ticket(offered: &[String]) -> Option<&str> {
 /// Decide the handshake.
 ///
 /// - **Unpaired:** the local operator and the first-boot lifelines are
-///   admitted plainly. An operator-LAN caller, or a client of a hotspot that
-///   serves a fleet, needs a ticket minted while unpaired, keyed by the dashboard-PIN salt (the ticket route is PIN-gated
-///   for that caller), the same bar every unpaired data route sets. A remote
-///   caller (a public-WAN host, a tunnelled request) is refused.
+///   admitted plainly. An operator-LAN caller, or a client of a network the
+///   fleet's drones join, needs a ticket minted while unpaired, keyed by the
+///   dashboard-PIN salt (the ticket route is PIN-gated for that caller), the
+///   same bar every unpaired data route sets. A remote caller (a public-WAN
+///   host, a tunnelled request) is refused.
 /// - **Unreadable pairing state:** only the on-box operator. A corrupt
 ///   `pairing.json` may be a paired node's record on a failing card; reading
 ///   it as unpaired would open these streams to anyone.

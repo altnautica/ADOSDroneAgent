@@ -1,6 +1,7 @@
 //! The operator's flags written into the node's config: the operating region
-//! (`--country`) and the fleet hotspot (`--hotspot`, `--no-hotspot`,
-//! `--hotspot-ssid`, `--hotspot-pass-file`).
+//! (`--country`), the fleet hotspot (`--hotspot`, `--no-hotspot`,
+//! `--hotspot-ssid`, `--hotspot-pass-file`) and the fleet router
+//! (`--fleet-router-ssid`, `--fleet-router-pass-file`).
 //!
 //! Only what a flag names is written, so an upgrade without flags leaves every
 //! operator value alone.
@@ -22,19 +23,26 @@ pub(super) struct Choices<'a> {
     pub(super) hotspot: Option<bool>,
     /// The hotspot's network name.
     pub(super) ssid: Option<&'a str>,
+    /// Turn the fleet router on, with this network name.
+    pub(super) router_ssid: Option<&'a str>,
     /// Open the control page to the network. A personal computer answers only
-    /// itself otherwise, and the drones on its hotspot could not register.
+    /// itself otherwise, and the drones on its hotspot or router could not
+    /// register.
     pub(super) share_on_lan: bool,
 }
 
 impl<'a> Choices<'a> {
     pub(super) fn of(ctx: &'a Ctx) -> Self {
-        let hotspot = ctx.args.hotspot.filter(|_| ctx.profile == "ground_station");
+        let station = ctx.profile == "ground_station";
+        let hotspot = ctx.args.hotspot.filter(|_| station);
+        let router_ssid = ctx.args.fleet_router_ssid.as_deref().filter(|_| station);
+        let drones_join = hotspot == Some(true) || router_ssid.is_some();
         Choices {
             region: ctx.region_pinned.as_deref(),
             hotspot,
             ssid: ctx.args.hotspot_ssid.as_deref(),
-            share_on_lan: hotspot == Some(true) && ctx.host.is_personal(),
+            router_ssid,
+            share_on_lan: drones_join && ctx.host.is_personal(),
         }
     }
 
@@ -66,6 +74,11 @@ impl<'a> Choices<'a> {
                     hotspot.insert("ssid".into(), ssid.into());
                 }
             }
+            if let Some(ssid) = self.router_ssid {
+                let router = section_path(root, &["network", "fleet_router"]);
+                router.insert("enabled".into(), true.into());
+                router.insert("ssid".into(), ssid.into());
+            }
             if self.share_on_lan {
                 section_path(root, &["host"]).insert("share_on_lan".into(), true.into());
             }
@@ -76,8 +89,9 @@ impl<'a> Choices<'a> {
     }
 }
 
-/// Keep the hotspot passphrase at `path`, readable by root alone. The access
-/// point manager reads it there, and generates one only when there is none.
+/// Keep a Wi-Fi passphrase at `path`, readable by root alone. The access point
+/// manager reads the hotspot's there, and generates one only when there is none;
+/// the router's goes into the join files.
 pub(super) fn store_passphrase(path: &Path, passphrase: &str) -> std::io::Result<()> {
     ados_protocol::sidecar::write_atomic(path, format!("{passphrase}\n").as_bytes(), 0o600)
 }
@@ -119,6 +133,7 @@ mod tests {
                 hotspot: Some(true),
                 ssid: Some("ADOS-GS-FIELD"),
                 share_on_lan: true,
+                ..Choices::default()
             },
         );
         let hotspot = &doc["network"]["hotspot"];
@@ -130,6 +145,47 @@ mod tests {
         assert_eq!(reg["mode"], Yaml::from("region"));
         assert_eq!(reg["region"], Yaml::from("IN"));
         assert_eq!(reg["ack_at"], Yaml::from("2026-12-27T00:00:00Z"));
+    }
+
+    #[test]
+    fn a_router_install_turns_it_on_and_keeps_the_rest() {
+        let doc = applied(
+            "network:\n  hotspot:\n    enabled: true\n  \
+             fleet_router:\n    interface: 02:00:00:00:00:0a\n",
+            &Choices {
+                router_ssid: Some("Field Net"),
+                ..Choices::default()
+            },
+        );
+        let router = &doc["network"]["fleet_router"];
+        assert_eq!(router["enabled"], Yaml::from(true));
+        assert_eq!(router["ssid"], Yaml::from("Field Net"));
+        assert_eq!(router["interface"], Yaml::from("02:00:00:00:00:0a"));
+        assert_eq!(doc["network"]["hotspot"]["enabled"], Yaml::from(true));
+        assert!(doc.get("host").is_none());
+    }
+
+    /// Drones register at the control page, so a personal computer opens it for
+    /// the router as it does for the hotspot; an appliance has it open.
+    #[test]
+    fn a_router_opens_the_control_page_of_a_personal_ground_station() {
+        use ados_protocol::host_kind::HostKind;
+        let mut ctx = Ctx::for_test(crate::checkpoint::Checkpoint::new());
+        ctx.args.fleet_router_ssid = Some("Field".into());
+        for (profile, host, router_ssid, share_on_lan) in [
+            ("ground_station", HostKind::Personal, Some("Field"), true),
+            ("ground_station", HostKind::Appliance, Some("Field"), false),
+            ("workstation", HostKind::Personal, None, false),
+        ] {
+            ctx.profile = profile.into();
+            ctx.host = host;
+            let want = Choices {
+                router_ssid,
+                share_on_lan,
+                ..Choices::default()
+            };
+            assert_eq!(Choices::of(&ctx), want, "{profile} {host}");
+        }
     }
 
     #[test]

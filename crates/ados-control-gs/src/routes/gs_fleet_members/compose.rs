@@ -11,6 +11,7 @@ use ados_link_model::fleet_members::{
     Bearer, FleetMember, FleetMembers, FleetSummary, HotspotView, MemberVideo, RadioAdapterView,
     RadioGroupView, ReservedSlot, FLEET_MEMBERS_VERSION,
 };
+use ados_net::fleet_router::FleetRouter;
 use ados_net::managers::RadioStatus;
 use ados_protocol::radio_groups::{MoveState, RadioGroupStatus, RadioGroupsDoc};
 
@@ -18,6 +19,7 @@ use super::air::{RadioAir, StationAir};
 use super::identity::Identity;
 use super::poll::Telemetry;
 use super::radio::RadioFacts;
+use super::router::{self, OnRouter, Track};
 use super::video::VideoSampler;
 use crate::routes::gs_fleet_bearer::phase::Phase;
 
@@ -28,14 +30,18 @@ pub struct Facts<'a> {
     pub reserved: &'a [ReservedSlot],
     /// The hotspot radios as their manager reports them.
     pub radios: &'a [RadioStatus],
+    /// The operator's router, `None` while it is switched off.
+    pub router: Option<&'a FleetRouter>,
     /// Each radio's figures, by interface.
     pub air: &'a HashMap<String, RadioAir>,
     /// The MAC behind each hotspot address.
     pub macs: &'a HashMap<Ipv4Addr, String>,
-    /// Whether a drone answers over the hotspot now.
+    /// Whether a drone answers over Wi-Fi now.
     pub on_wifi: &'a dyn Fn(&str) -> bool,
-    /// The last thing each hotspot drone said, however long ago.
+    /// The last thing each drone said over Wi-Fi, however long ago.
     pub telemetry: &'a HashMap<String, Telemetry>,
+    /// How each drone's status polls went.
+    pub tracks: &'a HashMap<String, Track>,
     pub radio: &'a RadioFacts,
     /// Each drone's system id, by device id.
     pub ids: &'a HashMap<String, Identity>,
@@ -52,18 +58,29 @@ pub struct Facts<'a> {
 pub struct Composed {
     /// The document, with every drone's link, tier and focus left for
     /// [`FleetControl::view`](super::FleetControl::view) to fill in: each drone
-    /// carries what was read on its hotspot link.
+    /// carries what was read on its Wi-Fi link.
     pub doc: FleetMembers,
     /// What comes from each drone over the radio, in the order of the document.
     pub by_radio: Vec<MemberVideo>,
     /// What each drone is doing, in the same order.
     pub phases: Vec<Option<Phase>>,
+    /// What is known of each drone's link over the operator's router, in the same
+    /// order; `None` for one that did not join over it.
+    pub on_router: Vec<Option<OnRouter>>,
 }
 
 pub fn compose(f: &Facts<'_>) -> Composed {
     let (members, phases): (Vec<FleetMember>, Vec<Option<Phase>>) =
         f.slots.iter().map(|slot| member(f, slot)).unzip();
     let groups = f.groups.iter().flat_map(|doc| &doc.groups);
+    let on_router = |slot: &FleetSlot| {
+        let track = f.tracks.get(&slot.device_id);
+        slot.via_router().then(|| OnRouter {
+            track: track.cloned().unwrap_or_default(),
+            answers: live(f, slot).is_some(),
+        })
+    };
+    let on_router: Vec<Option<OnRouter>> = f.slots.iter().map(on_router).collect();
     Composed {
         by_radio: f
             .slots
@@ -75,6 +92,7 @@ pub fn compose(f: &Facts<'_>) -> Composed {
             hotspots: f.radios.iter().map(|r| hotspot(f, r)).collect(),
             radio_groups: groups.map(radio_group).collect(),
             reserved: f.reserved.to_vec(),
+            router: f.router.map(|r| router::view(r, &on_router)),
             selected: None,
             summary: FleetSummary {
                 drones: members.len() as u32,
@@ -84,7 +102,15 @@ pub fn compose(f: &Facts<'_>) -> Composed {
             v: FLEET_MEMBERS_VERSION,
             members,
         },
+        on_router,
     }
+}
+
+/// What the drone on `slot` last said, while it answers over Wi-Fi: it is not
+/// current any more afterwards.
+fn live<'a>(f: &Facts<'a>, slot: &FleetSlot) -> Option<&'a Telemetry> {
+    let said = f.telemetry.get(&slot.device_id);
+    said.filter(|_| (f.on_wifi)(&slot.device_id))
 }
 
 fn radio_group(group: &RadioGroupStatus) -> RadioGroupView {
@@ -107,7 +133,7 @@ fn radio_group(group: &RadioGroupStatus) -> RadioGroupView {
 /// the readings are a second apart, and so are the pictures of the lowest tier.
 const STOPPED_MS: u64 = 3000;
 
-/// Make `video`, read on a drone's hotspot link, name what plays now: the stream
+/// Make `video`, read on a drone's Wi-Fi link, name what plays now: the stream
 /// of the link that carries it, or the other one while only that has pictures.
 /// A viewer therefore keeps a picture until the next link's is there.
 pub fn pick_video(video: &mut MemberVideo, by_radio: &MemberVideo, bearer: Bearer) {
@@ -144,6 +170,7 @@ pub fn unheard(slot: &FleetSlot) -> FleetMember {
         system_id_conflict: false,
         tier: VideoTier::default(),
         tier_pinned: false,
+        via_router: slot.via_router(),
         video: Default::default(),
     }
 }
@@ -174,7 +201,7 @@ fn display_name(slot: &FleetSlot) -> String {
     slot.name.clone().unwrap_or_else(|| slot.device_id.clone())
 }
 
-/// The radio a drone's address is associated to, and its figures there.
+/// The hotspot radio a drone's address is associated to, and its figures there.
 fn station<'a>(f: &Facts<'a>, slot: &FleetSlot) -> Option<(&'a str, StationAir)> {
     let mac = f.macs.get(&slot.lan.as_ref()?.addr)?;
     f.radios.iter().find_map(|radio| {
@@ -191,21 +218,25 @@ fn member(f: &Facts<'_>, slot: &FleetSlot) -> (FleetMember, Option<Phase>) {
     let id = &slot.device_id;
     let said = f.telemetry.get(id);
     let heard = f.radio.peers.get(id);
-    // What the drone said over the hotspot is current only while it is there.
-    let live = said.filter(|_| (f.on_wifi)(id));
+    let live = live(f, slot);
     let identity = f.ids.get(id).copied().unwrap_or_default();
     let relayed = f.radio.vehicles.get(&slot.slot);
     let armed = live
         .and_then(|t| t.armed)
         .or(heard.and_then(|p| p.armed))
         .or(relayed.and_then(|v| v.armed));
-    let station = station(f, slot).filter(|_| live.is_some());
-    let air = station.map(|(_, air)| air).unwrap_or_default();
+    // This station has no radio on the router, so there the drone's own figures
+    // stand in.
+    let (ap_id, air) = match live {
+        None => (None, StationAir::default()),
+        Some(said) if slot.via_router() => (None, router::air(&said.wifi)),
+        Some(_) => station(f, slot).map_or_else(Default::default, |(id, air)| (Some(id), air)),
+    };
     let phase = live
         .map(|t| t.phase)
         .unwrap_or_else(|| relayed.and_then(|v| v.phase));
     let member = FleetMember {
-        ap_id: station.map(|(id, _)| id.to_string()),
+        ap_id: ap_id.map(str::to_string),
         armed,
         battery_pct: live
             .and_then(|t| t.battery_pct)

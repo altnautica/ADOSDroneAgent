@@ -20,9 +20,9 @@ import httpx
 
 from ados.cli import _agent_http
 from ados.cli._doctor_checks import DEFAULT_STATIONS, Facts, WifiAdapter
-from ados.cli._fleet_api import FLEET, rows, slot_tag
+from ados.cli._fleet_api import FLEET, GROUND_STATION, rows, slot_tag, station_call
 from ados.core.config.writer import read_config_mapping
-from ados.core.paths import ADOS_ETC_DIR, ADOS_RUN_DIR, CONFIG_YAML
+from ados.core.paths import ADOS_ETC_DIR, ADOS_RUN_DIR, CONFIG_YAML, PAIRING_JSON
 from ados.core.profile import _read_profile_conf_value, canonical_profile, normalize_profile
 from ados.services.wfb._wfb_tables_generated import (
     WFB_COMPATIBLE,
@@ -35,6 +35,9 @@ SYS = Path("/sys")
 DEV = Path("/dev")
 HOST_CONF = ADOS_ETC_DIR / "host.conf"
 FLEET_JSON = Path("/var/lib/ados/fleet.json")
+INVITE_JSON = Path("/var/lib/ados/fleet-invite.json")
+#: How the hotspot's addresses start; a drone at any other joined over the router.
+HOTSPOT_PREFIX = "192.168.4."
 MEDIA_KEY = ADOS_RUN_DIR / "mediamtx-api.key"
 MEDIA_PATHS_URL = "http://127.0.0.1:9997/v3/paths/list?itemsPerPage=1000"
 
@@ -165,9 +168,10 @@ def wifi_adapters() -> tuple[WifiAdapter, ...]:
 # --- saved configuration ----------------------------------------------------------
 
 
-def parse_hotspot_allowed(host_conf: str | None) -> bool:
-    """A dedicated box may always run a hotspot, a personal computer only when
-    the install asked for one. No file means a dedicated box."""
+def parse_host(host_conf: str | None) -> tuple[bool, bool]:
+    """Whether this is a personal computer, and whether it may run a hotspot. A
+    dedicated box always may, a personal computer only when the install asked
+    for one. No file means a dedicated box."""
     kind, hotspot = None, False
     for raw in (host_conf or "").splitlines():
         line = raw.strip()
@@ -175,7 +179,8 @@ def parse_hotspot_allowed(host_conf: str | None) -> bool:
             kind = line[5:].strip().strip("\"'") or None
         elif line.startswith("hotspot:"):
             hotspot = line[8:].strip() == "true"
-    return kind != "personal" or hotspot
+    personal = kind == "personal"
+    return personal, hotspot or not personal
 
 
 def _section(config: Any, *keys: str) -> dict[str, Any]:
@@ -191,7 +196,21 @@ def _country(config: dict[str, Any]) -> str | None:
     return region if pinned and re.fullmatch(r"[A-Z]{2}", region) else None
 
 
+def _is_hotspot_addr(addr: Any) -> bool:
+    return addr is None or str(addr).startswith(HOTSPOT_PREFIX)
+
+
+def _router_invited() -> bool:
+    """Whether the last join file names an address on the router."""
+    try:
+        invite = json.loads(_read(INVITE_JSON) or "")
+    except ValueError:
+        return False
+    return isinstance(invite, dict) and not _is_hotspot_addr(invite.get("gs_addr"))
+
+
 def _saved_drones() -> int | None:
+    """How many registered drones did not join over the router."""
     text = _read(FLEET_JSON)
     if text is None:
         return None if FLEET_JSON.exists() else 0
@@ -199,7 +218,21 @@ def _saved_drones() -> int | None:
         slots = json.loads(text)
     except ValueError:
         return None
-    return len(slots) if isinstance(slots, dict) else None
+    if not isinstance(slots, dict):
+        return None
+    return sum(_is_hotspot_addr(_section(s, "lan").get("addr")) for s in slots.values())
+
+
+def _paired() -> bool | None:
+    """Whether this node is paired; ``None`` when its record cannot be made out."""
+    text = _read(PAIRING_JSON)
+    if text is None:
+        return None if PAIRING_JSON.exists() else False
+    try:
+        record = json.loads(text)
+    except ValueError:
+        return None
+    return record.get("paired") is True if isinstance(record, dict) else None
 
 
 # --- running services --------------------------------------------------------------
@@ -212,9 +245,9 @@ def _agent_answers() -> bool:
         return False
 
 
-def _fleet_view() -> dict[str, Any] | None:
+def _agent_view(path: str) -> dict[str, Any] | None:
     try:
-        status, body = _agent_http.request("GET", f"{FLEET}/members", check=False)
+        status, body = _agent_http.request("GET", path, check=False)
     except click.ClickException:
         return None
     return body if 200 <= status < 300 else None
@@ -284,7 +317,7 @@ def _hat_on_bus() -> bool:
 
 def require_access() -> None:
     """Refuse to run where root-only files would read as missing."""
-    for path in (CONFIG_YAML, MEDIA_KEY, FLEET_JSON):
+    for path in (CONFIG_YAML, MEDIA_KEY, FLEET_JSON, INVITE_JSON):
         try:
             hidden = path.exists() and not os.access(path, os.R_OK)
         except PermissionError:
@@ -311,12 +344,24 @@ def collect() -> Facts:
         return Facts(profile=profile, agent_running=running)
 
     hotspot = _section(config, "network", "hotspot")
-    fleet = _fleet_view() if running else None
+    router_enabled = _section(config, "network", "fleet_router").get("enabled") is True
+    router, router_error = None, None
+    if running and router_enabled:
+        try:
+            router = station_call("GET", f"{GROUND_STATION}/network/fleet-router")
+        except click.ClickException as exc:
+            router_error = exc.format_message()
+    personal, hotspot_allowed = parse_host(_read(HOST_CONF))
+    fleet = _agent_view(f"{FLEET}/members") if running else None
     members = rows(fleet, "members") if fleet is not None else None
+    if members is None:
+        registered = _saved_drones()
+    else:
+        registered = sum(1 for m in members if not m.get("via_router"))
     return Facts(
         profile=profile,
         agent_running=running,
-        hotspot_allowed=parse_hotspot_allowed(_read(HOST_CONF)),
+        hotspot_allowed=hotspot_allowed,
         hotspot_enabled=hotspot.get("enabled") is True,
         configured_radios=tuple(
             int(r.get("max_stations") or DEFAULT_STATIONS) for r in rows(hotspot, "radios")
@@ -325,7 +370,14 @@ def collect() -> Facts:
         missing_tools=tuple(t for t in _TOOLS if shutil.which(t, path=_PATH) is None),
         adapters=wifi_adapters(),
         hotspots=tuple(rows(fleet, "hotspots")) if fleet is not None else None,
-        registered_drones=len(members) if members is not None else _saved_drones(),
+        registered_drones=registered,
         expected_paths=expected_paths(members) if members is not None else None,
         media_paths=media_paths(),
+        router_enabled=router_enabled,
+        router=router,
+        router_error=router_error,
+        router_invited=_router_invited(),
+        paired=_paired(),
+        personal=personal,
+        share_on_lan=_section(config, "host").get("share_on_lan") is True,
     )

@@ -1058,6 +1058,31 @@
       "title": "FleetPolicyConfig",
       "type": "object"
     },
+    "FleetRouterConfig": {
+      "description": "An ordinary Wi-Fi router or access point the fleet's drones join. This\nground station is on it by Ethernet. Its passphrase is not a setting: it is\nkept 0600 at /etc/ados/fleet-router-passphrase.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Use a fleet router",
+          "type": "boolean"
+        },
+        "interface": {
+          "default": "",
+          "description": "The MAC address of the Ethernet port the router is on. Empty takes the only port that has an address.",
+          "title": "Wired port",
+          "type": "string"
+        },
+        "ssid": {
+          "default": "",
+          "description": "The name the router broadcasts, 1 to 32 characters.",
+          "maxLength": 32,
+          "title": "Wi-Fi name",
+          "type": "string"
+        }
+      },
+      "title": "FleetRouterConfig",
+      "type": "object"
+    },
     "FlowMountConfig": {
       "description": "The optical flow module's mount: body FRD metres from the CG and its\nyaw against the body in centidegrees (``FLOW_ORIENT_YAW``).",
       "properties": {
@@ -1512,7 +1537,7 @@
           "type": "string"
         },
         "max_stations": {
-          "default": 15,
+          "default": 13,
           "description": "One more is turned away and joins another radio.",
           "maximum": 128,
           "minimum": 1,
@@ -2487,6 +2512,14 @@
     },
     "NetworkConfig": {
       "properties": {
+        "fleet_router": {
+          "$ref": "#/$defs/FleetRouterConfig",
+          "default": {
+            "enabled": false,
+            "interface": "",
+            "ssid": ""
+          }
+        },
         "hotspot": {
           "$ref": "#/$defs/HotspotConfig",
           "default": {
@@ -5660,6 +5693,11 @@
     "network": {
       "$ref": "#/$defs/NetworkConfig",
       "default": {
+        "fleet_router": {
+          "enabled": false,
+          "interface": "",
+          "ssid": ""
+        },
         "hotspot": {
           "enabled": false,
           "password": "",

@@ -49,6 +49,8 @@ pub struct Ctx {
     pub hotspot: bool,
     /// The passphrase `--hotspot-pass-file` gave, once `preflight` read it.
     pub hotspot_passphrase: Option<crate::cli::args::Secret>,
+    /// The passphrase `--fleet-router-pass-file` gave, once `preflight` read it.
+    pub fleet_router_passphrase: Option<crate::cli::args::Secret>,
     /// The join file `--join-file` named, once `preflight` checked it.
     pub join: Option<ados_protocol::fleet_join::JoinFile>,
     /// Whether to build + install the RTL8812EU WFB radio driver. Default on;
@@ -205,6 +207,7 @@ impl Ctx {
             host_basis,
             hotspot,
             hotspot_passphrase: None,
+            fleet_router_passphrase: None,
             join: None,
             install_rtl8812eu,
             install_reconstruct,

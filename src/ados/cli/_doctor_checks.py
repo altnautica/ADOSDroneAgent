@@ -15,9 +15,19 @@ State = Literal["ok", "warn", "fail", "skip"]
 #: How many hotspots the agent runs when no radio is configured by hand.
 AUTO_HOTSPOTS = 2
 #: How many drones one hotspot takes when the configuration does not say.
-DEFAULT_STATIONS = 15
+DEFAULT_STATIONS = 13
 #: The slowest USB link that carries a hotspot or a long-range radio.
 MIN_USB_MBPS = 480.0
+#: Faults the station also reports as the router's ``problem``, in the same
+#: words. Each has a check of its own, so the router check leaves them to it.
+NOT_PAIRED = (
+    "Pair this ground station first. Anyone on the router's network could take it over otherwise."
+)
+NOT_SHARED = "This computer answers only itself, so no drone can register."
+#: How to pair a station that refuses the claim from the router's network.
+PAIR_BESIDE_ROUTER = (
+    "Open http://localhost:8080 on this computer, or pair over its Tailscale address."
+)
 
 _INSTALL = (
     "curl -sSL https://raw.githubusercontent.com/altnautica/ADOSDroneAgent"
@@ -70,11 +80,23 @@ class Facts:
     adapters: tuple[WifiAdapter, ...] = ()
     #: The hotspots as the running agent reports them.
     hotspots: tuple[dict[str, Any], ...] | None = None
+    #: Without those on the fleet router, which take no room on a hotspot.
     registered_drones: int | None = None
     #: The video paths the fleet should have, from the drones on WiFi.
     expected_paths: frozenset[str] | None = None
     #: The video paths the media server has; ``None`` when it does not answer.
     media_paths: frozenset[str] | None = None
+    router_enabled: bool = False
+    #: The fleet router as the running agent reports it.
+    router: dict[str, Any] | None = None
+    #: Why the running agent did not report it.
+    router_error: str | None = None
+    #: Whether the last join file was made for the router.
+    router_invited: bool = False
+    paired: bool | None = None
+    #: Somebody's own computer, which answers only itself unless it is shared.
+    personal: bool = False
+    share_on_lan: bool = False
     # Drone.
     hat_on_bus: bool = False
     hat_ready: bool = False
@@ -98,6 +120,10 @@ def _expected_hotspots(facts: Facts) -> int:
     return min(wanted, len(_dongles(facts)))
 
 
+def _router_only(facts: Facts) -> bool:
+    return facts.router_enabled and not facts.hotspot_enabled
+
+
 def check_agent(facts: Facts) -> Check:
     title = "Agent"
     if facts.agent_running:
@@ -109,6 +135,70 @@ def check_agent(facts: Facts) -> Check:
         "The agent is not running, so some checks are skipped.",
         "Start it: sudo systemctl start ados-supervisor",
     )
+
+
+def check_router(facts: Facts) -> Check:
+    title = "Fleet router"
+    router = facts.router
+    if facts.router_error:
+        fix = "Find out why with: ados logs"
+        return Check("router", title, "fail", f"Could not read it: {facts.router_error}", fix)
+    if router is None:
+        return Check("router", title, "skip", "The agent looks for it.")
+    problem = router.get("problem")
+    if str(problem).startswith(NOT_SHARED):
+        detail = "It is looked for once this computer is open to the network."
+        return Check("router", title, "skip", detail)
+    if not problem:
+        where = f"{router.get('addr')} on port {router.get('iface')}"
+        return Check("router", title, "ok", f"This computer is {where}.")
+    addressed = [p for p in router.get("ports") or () if p.get("addr")]
+    if not (router.get("ssid") and router.get("passphrase_set")):
+        fix = "Set it up: sudo ados network router set --ssid NAME --pass-file FILE"
+    elif not router.get("interface") and len(addressed) > 1:
+        macs = " or ".join(str(p.get("mac")) for p in addressed)
+        fix = f"Choose it by its MAC address ({macs}): sudo ados network router set --port MAC"
+    else:
+        fix = "Correct that, then run: sudo ados doctor"
+    return Check("router", title, "fail", str(problem), fix)
+
+
+def check_router_address(facts: Facts) -> Check:
+    title = "Address on the router"
+    if facts.router is None or not facts.router.get("addr"):
+        return Check("router_address", title, "skip", "There is no address to compare.")
+    warnings = facts.router.get("warnings")
+    if warnings:
+        return Check(
+            "router_address",
+            title,
+            "warn",
+            " ".join(str(w) for w in warnings),
+            "Reserve the old address in the router, then run: sudo ados doctor",
+        )
+    if not facts.router_invited:
+        detail = "No join file was made for the router yet."
+        return Check("router_address", title, "skip", detail)
+    return Check("router_address", title, "ok", "It did not change since the last join file.")
+
+
+def check_paired(facts: Facts) -> Check:
+    title = "Ground station paired"
+    if facts.paired is None:
+        return Check("paired", title, "skip", "Could not read whether it is paired.")
+    if facts.paired:
+        return Check("paired", title, "ok", "It is paired.")
+    return Check("paired", title, "fail", NOT_PAIRED, PAIR_BESIDE_ROUTER)
+
+
+def check_share_on_lan(facts: Facts) -> Check:
+    title = "Open to the network"
+    if not facts.personal:
+        return Check("share_on_lan", title, "skip", "Only a personal computer has to be opened.")
+    if facts.share_on_lan:
+        return Check("share_on_lan", title, "ok", "Drones on the router can reach this computer.")
+    fix = "Open it: sudo ados network router set"
+    return Check("share_on_lan", title, "fail", NOT_SHARED, fix)
 
 
 def check_hotspot_allowed(facts: Facts) -> Check:
@@ -146,7 +236,7 @@ def check_country(facts: Facts) -> Check:
         "country",
         title,
         "fail",
-        "No country is set, so the hotspot may use channels that are not allowed here.",
+        "No country is set, so the WiFi may use channels that are not allowed here.",
         "Set yours, for example India: sudo ados network regulatory region IN",
     )
 
@@ -184,6 +274,11 @@ def check_dongles(facts: Facts) -> Check:
 def check_usb_speed(facts: Facts) -> Check:
     title = "USB speed"
     on_usb = [a for a in facts.adapters if a.usb]
+    if _router_only(facts):
+        # The dongles are not used then; the long-range radio still is.
+        on_usb = [a for a in on_usb if a.long_range]
+        if not on_usb:
+            return Check("usb_speed", title, "skip", "Drones use the router.")
     slow = [a for a in on_usb if a.usb_mbps is not None and a.usb_mbps < MIN_USB_MBPS]
     if slow:
         names = ", ".join(f"{a.iface} ({a.usb_mbps:g} Mbps)" for a in slow)
@@ -198,7 +293,8 @@ def check_usb_speed(facts: Facts) -> Check:
         return Check("usb_speed", title, "skip", "No WiFi adapter is on USB.")
     if any(a.usb_mbps is None for a in on_usb):
         return Check("usb_speed", title, "skip", "Could not read the USB speed.")
-    return Check("usb_speed", title, "ok", "Every USB adapter runs at 480 Mbps or more.")
+    names = ", ".join(a.iface for a in on_usb)
+    return Check("usb_speed", title, "ok", f"480 Mbps or more: {names}.")
 
 
 def check_hotspots(facts: Facts) -> Check:
@@ -334,13 +430,23 @@ _GROUND = (
     check_capacity,
     check_media,
 )
+_ROUTER = (check_router, check_router_address, check_paired, check_share_on_lan)
+#: The checks about what only a hotspot needs, by id.
+_HOTSPOT_ONLY = frozenset({"hotspot_allowed", "tools", "dongles", "hotspots", "capacity"})
 _DRONE = (check_camera, check_hat)
 
 
 def run_checks(facts: Facts) -> list[Check]:
     """Every check that applies to this node's profile, in the order to fix them."""
     own = {"ground-station": _GROUND, "drone": _DRONE}.get(facts.profile, ())
-    return [check(facts) for check in (*_COMMON, *own)]
+    router = _ROUTER if facts.router_enabled else ()
+    checks = [check(facts) for check in (*_COMMON, *router, *own)]
+    if not _router_only(facts):
+        return checks
+    return [
+        Check(c.id, c.title, "skip", "Drones use the router.") if c.id in _HOTSPOT_ONLY else c
+        for c in checks
+    ]
 
 
 def verdict(checks: list[Check]) -> int:

@@ -153,6 +153,8 @@ PAIRING_JSON = (
 )
 PROFILE_CONF = ADOS_ETC_DIR / "profile.conf"
 AP_PASSPHRASE_PATH = ADOS_ETC_DIR / "ap-passphrase"
+# The passphrase of the operator's own Wi-Fi router, which the fleet's drones join.
+FLEET_ROUTER_PASSPHRASE_PATH = ADOS_ETC_DIR / "fleet-router-passphrase"
 # Stable-MAC pin verdicts per USB WiFi adapter. Written by the installer's
 # mac-pin step and the supervisor reconciler (``ados-macpin``); read by the
 # CLI, the cloud heartbeat and the config migrator that rekeys overrides.
@@ -262,6 +264,7 @@ INSTALL_CHECKPOINT_DIR = (
 #                       of the API key
 #   secrets/            cloudflare tunnel token, setup token
 #   ap-passphrase       the access point's WPA2 key
+#   fleet-router-passphrase  the operator's own Wi-Fi router's
 #   wfb/                the radio keypair, which is the fleet's join gate
 #   certs/              TLS material
 #
@@ -326,6 +329,7 @@ FACTORY_RESET_FILES: tuple[Path, ...] = (
     MCP_TOKEN_PATH,
     MAVLINK_SIGNING_KEY_PATH,
     AP_PASSPHRASE_PATH,
+    FLEET_ROUTER_PASSPHRASE_PATH,
     WFB_BIND_DRONE_KEY_PATH,
     WFB_BIND_GS_KEY_PATH,
     FLEET_REGISTRY_PATH,

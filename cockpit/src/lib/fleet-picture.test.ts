@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asksBeforeLeaving, fleetPicture } from "@/lib/fleet-picture";
+import { asksBeforeLeaving, fleetPicture, linkOf } from "@/lib/fleet-picture";
 import { selectedMember } from "@/stores/fleet-store";
 import type { FleetMember, FleetMembers } from "@ados/web-shared/api/fleet-links.ts";
 
@@ -27,6 +27,15 @@ describe("the picture a ground station's Feed plays", () => {
   it("falls back to what the drone has while it has no full-quality path", () => {
     const radio = member(3, { video: { ...member(3).video, grid_path: "d03-rtl", main_path: null } });
     expect(fleetPicture(radio, "drone-0003")).toBe("d03-rtl");
+  });
+});
+
+describe("the link the picker names", () => {
+  it("is the router only while the drone is on its Wi-Fi", () => {
+    expect(linkOf(member(1, { bearer: "wifi", via_router: true }))).toBe("router");
+    expect(linkOf(member(1, { bearer: "wifi", via_router: false }))).toBe("wifi");
+    expect(linkOf(member(1, { bearer: "rtl", via_router: true }))).toBe("rtl");
+    expect(linkOf(member(1, { bearer: "none", via_router: true }))).toBe("none");
   });
 });
 

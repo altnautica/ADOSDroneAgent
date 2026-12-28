@@ -59,6 +59,7 @@ use ados_control_core::state::AppState;
 
 mod ap;
 mod ethernet_modem;
+mod fleet_router;
 mod priority;
 mod share_uplink;
 
@@ -69,6 +70,7 @@ pub use ethernet_modem::put_network_ethernet;
 pub use ethernet_modem::put_network_modem;
 #[cfg(test)]
 use ethernet_modem::*;
+pub use fleet_router::{get_network_fleet_router, put_network_fleet_router};
 pub use priority::put_network_priority;
 #[cfg(test)]
 use priority::*;

@@ -259,7 +259,7 @@ pub(super) async fn tcp_edge(
     // control included, for as long as it stays unpaired. Narrow that by caller:
     // the local operator and the first-boot lifelines are served, an
     // operator-LAN browser needs a dashboard PIN session for data, a client of a
-    // hotspot that serves a fleet needs one for the claim too, and a remote
+    // network the fleet's drones join needs one for the claim too, and a remote
     // caller gets neither the data nor the claim that would hand it the key.
     //
     // The other public paths stay open to everyone deliberately:
@@ -296,12 +296,12 @@ pub(super) async fn tcp_edge(
         }
         auth::UnpairedDecision::RequirePin => {
             // A trusted operator-LAN browser to a DATA route on an UNPAIRED node,
-            // or anyone on a hotspot that serves a fleet: it must hold a dashboard PIN session minted via
-            // `/api/dashboard/pin/{set,verify}` (which the edge public-exempts so the
-            // operator's browser can obtain one). No session -> 403 exactly as the
-            // old flat refusal; with a valid session the data loads. The node is
-            // unpaired here, so the session validates under the empty-key issuer
-            // used when the data plane had no pairing key.
+            // or anyone on a network the fleet's drones join: it must hold a
+            // dashboard PIN session minted via `/api/dashboard/pin/{set,verify}`
+            // (which the edge public-exempts so the operator's browser can obtain
+            // one). No session -> 403; with a valid session the data loads. The
+            // node is unpaired here, so the session validates under the empty-key
+            // issuer used when the data plane had no pairing key.
             let session_ok = presented_session(&path, &request)
                 .map(|tok| edge.dashboard_pin.session_valid_unpaired(&tok))
                 .unwrap_or(false);
@@ -314,7 +314,7 @@ pub(super) async fn tcp_edge(
                 return detail(
                     StatusCode::FORBIDDEN,
                     if caller == CallerClass::FleetHotspot {
-                        "This ground station is not paired yet, and drones use its hotspot, so the hotspot alone does not give access. Pair it from its own computer or your network, or enter its dashboard PIN."
+                        "This device is not paired yet, and drones use this network, so being on it does not give access. Open http://localhost:8080 on the device itself, or enter its dashboard PIN."
                     } else {
                         "This device is not paired yet. Set up access with the dashboard PIN, or pair it first."
                     },

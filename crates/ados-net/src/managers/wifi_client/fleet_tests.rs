@@ -4,6 +4,8 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
+use crate::cmd::testing::ScriptedRunner;
+
 const A: &str = "02:00:00:00:00:0A";
 const B: &str = "02:00:00:00:00:0B";
 
@@ -95,7 +97,7 @@ async fn the_network_is_saved_with_its_secret_in_an_owner_only_file_alone() {
 }
 
 #[tokio::test]
-async fn another_hotspot_drops_the_old_pin_and_the_same_one_keeps_it() {
+async fn another_network_drops_the_old_pin_and_the_same_one_keeps_it() {
     let (_dir, _nm, net) = network(FakeNm::default());
     net.save("ADOS-GS-ONE", "passphrase", "brcmfmac")
         .await
@@ -125,6 +127,70 @@ async fn a_radio_that_does_not_answer_sends_the_drone_back() {
     net.pin(B).await.unwrap();
     assert!(!net.move_to_pinned(None).await);
     assert_eq!(nm.on.lock().unwrap().as_deref(), Some("any"));
+}
+
+/// Activate on a drone whose active networks are `active`, where the fleet's
+/// answers with `rc`. The commands that ran.
+async fn activated(active: &str, rc: i32) -> (Result<(), String>, Vec<String>) {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.push(said(0, active));
+    runner.push(said(rc, ""));
+    let net = FleetNetwork::at(PathBuf::new(), runner.clone());
+    let done = net.activate().await;
+    let calls = runner.recorded().iter().map(|c| c.join(" ")).collect();
+    (done, calls)
+}
+
+#[tokio::test]
+async fn a_drone_the_network_does_not_take_goes_back_to_its_wifi() {
+    let list = "nmcli -t -f NAME,UUID,TYPE,STATE connection show --active";
+    let up = "nmcli --wait 15 connection up id ados-fleet";
+    let back = "nmcli --wait 0 connection up uuid 22-bb";
+    let home = "wired:11-aa:802-3-ethernet:activated\nhome:22-bb:802-11-wireless:activated\n";
+    let (done, calls) = activated(home, 0).await;
+    assert!(done.is_ok());
+    assert_eq!(calls, [list, up]);
+    let (done, calls) = activated(home, 4).await;
+    assert!(done.is_err());
+    assert_eq!(calls, [list, up, back]);
+    // Trying the fleet's network already, or on no Wi-Fi: nothing to go back to.
+    for active in [
+        "ados-fleet:33-cc:802-11-wireless:activating\n",
+        "ados-fleet-pinned:44-dd:802-11-wireless:activating\n",
+        "wired:11-aa:802-3-ethernet:activated\n",
+    ] {
+        assert_eq!(activated(active, 4).await.1, [list, up]);
+    }
+}
+
+#[tokio::test]
+async fn the_drone_is_on_the_network_once_either_saved_one_is_connected() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let net = FleetNetwork::at(PathBuf::new(), runner.clone());
+    for (active, on) in [
+        ("ados-fleet:33-cc:802-11-wireless:activated\n", true),
+        ("ados-fleet-pinned:44-dd:802-11-wireless:activated\n", true),
+        ("ados-fleet:33-cc:802-11-wireless:activating\n", false),
+        ("home:22-bb:802-11-wireless:activated\n", false),
+        ("", false),
+    ] {
+        runner.push(said(0, active));
+        assert_eq!(net.is_active().await, on, "{active}");
+    }
+}
+
+#[tokio::test]
+async fn a_network_is_in_range_when_a_scan_shows_its_whole_name() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let net = FleetNetwork::at(PathBuf::new(), runner.clone());
+    for (scan, seen) in [
+        ("466F6F\n4669656C64\n", true),
+        ("4669656C6432\n\n", false),
+        ("", false),
+    ] {
+        runner.push(said(0, scan));
+        assert_eq!(net.in_range("Field").await, seen, "{scan}");
+    }
 }
 
 #[test]

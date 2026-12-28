@@ -93,8 +93,15 @@ impl Step for ConfigIdentity {
             }
             None => Ok(()),
         })
+        .and_then(|()| match &ctx.fleet_router_passphrase {
+            Some(pass) => choices::store_passphrase(
+                Path::new(ados_protocol::fleet_join::FLEET_ROUTER_PSK_FILE),
+                pass.expose(),
+            ),
+            None => Ok(()),
+        })
         .and_then(|()| match &ctx.join {
-            // The supervisor this install starts joins the hotspot and
+            // The supervisor this install starts joins the network and
             // registers from here, and deletes the file once it is in.
             Some(join) => join.store(Path::new(ados_protocol::fleet_join::PENDING_FILE)),
             None => Ok(()),

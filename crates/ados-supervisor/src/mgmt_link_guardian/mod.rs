@@ -23,6 +23,10 @@
 //!   so a bounce of the operator's own link self-restores. One rung runs per
 //!   tick; the next tick re-checks health and escalates only if still broken, so
 //!   a single tick stays well under the supervisor watchdog window.
+//! - A drone keeps the Wi-Fi it has while it is armed or may be. Its gateway may
+//!   be the router the ground station is reached over, and a fault there says
+//!   nothing about this link. A link-dropping rung waits, and runs on the first
+//!   tick after that.
 //! - It runs the disruptive ladder only when a managed backend (NetworkManager
 //!   or systemd-networkd) is active, so a host without a running management stack
 //!   stays inert.
@@ -40,6 +44,8 @@ mod settings;
 pub use settings::read_config_from;
 
 use std::collections::{HashSet, VecDeque};
+#[cfg(any(target_os = "linux", test))]
+use std::future::Future;
 use std::time::{Duration, Instant};
 
 use ados_protocol::logd::emitter::EventEmitter;
@@ -142,6 +148,8 @@ pub struct MgmtLinkGuardian {
     ever_up: HashSet<String>,
     /// The index of the next rung to climb for the current episode.
     rung_cursor: usize,
+    /// Whether that rung waits for the aircraft to disarm.
+    waits_disarmed: bool,
     repair_times: VecDeque<Instant>,
     last_rung: Option<RepairRung>,
     last_repair_at: Option<u64>,
@@ -159,6 +167,7 @@ impl MgmtLinkGuardian {
             last_managed_iface: None,
             ever_up: HashSet::new(),
             rung_cursor: 0,
+            waits_disarmed: false,
             repair_times: VecDeque::new(),
             last_rung: None,
             last_repair_at: None,
@@ -186,6 +195,38 @@ impl MgmtLinkGuardian {
             }
         }
         self.repair_times.len() as u32
+    }
+
+    /// The rung of `rungs` to run on this tick, which moves the ladder on. `None`
+    /// while it would drop the Wi-Fi of a node that may not lose it: the ladder
+    /// stays where it is. `may_run` is asked only for such a rung.
+    #[cfg(any(target_os = "linux", test))]
+    async fn next_rung(
+        &mut self,
+        rungs: &[RepairRung],
+        transport: detection::Transport,
+        may_run: impl Future<Output = bool>,
+    ) -> Option<RepairRung> {
+        if self.rung_cursor >= rungs.len() {
+            // Every rung was tried this pass. The caller checked the
+            // `repairs_per_window` cap, which is the real bound, so re-arm the
+            // ladder for another pass: as old repairs age out of the window, the
+            // guardian keeps re-attempting at the capped rate instead of going
+            // silent until the next reboot.
+            self.rung_cursor = 0;
+        }
+        let rung = rungs[self.rung_cursor];
+        let drops_wifi = transport == detection::Transport::Wifi && ladder::rung_drops_link(rung);
+        if drops_wifi && !may_run.await {
+            if !self.waits_disarmed {
+                tracing::warn!(rung = rung.as_str(), "mgmt_link_repair_waits_armed");
+            }
+            self.waits_disarmed = true;
+            return None;
+        }
+        self.waits_disarmed = false;
+        self.rung_cursor += 1;
+        Some(rung)
     }
 
     /// One guardian tick: throttle, resolve the management interface, check its
@@ -267,6 +308,7 @@ impl MgmtLinkGuardian {
         if verdict == HealthVerdict::Healthy {
             self.consecutive_unhealthy = 0;
             self.rung_cursor = 0;
+            self.waits_disarmed = false;
             self.last_verdict = Some(verdict);
             return;
         }
@@ -295,20 +337,12 @@ impl MgmtLinkGuardian {
         }
 
         let rungs = ladder::ladder_for(managed.transport, signals.carrier);
-        if self.rung_cursor >= rungs.len() {
-            // Every rung was tried this pass. We only got here because the cap
-            // check above PASSED — the rolling window has headroom — so re-arm
-            // the ladder for another pass rather than staying exhausted forever.
-            // The `repairs_per_window` cap (handled above) is the real bound; as
-            // old repairs age out of the window, the guardian keeps re-attempting
-            // at the capped rate instead of going silent until the next reboot.
-            self.rung_cursor = 0;
-        }
-
         // Run exactly ONE rung this tick. The next tick re-checks health and
         // escalates only if the link is still broken.
-        let rung = rungs[self.rung_cursor];
-        self.rung_cursor += 1;
+        let may_run = crate::fc_state::wifi_repair_may_run();
+        let Some(rung) = self.next_rung(&rungs, managed.transport, may_run).await else {
+            return;
+        };
         let dropping_on_control = ladder::rung_drops_link(rung)
             && ladder::is_live_control_path(&managed.iface, default_iface.as_deref());
 

@@ -245,8 +245,9 @@ pub async fn set_pin(
     // exists — the pairing key — so the first PIN is set by its holder or on
     // the device, never by presence on a network. On an UNPAIRED node there is
     // no key yet, and the first PIN may be claimed from the device's own
-    // networks: a first-boot lifeline or the operator LAN. A hotspot that serves
-    // a fleet is neither: any drone could take the PIN there. A remote caller —
+    // networks: a first-boot lifeline or the operator LAN. A network the
+    // fleet's drones join is neither, on the ground station or on a drone that
+    // waits to join: anyone there could take the PIN. A remote caller —
     // including an internet request tunnelled in on loopback — never qualifies.
     let tofu_claimant = !pin_set
         && pairing == Pairing::Unpaired
@@ -290,6 +291,10 @@ pub async fn set_pin(
                 Pairing::Paired(_) => detail(
                     StatusCode::FORBIDDEN,
                     "This device is paired. Set the dashboard PIN from Mission Control or on the device itself.",
+                ),
+                Pairing::Unpaired if caller == CallerClass::FleetHotspot => detail(
+                    StatusCode::FORBIDDEN,
+                    "Drones use this network, so the first dashboard PIN cannot be set from it. Open http://localhost:8080 on the device itself.",
                 ),
                 Pairing::Unpaired => detail(
                     StatusCode::FORBIDDEN,

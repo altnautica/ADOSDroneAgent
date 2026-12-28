@@ -944,6 +944,18 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/ground-station/network/fleet-router",
+      "request": null,
+      "response": "FleetRouterView"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/network/fleet-router",
+      "request": "FleetRouterUpdate",
+      "response": "FleetRouterView"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/ground-station/network/modem",
       "request": null,
       "response": "ModemView"
@@ -1385,6 +1397,12 @@
       "path": "/api/v1/network/fleet-leave",
       "request": "FleetLeaveRequest",
       "response": "FleetLeft"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/network/fleet-station",
+      "request": "FleetStationRequest",
+      "response": "FleetStation"
     },
     {
       "method": "GET",
@@ -1953,6 +1971,10 @@
     "FleetLeft": "fleet-left.schema.json",
     "FleetMember": "fleet-member.schema.json",
     "FleetMembers": "fleet-members.schema.json",
+    "FleetRouterUpdate": "fleet-router-update.schema.json",
+    "FleetRouterView": "fleet-router-view.schema.json",
+    "FleetStation": "fleet-station.schema.json",
+    "FleetStationRequest": "fleet-station-request.schema.json",
     "FocusReleased": "focus-released.schema.json",
     "FocusRequest": "focus-request.schema.json",
     "FocusResult": "focus-result.schema.json",

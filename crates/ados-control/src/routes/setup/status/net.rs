@@ -165,11 +165,16 @@ fn ssid_in_link(text: &str) -> Option<String> {
     })
 }
 
-/// The Wi-Fi signal in dBm out of `/proc/net/wireless`. A value no radio
-/// reports in dBm is an older driver's own scale, and is not shown.
-pub fn wifi_rssi_dbm(host: &Host) -> Option<i64> {
+/// The Wi-Fi signal in dBm out of `/proc/net/wireless`: that of `iface`, or of
+/// the first interface with one. A value no radio reports in dBm is an older
+/// driver's own scale, and is not shown.
+pub fn wifi_rssi_dbm(host: &Host, iface: Option<&str>) -> Option<i64> {
     let text = std::fs::read_to_string(host.proc.join("net/wireless")).ok()?;
     text.lines().skip(2).find_map(|line| {
+        let (name, _) = line.split_once(':')?;
+        if iface.is_some_and(|wanted| wanted != name.trim()) {
+            return None;
+        }
         let level = line.split_whitespace().nth(3)?;
         let dbm: f64 = level.trim_end_matches('.').parse().ok()?;
         (-120.0..=-10.0).contains(&dbm).then_some(dbm as i64)
@@ -284,10 +289,13 @@ mod tests {
         let table = |level: &str| {
             let text = format!("h1\nh2\nwlan0: 0000   54.  {level}  -256  0 0 0 0 0 0\n");
             put(host.proc.join("net/wireless"), &text);
-            wifi_rssi_dbm(&host)
+            wifi_rssi_dbm(&host, None)
         };
         assert_eq!(table("-56."), Some(-56));
         assert_eq!(table("54."), None);
+        table("-56.");
+        assert_eq!(wifi_rssi_dbm(&host, Some("wlan0")), Some(-56));
+        assert_eq!(wifi_rssi_dbm(&host, Some("wlan1")), None);
         let link = "Connected to 00:11:22:33:44:55\n\tSSID: Field Net\n\tfreq: 5180\n";
         assert_eq!(ssid_in_link(link).as_deref(), Some("Field Net"));
         assert_eq!(ssid_in_link("Not connected.\n"), None);

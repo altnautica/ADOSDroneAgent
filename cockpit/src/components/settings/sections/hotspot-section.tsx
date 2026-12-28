@@ -2,7 +2,8 @@
 // joined it, so it waits behind a slide. Turning it on takes over the Wi-Fi
 // radio, so while a Wi-Fi client link is up, or not read yet, it waits too;
 // with no client link it commits at once. Writes go through the batch apply
-// endpoint; a refused or failed write puts the switch back.
+// endpoint; a refused or failed write puts the switch back. Below it, the fleet
+// router while it is on.
 
 import { useCallback, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -14,6 +15,7 @@ import { hotspotToggle } from "@ados/web-shared/settings/hotspot.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { postApply } from "@ados/web-shared/api/apply-actions.ts";
+import { getFleetRouter } from "@ados/web-shared/api/fleet-router.ts";
 import { hotspotSharesRadio, resolveHotspotSsid } from "@ados/web-shared/api/hotspot.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { getGsNetwork } from "@ados/web-shared/api/uplink.ts";
@@ -21,6 +23,7 @@ import { getWifiStatus } from "@ados/web-shared/api/wifi.ts";
 import "@ados/web-shared/i18n.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
+import { FleetRouterStatus } from "./fleet-router-status";
 import { SectionGroup, SlideConfirmDialog } from "./section-kit";
 
 export function HotspotSection() {
@@ -58,6 +61,7 @@ export function HotspotSection() {
   );
   const gsAp = isGround ? gsNet.data?.ap : null;
   const ssid = resolveHotspotSsid(setup.data?.network, gsAp);
+  const router = useResource(getFleetRouter, 10_000, { enabled: isGround });
 
   const commit = async (next: boolean) => {
     setEnabled(next);
@@ -123,6 +127,7 @@ export function HotspotSection() {
           <p className="px-[0.75rem] text-[0.85rem] text-warn">{t("settings.network.hotspotWarning")}</p>
         ) : null}
       </SectionGroup>
+      <FleetRouterStatus router={router.data} stale={router.stale} />
 
       {pendingEnable ? (
         <SlideConfirmDialog

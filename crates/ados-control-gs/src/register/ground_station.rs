@@ -248,6 +248,14 @@ where
         "/api/v1/ground-station/network/ap",
         gs_network_write::put_network_ap,
     )
+    .get_typed(
+        "/api/v1/ground-station/network/fleet-router",
+        gs_network_write::get_network_fleet_router,
+    )
+    .put_typed(
+        "/api/v1/ground-station/network/fleet-router",
+        gs_network_write::put_network_fleet_router,
+    )
     .put_typed(
         "/api/v1/ground-station/network/share_uplink",
         gs_network_write::put_network_share_uplink,

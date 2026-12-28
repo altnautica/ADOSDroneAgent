@@ -30,15 +30,15 @@ describe("a drone's fleet join on the network card", () => {
   });
 
   it("says what a joined drone is missing", () => {
-    expect(text(card({ ...JOINED, reason: "Not on the hotspot ados-field now." }))).toContain(
-      "|Joined|Fleet slot|7|Ground station ID|ground-0001|Not on the hotspot ados-field now.|",
+    expect(text(card({ ...JOINED, reason: "Not on the network ados-field now." }))).toContain(
+      "|Joined|Fleet slot|7|Ground station ID|ground-0001|Not on the network ados-field now.|",
     );
   });
 
   it("says what a joining drone waits for, with no slot", () => {
-    const html = card({ ...JOINED, state: "joining", slot: null, reason: "Waiting for the hotspot ados-field." });
+    const html = card({ ...JOINED, state: "joining", slot: null, reason: "Waiting for the network ados-field." });
     expect(text(html)).toContain("|Ground station|Joining|");
-    expect(html).toContain("Waiting for the hotspot ados-field.");
+    expect(html).toContain("Waiting for the network ados-field.");
     expect(html).not.toContain("Fleet slot");
   });
 

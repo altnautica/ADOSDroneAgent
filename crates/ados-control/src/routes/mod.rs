@@ -35,6 +35,7 @@ pub mod mcp;
 pub mod network_client_read;
 pub mod network_fleet_ap;
 pub mod network_fleet_leave;
+pub mod network_fleet_station;
 pub mod observability;
 pub mod pairing;
 pub mod peer_backfill;
@@ -74,6 +75,7 @@ pub mod wfb_move;
 pub mod wfb_pair_write;
 pub mod wfb_write;
 pub mod whep;
+pub mod wifi_link;
 pub mod wire;
 
 mod register;

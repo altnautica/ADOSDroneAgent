@@ -1,4 +1,4 @@
-//! Where this drone stands with the ground station it joins over a hotspot
+//! Where this drone stands with the ground station it joins over Wi-Fi
 //! (`fleetJoin` on `/api/status/full`). The agent leaves it out on a node with
 //! neither a join file nor a fleet.
 
@@ -51,7 +51,7 @@ impl FleetJoin {
 }
 
 impl Dashboard {
-    /// Merge the hotspot join from `/api/status/full`.
+    /// Merge the fleet join from `/api/status/full`.
     pub fn merge_fleet_join(&mut self, full: &Value) {
         self.fleet_join = full
             .get("fleetJoin")

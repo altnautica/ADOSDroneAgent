@@ -1,4 +1,5 @@
-//! Joining the fleet over this station's own hotspot, with no step on the drone.
+//! Joining the fleet over this station's own hotspot or the operator's Wi-Fi
+//! router, with no step on the drone.
 //!
 //! - **`POST .../fleet/invite`** mints the join file an operator copies to the
 //!   drones, replacing the one before; **`GET`** says who used it; **`DELETE`**
@@ -10,38 +11,46 @@
 //!
 //! ## Who is admitted
 //!
-//! Only a caller on the hotspot itself is heard, at the address its connection
-//! comes from; a refused caller is limited per address. A new drone presents
-//! the token of the live invite and takes one of its uses. A drone whose id is
-//! in the registry keeps its slot and takes none, but has to prove it is that
-//! drone: with the pairing key it registered last. One known over the radio only
-//! has no such key and shows its relay secret, while it is not in the air. No token replaces that proof, since every drone and
-//! everyone with a join file holds one. The proof needs no token in turn, which
-//! lets a drone whose address changed say so months after the token expired.
-//! A drone that was removed (`gs_fleet_members::removal`) joins as a new one.
+//! Only a caller on one of the two networks is heard: it reached this station's
+//! address there and is in the same /24. It is known by the address its
+//! connection comes from; a refused caller is limited per address. A new drone
+//! presents the token of the live invite and takes one of its uses. A drone
+//! whose id is in the registry keeps its slot and takes none, but has to prove
+//! it is that drone: with the pairing key it registered last. One known over the
+//! radio only has no such key and shows its relay secret, while it is not in the
+//! air. No token replaces that proof, since every drone and everyone with a join
+//! file holds one. The proof needs no token in turn, which lets a drone whose
+//! address changed say so months after the token expired. A drone that was
+//! removed (`gs_fleet_members::removal`) joins as a new one.
 //!
 //! Two drones with one device id are a copied card. While the registered one
 //! answers at its address, the other is refused and the slot stays where it is.
 //! Nor does anybody get the address of a drone that answers there.
 //!
-//! ## What the hotspot sees
+//! ## What the network sees
 //!
-//! Everyone on the hotspot can read everything sent there, so a join and its
-//! answer are sealed with this station's own key ([`STATION_KEY_FILE`]; see
-//! `ados_link_model::join_seal`). A join answers one challenge, once, and names
-//! the address it comes from, so neither a recorded one nor one passed on by
-//! somebody else is worth anything. An admitted drone's answer also carries the
-//! fleet's radio key, so its long-range radio needs no bind.
+//! Everyone on the hotspot or the router can read everything sent there, so a
+//! join and its answer are sealed with this station's own key
+//! ([`STATION_KEY_FILE`]; see `ados_link_model::join_seal`). A join answers one
+//! challenge, once, and names the address it comes from, so neither a recorded
+//! one nor one passed on by somebody else is worth anything. An admitted drone's
+//! answer also carries the fleet's radio key, so its long-range radio needs no
+//! bind.
+//!
+//! A join file for the router is only made by a paired station: the router's
+//! network is not this station's own, and anyone there could claim an unpaired
+//! one.
 //!
 //! The token and the drone's key are never answered or logged. The registry
 //! keeps the key because the station's calls to the drone are made with it; the
 //! invite keeps only the token's digest.
 
-use std::net::IpAddr;
-use std::path::PathBuf;
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ados_control_core::auth::Pairing;
 use ados_control_core::routes::error::coded;
 use ados_control_core::serve::{LocalAddr, PeerAddr};
 use ados_control_core::state::AppState;
@@ -50,8 +59,10 @@ use ados_link_model::config::{WfbConfig, CONFIG_POINTER};
 use ados_link_model::fleet_key::{self, NoDroneHalf};
 use ados_link_model::fleet_members::FleetMember;
 use ados_protocol::fleet_join::{
-    JoinChallenge, JoinFile, JoinRadio, SealedAnswer, SealedJoin, MAX_USES, STATION_KEY_FILE,
+    JoinChallenge, JoinFile, JoinRadio, SealedAnswer, SealedJoin, FLEET_ROUTER_PSK_FILE, MAX_USES,
+    STATION_KEY_FILE,
 };
+use ados_protocol::pairing_posture::is_hotspot_addr;
 use ados_protocol::radio_groups::{GroupMove, MoveState, RadioGroupsDoc};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
@@ -61,7 +72,7 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::linked_peers::{fresh_linked_peer_rows_in, now_unix_secs, LINKED_PEERS_SIDECAR};
-use crate::routes::gs_fleet_members::{fleet_control, member_view, unknown_drone};
+use crate::routes::gs_fleet_members::{fleet_control, gs_device_id, member_view, unknown_drone};
 use crate::routes::gs_wfb_pair::fleet_registry_write;
 use crate::routes::wire::Reply;
 
@@ -71,8 +82,9 @@ mod refusal;
 #[cfg(test)]
 mod tests;
 
-pub use desk::{HotspotFacts, JoinDesk};
-use invite::Invite;
+pub use desk::{JoinDesk, NetworkFacts};
+use invite::{invite_view, network_facts, Invite};
+pub use invite::{InviteNetwork, InviteView, JoinedView};
 pub use refusal::Refusal;
 
 /// The live invite, beside the registry it admits drones to.
@@ -90,11 +102,20 @@ static DESK: LazyLock<Arc<JoinDesk>> = LazyLock::new(|| {
         PathBuf::from(FLEET_REGISTRY_PATH),
         PathBuf::from(FLEET_INVITE_PATH),
         PathBuf::from(STATION_KEY_FILE),
-        ados_net::captive::AP_GATEWAY_IP,
+        fleet_stations,
         up_bssids,
         fleet_radio,
     ))
 });
+
+/// Every address of this station a drone may join at now: the hotspot's, and
+/// the one on the operator's router while drones can use it.
+fn fleet_stations() -> Vec<Ipv4Addr> {
+    let router = ados_net::fleet_router::current().and_then(|router| router.station.ok());
+    std::iter::once(ados_net::captive::AP_GATEWAY_IP)
+        .chain(router.map(|station| station.addr))
+        .collect()
+}
 
 /// The BSSIDs of the hotspot radios that are up, in radio order.
 fn up_bssids() -> Vec<String> {
@@ -206,18 +227,17 @@ pub async fn get_join(
     local: Option<Extension<LocalAddr>>,
 ) -> Reply<JoinChallenge> {
     let (peer, local) = ends(peer, local);
-    challenge_at(&DESK, peer, local)
+    challenge_at(&DESK, peer, local).await
 }
 
 /// [`get_join`] at `desk`.
-// The error arm is the finished error response; boxing it would only allocate.
-#[allow(clippy::result_large_err)]
-pub fn challenge_at(
-    desk: &JoinDesk,
+pub async fn challenge_at(
+    desk: &Arc<JoinDesk>,
     peer: Option<IpAddr>,
     local: Option<IpAddr>,
 ) -> Reply<JoinChallenge> {
-    desk.challenge(peer, local, now_ms())
+    at_desk(desk, move |desk| desk.challenge(peer, local, now_ms()))
+        .await
         .map(Json)
         .map_err(IntoResponse::into_response)
 }
@@ -282,6 +302,10 @@ pub struct InviteRequest {
     /// How many new drones it admits; 24 when absent, which is also the most.
     #[serde(default)]
     pub max_uses: Option<u8>,
+    /// Which network the drones join. Absent: the operator's router while it is
+    /// switched on, else the hotspot.
+    #[serde(default)]
+    pub network: Option<InviteNetwork>,
 }
 
 /// `POST /api/v1/ground-station/fleet/invite`: the join file, answered once.
@@ -299,12 +323,13 @@ pub async fn post_invite(
             format!("An invite lasts 1 to {MAX_HOURS} hours and admits 1 to {MAX_USES} drones."),
         ));
     }
-    let configured = ados_control_core::config::PairingConfig::cached(&state.pairing_paths.config);
-    let gs_device_id =
-        ados_protocol::identity::device_id(Some(configured.agent.device_id.as_str()));
+    let gs_device_id = gs_device_id(&state);
+    let unpaired = state.pairing.current() == Pairing::Unpaired;
     let file = at_desk(&DESK, move |desk| {
-        let hotspot = hotspot_facts(gs_device_id)?;
-        desk.mint(hotspot, hours, max_uses, now_ms())
+        let router = ados_net::fleet_router::current();
+        let psk = FsPath::new(FLEET_ROUTER_PSK_FILE);
+        let network = network_facts(body.network, router, psk, unpaired, gs_device_id)?;
+        desk.mint(network, hours, max_uses, now_ms())
             .map_err(|e| store_failed("the invite", e))
     })
     .await?;
@@ -316,74 +341,12 @@ pub async fn post_invite(
     Ok(Json(file))
 }
 
-/// What the running hotspot broadcasts, or why no drone could join it.
-fn hotspot_facts(gs_device_id: String) -> Result<HotspotFacts, Response> {
-    let not_ready = |why: String| coded(StatusCode::CONFLICT, "E_HOTSPOT_NOT_READY", why);
-    let hotspot = ados_net::managers::read_hotspot()
-        .filter(|status| status.radios.iter().any(|radio| radio.up))
-        .ok_or_else(|| {
-            not_ready("The hotspot is not running. Turn it on before inviting drones.".into())
-        })?;
-    let psk = std::fs::read_to_string(ados_net::paths::AP_PASSPHRASE_PATH)
-        .map_err(|e| not_ready(format!("The hotspot's passphrase cannot be read: {e}")))?;
-    let country = ados_config::hotspot::ap_country().map_err(not_ready)?;
-    Ok(HotspotFacts {
-        ssid: hotspot.ssid,
-        psk: psk.trim_end_matches(['\r', '\n']).to_string(),
-        country,
-        gs_device_id,
-    })
-}
-
-/// `GET /api/v1/ground-station/fleet/invite`: the live invite without its
-/// secrets.
-#[derive(Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
-pub struct InviteView {
-    /// Whether it still admits a new drone.
-    pub active: bool,
-    /// Unix seconds; `null` without an invite.
-    pub expires_at: Option<u64>,
-    /// The drones that used it, oldest first.
-    pub joined: Vec<JoinedView>,
-    pub max_uses: u8,
-    pub uses: u8,
-}
-
-/// One drone that used the invite.
-#[derive(Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
-pub struct JoinedView {
-    pub at_ms: u64,
-    pub device_id: String,
-    pub name: String,
-    pub slot: u8,
-}
-
-fn invite_view(invite: Option<Invite>, now_ms: u64) -> InviteView {
-    let Some(invite) = invite else {
-        return InviteView {
-            active: false,
-            expires_at: None,
-            joined: Vec::new(),
-            max_uses: 0,
-            uses: 0,
-        };
-    };
-    InviteView {
-        active: invite.active(now_ms),
-        expires_at: Some(invite.expires_at),
-        max_uses: invite.max_uses,
-        uses: u8::try_from(invite.uses()).unwrap_or(u8::MAX),
-        joined: invite
-            .joined
-            .into_iter()
-            .map(|j| JoinedView {
-                at_ms: j.at_ms,
-                device_id: j.device_id,
-                name: j.name,
-                slot: j.slot,
-            })
-            .collect(),
-    }
+/// This station's address on the operator's router as the live join file names
+/// it; `None` without a join file for the router. Reads a file.
+pub(crate) fn invited_router_addr() -> Option<Ipv4Addr> {
+    Invite::load(DESK.invite_path())?
+        .gs_addr
+        .filter(|addr| !is_hotspot_addr(*addr))
 }
 
 /// `GET /api/v1/ground-station/fleet/invite`.

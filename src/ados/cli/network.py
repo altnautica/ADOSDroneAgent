@@ -1,4 +1,4 @@
-"""``ados network`` CLI: hotspot, stable-MAC pinning, operating region, AP passphrase.
+"""``ados network`` CLI: hotspot, fleet router, stable-MAC pinning, operating region, AP passphrase.
 
 Some onboard USB WiFi chipsets have no efuse MAC and randomize their address
 each boot, churning the DHCP lease (and the box's IP). The agent auto-pins a
@@ -28,6 +28,7 @@ import click
 
 from ados.cli import _agent_http
 from ados.cli._network_hotspot import hotspot_group
+from ados.cli._network_router import router_group
 from ados.core.paths import AP_PASSPHRASE_PATH, CONFIG_YAML, MAC_PINS_STATE_PATH
 
 
@@ -37,6 +38,7 @@ def network_group() -> None:
 
 
 network_group.add_command(hotspot_group)
+network_group.add_command(router_group)
 
 
 @network_group.group("mac", help="Stable-MAC pinning for no-efuse adapters.")

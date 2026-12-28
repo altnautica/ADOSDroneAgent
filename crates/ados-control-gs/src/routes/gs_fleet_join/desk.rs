@@ -9,6 +9,7 @@ use std::time::Duration;
 use ados_control_core::auth::{PeerKey, RateLimiter};
 use ados_groundlink::{is_valid_device_id, FleetRegistry, FleetSlot};
 use ados_link_model::join_seal::{relay_proof, StationKey};
+use ados_net::captive::AP_GATEWAY_IP;
 use ados_protocol::fleet_join::{
     mint_token, JoinAnswer, JoinChallenge, JoinFile, JoinRadio, JoinReply, JoinRequest,
     SealedAnswer, SealedJoin, JOIN_FILE_VERSION,
@@ -37,17 +38,22 @@ const NAME_MAX_CHARS: usize = 48;
 const KEY_LEN: std::ops::RangeInclusive<usize> = 16..=128;
 
 /// How long a challenge may be answered. A drone answers at once; the rest is
-/// for a hotspot in trouble.
+/// for a network in trouble.
 const CHALLENGE_MS: u64 = 30_000;
 
-/// What a join file says about the running hotspot.
+/// What a join file says about the network drones join over.
 #[derive(Clone)]
-pub struct HotspotFacts {
+pub struct NetworkFacts {
     pub ssid: String,
     pub psk: String,
     pub country: String,
     pub gs_device_id: String,
+    /// This station's address on that network.
+    pub gs_addr: Ipv4Addr,
 }
+
+/// Every address of this station drones may join at, asked for each join.
+type Stations = Box<dyn Fn() -> Vec<Ipv4Addr> + Send + Sync>;
 
 /// The BSSIDs of the hotspot radios that are up, in radio order.
 type UpBssids = Box<dyn Fn() -> Vec<String> + Send + Sync>;
@@ -61,8 +67,7 @@ type FleetRadio = Box<dyn Fn(&FleetSlot) -> Option<JoinRadio> + Send + Sync>;
 pub struct JoinDesk {
     registry: PathBuf,
     invite: PathBuf,
-    /// This station's address on its hotspot.
-    gs_addr: Ipv4Addr,
+    stations: Stations,
     bssids: UpBssids,
     radio: FleetRadio,
     failures: RateLimiter,
@@ -78,14 +83,14 @@ impl JoinDesk {
         registry: PathBuf,
         invite: PathBuf,
         station_key: PathBuf,
-        gs_addr: Ipv4Addr,
+        stations: impl Fn() -> Vec<Ipv4Addr> + Send + Sync + 'static,
         bssids: impl Fn() -> Vec<String> + Send + Sync + 'static,
         radio: impl Fn(&FleetSlot) -> Option<JoinRadio> + Send + Sync + 'static,
     ) -> Self {
         Self {
             registry,
             invite,
-            gs_addr,
+            stations: Box::new(stations),
             bssids: Box::new(bssids),
             radio: Box::new(radio),
             failures: RateLimiter::new(FAILURES_PER_MINUTE, Duration::from_secs(60)),
@@ -116,7 +121,7 @@ impl JoinDesk {
     /// Mint a join file, replacing any earlier invite.
     pub fn mint(
         &self,
-        hotspot: HotspotFacts,
+        network: NetworkFacts,
         hours: u32,
         max_uses: u8,
         now_ms: u64,
@@ -125,14 +130,14 @@ impl JoinDesk {
         let expires_at = now_ms / 1000 + u64::from(hours) * 3600;
         let _write = fleet_registry_write();
         let key = StationKey::load_or_create(&self.station_key)?;
-        Invite::new(&token, expires_at, max_uses).store(&self.invite)?;
+        Invite::new(&token, network.gs_addr, expires_at, max_uses).store(&self.invite)?;
         Ok(JoinFile {
             v: JOIN_FILE_VERSION,
-            ssid: hotspot.ssid,
-            psk: hotspot.psk,
-            country: hotspot.country,
-            gs_device_id: hotspot.gs_device_id,
-            gs_addr: self.gs_addr,
+            ssid: network.ssid,
+            psk: network.psk,
+            country: network.country,
+            gs_device_id: network.gs_device_id,
+            gs_addr: network.gs_addr,
             gs_key: hex::encode(key.public()),
             token,
             expires_at,
@@ -140,15 +145,20 @@ impl JoinDesk {
         })
     }
 
-    /// The caller's address, when it is on the hotspot and may still ask.
-    fn heard(&self, peer: Option<IpAddr>, local: Option<IpAddr>) -> Result<Ipv4Addr, Refusal> {
-        let addr = self
-            .hotspot_caller(peer, local)
-            .ok_or(Refusal::NotOnHotspot)?;
+    /// The caller's address and the one it reached, when it is on a fleet
+    /// network and may still ask.
+    fn heard(
+        &self,
+        peer: Option<IpAddr>,
+        local: Option<IpAddr>,
+    ) -> Result<(Ipv4Addr, Ipv4Addr), Refusal> {
+        let (addr, station) = self
+            .fleet_caller(peer, local)
+            .ok_or(Refusal::NotOnFleetNetwork)?;
         if self.failures.exhausted(PeerKey::of(Some(addr.into()))) {
             return Err(Refusal::TooMany);
         }
-        Ok(addr)
+        Ok((addr, station))
     }
 
     /// The value the caller's next join has to be sealed under, replacing the
@@ -159,7 +169,7 @@ impl JoinDesk {
         local: Option<IpAddr>,
         now_ms: u64,
     ) -> Result<JoinChallenge, Refusal> {
-        let addr = self.heard(peer, local)?;
+        let (addr, _) = self.heard(peer, local)?;
         let challenge = mint_token().map_err(|_| Refusal::Store)?;
         self.challenges
             .lock()
@@ -189,7 +199,7 @@ impl JoinDesk {
         may_fly: &dyn Fn(&str) -> bool,
         now_ms: u64,
     ) -> Result<(StatusCode, SealedAnswer), Refusal> {
-        let addr = self.heard(peer, local)?;
+        let (addr, station) = self.heard(peer, local)?;
         // Taken, not read: a challenge admits one join, whatever comes of it.
         let given = self
             .challenges
@@ -221,7 +231,8 @@ impl JoinDesk {
                 .is_some_and(|proof| constant_time_eq(proof.as_bytes(), expected.as_bytes()))
         };
         let outcome = if request.addr == addr {
-            self.admit(addr, &request, &proves_relay, live, may_fly, now_ms)
+            let caller = (addr, station);
+            self.admit(caller, &request, &proves_relay, live, may_fly, now_ms)
         } else {
             tracing::warn!(%addr, named = %request.addr, "fleet_join_from_another_address");
             Err(Refusal::Challenge)
@@ -237,19 +248,20 @@ impl JoinDesk {
         self.failures.check(PeerKey::of(Some(addr.into())));
     }
 
-    /// Judge an opened join from `addr` and register the drone when it is
-    /// admitted. `proves_relay` says whether the join proves that the drone
-    /// holds the given relay secret; `live` and `may_fly` as in [`Self::answer`].
+    /// Judge an opened join from `caller`, the drone's address and the one it
+    /// reached this station on, and register the drone when it is admitted.
+    /// `proves_relay` says whether the join proves that the drone holds the given
+    /// relay secret; `live` and `may_fly` as in [`Self::answer`].
     pub(super) fn admit(
         &self,
-        addr: Ipv4Addr,
+        caller @ (addr, _): (Ipv4Addr, Ipv4Addr),
         request: &JoinRequest,
         proves_relay: &dyn Fn(&str) -> bool,
         live: &dyn Fn(&str) -> bool,
         may_fly: &dyn Fn(&str) -> bool,
         now_ms: u64,
     ) -> Result<JoinAnswer, Refusal> {
-        let outcome = self.register(addr, request, proves_relay, live, may_fly, now_ms);
+        let outcome = self.register(caller, request, proves_relay, live, may_fly, now_ms);
         match &outcome {
             Ok(answer) => tracing::info!(
                 device_id = %request.device_id, slot = answer.slot, %addr, "fleet_drone_joined"
@@ -270,24 +282,29 @@ impl JoinDesk {
         outcome
     }
 
-    /// The caller's address when it is a client of this station's hotspot: it
-    /// is in the hotspot's /24 and reached the hotspot's own address. A request
-    /// that came through a proxy or a tunnel arrives from loopback, and one from
-    /// a LAN that happens to share the numbering arrives on another address.
-    fn hotspot_caller(&self, peer: Option<IpAddr>, local: Option<IpAddr>) -> Option<Ipv4Addr> {
+    /// The caller's address and this station's, when it is a client of a network
+    /// the fleet uses: it reached one of this station's addresses there and is
+    /// in the same /24. A request that came through a proxy or a tunnel arrives
+    /// from loopback, and one from a LAN that happens to share the numbering
+    /// arrives on another address.
+    fn fleet_caller(
+        &self,
+        peer: Option<IpAddr>,
+        local: Option<IpAddr>,
+    ) -> Option<(Ipv4Addr, Ipv4Addr)> {
         let v4 = |ip: Option<IpAddr>| match ip?.to_canonical() {
             IpAddr::V4(v4) => Some(v4),
             IpAddr::V6(_) => None,
         };
         let (peer, local) = (v4(peer)?, v4(local)?);
         let subnet = |ip: Ipv4Addr| u32::from(ip) >> 8;
-        (local == self.gs_addr && peer != self.gs_addr && subnet(peer) == subnet(self.gs_addr))
-            .then_some(peer)
+        (peer != local && subnet(peer) == subnet(local) && (self.stations)().contains(&local))
+            .then_some((peer, local))
     }
 
     fn register(
         &self,
-        addr: Ipv4Addr,
+        (addr, station): (Ipv4Addr, Ipv4Addr),
         request: &JoinRequest,
         proves_relay: &dyn Fn(&str) -> bool,
         live: &dyn Fn(&str) -> bool,
@@ -403,9 +420,13 @@ impl JoinDesk {
             keep_only_drone(&self.registry, &before, &registry);
             registry.persist(&self.registry).map_err(stored)?;
         }
+        // Only a drone on the hotspot has one of its radios to prefer.
+        let bssid = (station == AP_GATEWAY_IP)
+            .then(|| assigned_bssid(slot, (self.bssids)()))
+            .flatten();
         Ok(JoinAnswer {
             slot,
-            bssid: assigned_bssid(slot, (self.bssids)()),
+            bssid,
             radio: registry.entry_mut(id).and_then(|entry| (self.radio)(entry)),
         })
     }

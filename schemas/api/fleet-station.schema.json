@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /network/fleet-station`: where the drone finds its ground station.",
+  "properties": {
+    "gs_addr": {
+      "format": "ipv4",
+      "type": "string"
+    }
+  },
+  "required": [
+    "gs_addr"
+  ],
+  "title": "FleetStation",
+  "type": "object"
+}

@@ -36,6 +36,7 @@ class TestCanonicalSet:
         assert "dashboard-pin.json" in names, "mints dashboard sessions"
         assert "mcp-token.json" in names, "a scoped bearer the auth edge accepts"
         assert "ap-passphrase" in names, "the access point's WPA2 key"
+        assert "fleet-router-passphrase" in names, "the operator's own Wi-Fi"
         assert "mavlink-signing.key" in names, "signs commands the vehicle accepts"
         # The bind's shared radio keys sit outside /etc/ados, and the swarm
         # bus and presence beacon derive the fleet keys from the drone key.

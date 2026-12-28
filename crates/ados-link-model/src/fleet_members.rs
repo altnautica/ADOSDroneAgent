@@ -6,6 +6,8 @@
 //! `fleet-members` sidecar, which every other process on the box reads for a
 //! drone's bearer. A value that could not be read is `null`, never zero.
 
+use std::net::Ipv4Addr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::encoder::VideoTier;
@@ -19,7 +21,7 @@ pub const FLEET_MEMBERS_VERSION: u8 = 1;
 )]
 #[serde(rename_all = "lowercase")]
 pub enum Bearer {
-    /// The ground station's own hotspot.
+    /// The ground station's own hotspot, or the operator's router.
     Wifi,
     /// The long-range radio.
     Rtl,
@@ -39,6 +41,8 @@ pub struct FleetMembers {
     /// The slots of removed drones that did not confirm, in slot order. No new
     /// drone gets one.
     pub reserved: Vec<ReservedSlot>,
+    /// The operator's Wi-Fi router, `null` while the fleet does not use one.
+    pub router: Option<RouterView>,
     /// The drone the ground station's own cockpit, controller and screens are
     /// about: the operator's choice, else the only drone. `null` with several
     /// and none chosen.
@@ -90,6 +94,29 @@ pub struct HotspotView {
     pub width_mhz: u16,
 }
 
+/// The operator's Wi-Fi router and what its access points carry.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RouterView {
+    /// This ground station's address on it, `null` while it has none.
+    pub addr: Option<Ipv4Addr>,
+    /// The access points its drones say they are on, by id.
+    pub aps: Vec<RouterApView>,
+    /// Why drones cannot use it, in words an operator can act on.
+    pub problem: Option<String>,
+    pub ssid: String,
+}
+
+/// One access point of the router, as its drones report it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RouterApView {
+    pub bssid: String,
+    /// How many quality steps its drones send less because of it.
+    pub down: u32,
+    pub drones: u32,
+    /// `router-` and the BSSID without its colons.
+    pub id: String,
+}
+
 /// One channel of the long-range radio and the adapters on it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RadioGroupView {
@@ -113,7 +140,7 @@ pub struct RadioAdapterView {
 /// One drone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FleetMember {
-    /// The id of the hotspot radio it is on.
+    /// The id of the hotspot radio it is on; `null` on the operator's router.
     pub ap_id: Option<String>,
     pub armed: Option<bool>,
     /// Charge left, 0-100.
@@ -151,6 +178,9 @@ pub struct FleetMember {
     pub tier: VideoTier,
     /// An operator fixed the tier; the quality controller leaves it alone.
     pub tier_pinned: bool,
+    /// It joined over the operator's router. Its signal, rate and retries are
+    /// then its own figures, for what it receives from and sends to the router.
+    pub via_router: bool,
     pub video: MemberVideo,
 }
 
@@ -218,6 +248,7 @@ mod tests {
             system_id_conflict: false,
             tier: VideoTier::Grid,
             tier_pinned: false,
+            via_router: false,
             video: MemberVideo::default(),
         };
         let doc = FleetMembers {

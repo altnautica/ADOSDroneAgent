@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `PUT .../network/fleet-router` body. What is absent stays as it is.",
+  "properties": {
+    "enabled": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "interface": {
+      "default": null,
+      "description": "The MAC address of the wired port the router is on; an empty string goes\nback to the only one that has an address.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "passphrase": {
+      "default": null,
+      "description": "Write-only: no read returns it. An empty string means \"unchanged\".",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ssid": {
+      "default": null,
+      "description": "The router's Wi-Fi name, 1 to 32 bytes; an empty string means\n\"unchanged\".",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "FleetRouterUpdate",
+  "type": "object"
+}

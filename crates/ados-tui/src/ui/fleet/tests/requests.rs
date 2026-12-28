@@ -470,6 +470,7 @@ fn a_join_file_is_written_where_asked_and_its_secrets_are_never_shown() {
     assert_eq!(JoinFile::read(&path).unwrap().token, JOIN_TOKEN);
     let shown = format!("{}{:?}", draw(&mut app, 160, 50), toasts(&app));
     assert!(shown.contains("Join file written to"), "{shown}");
+    assert!(shown.contains("over the Wi-Fi network ADOS-GS"), "{shown}");
     assert!(
         !shown.contains(JOIN_TOKEN) && !shown.contains(JOIN_PSK),
         "{shown}"

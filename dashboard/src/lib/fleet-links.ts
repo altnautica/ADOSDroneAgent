@@ -3,11 +3,13 @@
 
 import { queryOptions } from "@tanstack/react-query";
 
+import type { InviteNetwork } from "@ados/web-shared/agent-api.generated.ts";
 import {
   getFleetInvite,
   getFleetMembers,
   type FleetInvite,
   type FleetMember,
+  type FleetMembers,
 } from "@ados/web-shared/api/fleet-links.ts";
 import type { Tone } from "@ados/web-shared/tone.ts";
 import { isLive, type QueryAge } from "@ados/web-shared/ui/freshness.ts";
@@ -50,6 +52,25 @@ export function inviteSecondsLeft(invite: FleetInvite, nodeMs: number): number |
   if (invite.expires_at === null) return null;
   const left = Math.floor(invite.expires_at - nodeMs / 1000);
   return left > 0 ? left : null;
+}
+
+/** A network a new drone can join over now. */
+export interface JoinNetwork {
+  id: InviteNetwork;
+  /** Its Wi-Fi name, null when the node has not said it. */
+  ssid: string | null;
+}
+
+/** The networks that take new drones now, the router first. With none the
+ *  station decides, and says why it cannot. */
+export function joinNetworks(
+  fleet: Pick<FleetMembers, "router" | "hotspots"> | undefined,
+  hotspotSsid: string | null,
+): JoinNetwork[] {
+  const ready: JoinNetwork[] = [];
+  if (fleet?.router && fleet.router.problem === null) ready.push({ id: "router", ssid: fleet.router.ssid });
+  if (fleet?.hotspots.some((h) => h.up)) ready.push({ id: "hotspot", ssid: hotspotSsid });
+  return ready;
 }
 
 /** Everything the station receives of a drone's video, null when neither

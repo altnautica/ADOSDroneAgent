@@ -1,8 +1,14 @@
-//! The two things kept up with every hotspot drone: a poll of its vehicle
-//! state, whose answers are what says the drone is on the hotspot, and the
-//! lease on its video tier.
+//! What is kept up with every drone that joined over Wi-Fi, on the hotspot or on
+//! the operator's router: a poll of its vehicle state, whose answers are what says
+//! the drone is there, and the lease on its video tier. One on the router is also
+//! told where this station is ([`station_addr`]).
+//!
+//! How the last polls went is kept beside what the drone said
+//! ([`Track`](super::router::Track)). A drone on the router is judged by it
+//! ([`verdict`](crate::routes::gs_fleet_quality::verdict)).
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,14 +17,16 @@ use ados_control_core::state::AppState;
 use ados_groundlink::FleetSlot;
 use ados_link_model::encoder::VideoTier;
 use ados_link_model::fleet_members::Bearer;
+use ados_protocol::pairing_posture::is_hotspot_addr;
 use http::Method;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
 use super::actions::lane_to;
 use super::lane::{LanPeer, Lane, Sends};
-use super::{now_ms, FleetControl};
+use super::{gs_device_id, now_ms, station_addr, FleetControl};
 use crate::routes::gs_fleet_bearer::phase::Phase;
 use crate::routes::gs_fleet_quality::{TierLease, LEASE_HOLDER, LEASE_TTL};
 
@@ -26,6 +34,10 @@ const POLL_EVERY: Duration = Duration::from_secs(1);
 /// Longer than the poll period, so a lost packet is resent within one poll
 /// instead of costing it.
 const POLL_TIMEOUT: Duration = Duration::from_millis(2500);
+/// A poll that failed after this long was lost on the way. One that failed sooner
+/// was turned away, as by a drone whose service restarts, which says nothing
+/// about the link.
+const LOST_AFTER: Duration = POLL_EVERY;
 /// Served from memory on the drone, so asking every second costs it nothing.
 const POLL_PATH: &str = "/api/telemetry";
 
@@ -38,8 +50,19 @@ const TIER_PATH: &str = "/api/video/tier";
 const RADIO_LEASE_TTL: Duration = Duration::from_secs(120);
 const RADIO_LEASE_RENEW: Duration = Duration::from_secs(45);
 
-/// What a drone last said about its vehicle.
-#[derive(Debug, Clone, PartialEq)]
+/// What a drone says of its own end of its Wi-Fi link. A figure its driver does
+/// not give is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct WifiSaid {
+    pub bssid: Option<String>,
+    pub signal_dbm: Option<i32>,
+    pub tx_mbps: Option<f64>,
+    pub retry_pct: Option<f64>,
+}
+
+/// What a drone last said about its vehicle and its link.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Telemetry {
     /// `None` while the drone does not hear its autopilot.
     pub armed: Option<bool>,
@@ -49,6 +72,7 @@ pub struct Telemetry {
     pub system_id: Option<u8>,
     /// How far its autopilot is with the system id of its slot.
     pub system_id_note: Option<String>,
+    pub wifi: WifiSaid,
     /// When it answered, in unix milliseconds.
     pub at_ms: u64,
 }
@@ -72,16 +96,20 @@ impl Telemetry {
                 .get("system_id_note")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            wifi: body
+                .get("wifi")
+                .and_then(|wifi| WifiSaid::deserialize(wifi).ok())
+                .unwrap_or_default(),
             at_ms,
         }
     }
 }
 
-/// What a drone's task depends on: its hotspot address and key, and the secret of
+/// What a drone's task depends on: its Wi-Fi address and key, and the secret of
 /// its radio relay.
 type Way = (LanPeer, Option<String>);
 
-/// One task per registered drone with a hotspot address.
+/// One task per registered drone with a Wi-Fi address.
 #[derive(Default)]
 pub struct Workers {
     running: HashMap<String, (Way, JoinHandle<()>)>,
@@ -112,9 +140,19 @@ impl Workers {
             let id = slot.device_id.clone();
             self.running.entry(id).or_insert_with(|| {
                 let (state, slot) = (state.clone(), slot.clone());
-                let links = state.lan_links.clone();
-                let lane = move |control: &FleetControl| lane_to(&state, control, &slot);
-                let task = tokio::spawn(watch(way.0.clone(), Arc::clone(control), links, lane));
+                let (peer, control) = (way.0.clone(), Arc::clone(control));
+                let task = tokio::spawn(async move {
+                    let lane = |control: &FleetControl| lane_to(&state, control, &slot);
+                    let links = state.lan_links.clone();
+                    let watch = watch(peer, Arc::clone(&control), links, lane);
+                    if slot.via_router() {
+                        let station = gs_device_id(&state);
+                        let tell = station_addr::follow(&slot.device_id, &station, &control, lane);
+                        tokio::join!(watch, tell);
+                    } else {
+                        watch.await;
+                    }
+                });
                 (way, task)
             });
         }
@@ -148,6 +186,7 @@ async fn poll(peer: &LanPeer, control: &FleetControl, links: &LanLinks) {
     let mut refused = false;
     loop {
         tick.tick().await;
+        let asked = Instant::now();
         let answer = control
             .http
             .call(peer, Method::GET, POLL_PATH, None, POLL_TIMEOUT)
@@ -155,8 +194,10 @@ async fn poll(peer: &LanPeer, control: &FleetControl, links: &LanLinks) {
         match answer {
             Ok(answer) if answer.ok() => {
                 refused = false;
-                links.mark(&peer.device_id, Instant::now());
+                let now = Instant::now();
+                links.mark(&peer.device_id, now);
                 let said = Telemetry::read(&answer.body, now_ms());
+                control.track(&peer.device_id, |t| t.answered(asked, now, &said.wifi));
                 control.record_telemetry(&peer.device_id, said);
             }
             Ok(answer) if !refused => {
@@ -169,6 +210,9 @@ async fn poll(peer: &LanPeer, control: &FleetControl, links: &LanLinks) {
             }
             Ok(_) => {}
             Err(e) => {
+                if asked.elapsed() >= LOST_AFTER {
+                    control.track(&peer.device_id, |track| track.lost(asked));
+                }
                 tracing::debug!(device_id = %peer.device_id, error = %e, "fleet_drone_silent");
             }
         }
@@ -181,13 +225,17 @@ async fn hold_tier(
     links: &LanLinks,
     lane: impl Fn(&FleetControl) -> Option<Lane>,
 ) {
+    // On the router the worst links need the lower tier most, and give no answer
+    // in time to a poll. This request waits longer.
+    let on_router = matches!(peer.addr.ip(), IpAddr::V4(ip) if !is_hotspot_addr(ip));
+    let carried = || control.bearers.lock().bearer(&peer.device_id) == Bearer::Wifi;
     let mut lease = TierLease::default();
     let mut by_radio = false;
     let mut tick = tokio::time::interval(TIER_CHECK_EVERY);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        if !links.is_live(&peer.device_id) {
+        if !links.is_live(&peer.device_id) && !(on_router && carried()) {
             continue;
         }
         let Some(lane) = lane(control) else {
@@ -200,7 +248,7 @@ async fn hold_tier(
                 false => TierLease::default(),
             };
         }
-        // The radio carries it: nobody watches it over the hotspot, and what it
+        // The radio carries it: nobody watches it over Wi-Fi, and what it
         // sends there is what the radio lease asks for.
         if control.bearers.lock().bearer(&peer.device_id) == Bearer::Rtl {
             if lease.is_held() && give_back(&lane).await {
@@ -280,10 +328,28 @@ mod tests {
                 phase: Some(Phase::Steady),
                 system_id: Some(3),
                 system_id_note: Some("Taking slot number 4".into()),
-                at_ms: 7
+                at_ms: 7,
+                ..Default::default()
             }
         );
         let silent = read(json!({"fc_reachable": false}));
         assert_eq!((silent.armed, silent.system_id), (None, None));
+    }
+
+    #[test]
+    fn a_drone_says_how_its_wifi_is_as_far_as_its_driver_knows() {
+        let read = |body: Value| Telemetry::read(&body, 7).wifi;
+        let said = json!({"wifi": {"bssid": "02:00:00:00:01:01", "signal_dbm": -61,
+            "tx_mbps": 292.5, "retry_pct": null}});
+        assert_eq!(
+            read(said),
+            WifiSaid {
+                bssid: Some("02:00:00:00:01:01".into()),
+                signal_dbm: Some(-61),
+                tx_mbps: Some(292.5),
+                retry_pct: None,
+            }
+        );
+        assert_eq!(read(json!({"armed": false})), WifiSaid::default());
     }
 }

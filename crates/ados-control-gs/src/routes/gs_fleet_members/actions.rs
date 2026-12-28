@@ -2,18 +2,22 @@
 //!
 //! A move is asked of the drone, which knows whether it is armed and refuses
 //! while it is. It answers before its Wi-Fi moves and goes back by itself when
-//! the other radio does not take it, so the document shows where it ended up.
+//! the other radio does not take it, so the document shows where it ended up. A
+//! drone on the operator's router knows only the router's name and passphrase, so
+//! it is not sent to a hotspot.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ados_control_core::routes::detail;
+use ados_control_core::routes::error::coded;
 use ados_control_core::state::AppState;
 use ados_groundlink::FleetSlot;
 use ados_link_model::fleet_members::{Bearer, FleetMember, FleetMembers, HotspotView};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -132,7 +136,8 @@ pub async fn post_move(
     let hotspots = control.view().map(|doc| doc.hotspots).unwrap_or_default();
     let bssid = match destination(&control.member(&slot), &hotspots, &ap_id) {
         Ok(bssid) => bssid,
-        Err(reason) => return Ok(Json(MoveResult::stays(reason))),
+        Err(Stays::OnRouter) => return Err(on_router()),
+        Err(Stays::Because(reason)) => return Ok(Json(MoveResult::stays(reason))),
     };
     match ask(&state, &control, &slot, &bssid).await {
         Asked::Moving => Ok(Json(MoveResult::moves())),
@@ -141,12 +146,43 @@ pub async fn post_move(
     }
 }
 
+/// Why a drone is not asked to move to a hotspot.
+#[derive(Debug, PartialEq, Eq)]
+enum Stays {
+    OnRouter,
+    Because(String),
+}
+
+impl From<&str> for Stays {
+    fn from(reason: &str) -> Self {
+        Self::Because(reason.into())
+    }
+}
+
+impl From<String> for Stays {
+    fn from(reason: String) -> Self {
+        Self::Because(reason)
+    }
+}
+
+/// The answer to moving a drone from the operator's router to a hotspot.
+fn on_router() -> Response {
+    coded(
+        StatusCode::CONFLICT,
+        "E_ON_ROUTER",
+        "This drone is on the router. It can only be moved to a hotspot with a new join file.",
+    )
+}
+
 /// The BSSID `member` would move to, or why it cannot.
 fn destination(
     member: &FleetMember,
     hotspots: &[HotspotView],
     ap_id: &str,
-) -> Result<String, String> {
+) -> Result<String, Stays> {
+    if member.via_router {
+        return Err(Stays::OnRouter);
+    }
     if member.armed == Some(true) {
         return Err("The drone is armed. Disarm it to move it.".into());
     }
@@ -161,13 +197,10 @@ fn destination(
         return Err("The drone is already on this hotspot.".into());
     }
     if radio.stations.is_some_and(|n| n >= radio.max_stations) {
-        return Err(format!("Hotspot {ap_id} is full."));
+        return Err(format!("Hotspot {ap_id} is full.").into());
     }
-    radio
-        .bssid
-        .clone()
-        .filter(|_| radio.up)
-        .ok_or_else(|| format!("Hotspot {ap_id} is not running."))
+    let bssid = radio.bssid.clone().filter(|_| radio.up);
+    bssid.ok_or_else(|| format!("Hotspot {ap_id} is not running.").into())
 }
 
 /// Ask the drone on `slot` to move to the radio at `bssid`.

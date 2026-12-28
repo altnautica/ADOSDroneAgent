@@ -18,8 +18,8 @@
 //!      alone). `--host` wins, else `/etc/ados/host.conf`, else a probe.
 //!   5. **channel** — `--channel` wins, else `ctx.channel`'s existing default
 //!      (`edge`). The resolved value lands back in `ctx.channel`.
-//!   6. **fleet inputs** — the files `--join-file` and `--hotspot-pass-file`
-//!      name ([`fleet_inputs`]).
+//!   6. **fleet inputs** — the files `--join-file`, `--hotspot-pass-file` and
+//!      `--fleet-router-pass-file` name ([`fleet_inputs`]).
 //!   7. **armed** — an upgrade (or a reinstall over a present install) of a
 //!      drone or ground-station node restarts the MAVLink, radio and video
 //!      services, so it is refused while the vehicle is, or may be, armed,

@@ -1,13 +1,15 @@
-//! The two saved networks of a drone that joins a ground station's hotspot.
+//! The saved networks of a drone that joins a ground station's fleet, over the
+//! ground station's own hotspot or the operator's router.
 //!
-//! The hotspot broadcasts one name from every radio. [`PROFILE`] joins whichever
-//! radio answers; [`PINNED`] is the same network held to the one radio the
-//! ground station assigned, at a higher priority. So a drone settles on its own
-//! radio, and moves to another by itself when that one is gone.
+//! The network broadcasts one name from every radio. [`PROFILE`] joins whichever
+//! radio answers; [`PINNED`] is the same network held to the one radio of its
+//! hotspot the ground station assigned, at a higher priority. So a drone settles
+//! on its own radio, and moves to another by itself when that one is gone. A
+//! drone on a router has [`PROFILE`] alone.
 //!
 //! [`PROFILE`] is written as a NetworkManager keyfile rather than through
 //! `nmcli`: the passphrase then never stands in a command line, and the network
-//! is saved with the hotspot out of range. It names the Wi-Fi chip's driver and
+//! is saved with the network out of range. It names the Wi-Fi chip's driver and
 //! no interface, because interface names move between boots and the flight radio
 //! may be the one that gets this one.
 
@@ -19,10 +21,10 @@ use tracing::{info, warn};
 
 use crate::cmd::{CmdOut, CmdRunner};
 
-/// The saved network for any of the hotspot's radios.
+/// The saved network for any of its radios.
 pub const PROFILE: &str = "ados-fleet";
 
-/// The saved network for the assigned radio.
+/// The saved network for the assigned radio of a hotspot.
 pub const PINNED: &str = "ados-fleet-pinned";
 
 const PRIORITY: u8 = 10;
@@ -41,6 +43,19 @@ const NMCLI_TIMEOUT: Duration = Duration::from_secs(10);
 /// it, and the deadline on the command around it.
 const ASSOCIATE_WAIT_S: &str = "15";
 const ASSOCIATE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The deadline on a scan. nmcli runs one when the last is older than 30 s, and
+/// waits up to 15 s for it.
+const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A saved Wi-Fi network in use.
+struct ActiveWifi {
+    uuid: String,
+    /// Whether it is [`PROFILE`] or [`PINNED`].
+    of_fleet: bool,
+    /// Whether the drone is on it, not still connecting.
+    connected: bool,
+}
 
 /// Whether `bssid` is one: six colon-separated hex pairs.
 pub fn is_bssid(bssid: &str) -> bool {
@@ -73,14 +88,14 @@ impl FleetNetwork {
         self.runner.run(&argv, NMCLI_TIMEOUT).await
     }
 
-    /// Save the hotspot's network for the Wi-Fi chip bound to `driver`, in
+    /// Save the fleet's network for the Wi-Fi chip bound to `driver`, in
     /// range or not, and let NetworkManager use the radio. A network saved for
-    /// another hotspot, its pinned twin included, is replaced.
+    /// another fleet, its pinned twin included, is replaced.
     pub async fn save(&self, ssid: &str, psk: &str, driver: &str) -> Result<(), String> {
         let path = self.dir.join(format!("{PROFILE}.nmconnection"));
         let body = render(ssid, psk, driver);
         if std::fs::read_to_string(&path).ok().as_deref() != Some(body.as_str()) {
-            // It would hold the previous hotspot's passphrase and radio.
+            // It would hold the previous network's passphrase and radio.
             self.forget_pinned().await;
             ados_protocol::sidecar::write_atomic(&path, body.as_bytes(), 0o600)
                 .map_err(|e| format!("the Wi-Fi network cannot be saved: {e}"))?;
@@ -96,7 +111,7 @@ impl FleetNetwork {
         self.forget(PINNED).await;
     }
 
-    /// Forget the hotspot, its passphrase with it. The drone leaves it when it
+    /// Forget the network, its passphrase with it. The drone leaves it when it
     /// is on it now.
     pub async fn forget_all(&self) {
         self.forget(PINNED).await;
@@ -175,22 +190,86 @@ impl FleetNetwork {
             .await)
     }
 
+    /// Whether a scan finds a radio with the name `ssid`.
+    pub async fn in_range(&self, ssid: &str) -> bool {
+        // In hex, because the plain form rewrites what is not text.
+        let wanted: String = ssid.bytes().map(|b| format!("{b:02X}")).collect();
+        let argv = ["nmcli", "-g", "SSID-HEX", "device", "wifi", "list"];
+        let out = self.runner.run(&argv, SCAN_TIMEOUT).await;
+        out.stdout
+            .lines()
+            .any(|name| name.trim().eq_ignore_ascii_case(&wanted))
+    }
+
+    /// Leave the Wi-Fi the drone is on for [`PROFILE`], and go back to it when
+    /// the network does not take the drone.
+    ///
+    /// Only for a network that is [`Self::in_range`]: NetworkManager takes an
+    /// asked-for network it cannot see for a hidden one, and drops the present
+    /// Wi-Fi to look for it.
+    pub async fn activate(&self) -> Result<(), String> {
+        let before = self.other_wifi().await;
+        let moved = ok(self.up(PROFILE).await);
+        if let (Err(_), Some(uuid)) = (&moved, before) {
+            // By itself NetworkManager would try the fleet's network again and
+            // again, which has the higher priority.
+            let back = ["--wait", "0", "connection", "up", "uuid", &uuid];
+            if !self.nmcli(&back).await.ok() {
+                warn!("fleet_wifi_return_failed");
+            }
+        }
+        moved
+    }
+
+    /// Whether the drone's Wi-Fi is on the fleet's network, by whichever of its
+    /// two saved networks.
+    pub async fn is_active(&self) -> bool {
+        let active = self.active_wifi().await;
+        active.iter().any(|wifi| wifi.of_fleet && wifi.connected)
+    }
+
+    /// The id of the saved Wi-Fi network the drone is on, when that is not the
+    /// fleet's.
+    async fn other_wifi(&self) -> Option<String> {
+        let active = self.active_wifi().await;
+        let other = active.into_iter().find(|wifi| !wifi.of_fleet);
+        other.map(|wifi| wifi.uuid)
+    }
+
+    async fn active_wifi(&self) -> Vec<ActiveWifi> {
+        let fields = "NAME,UUID,TYPE,STATE";
+        let out = self
+            .nmcli(&["-t", "-f", fields, "connection", "show", "--active"])
+            .await;
+        crate::nmcli::parse_terse(&out.stdout, 4)
+            .into_iter()
+            .filter(|row| row[2] == "802-11-wireless")
+            .map(|mut row| ActiveWifi {
+                of_fleet: row[0] == PROFILE || row[0] == PINNED,
+                connected: row[3] == "activated",
+                uuid: row.swap_remove(1),
+            })
+            .collect()
+    }
+
+    /// Bring the saved `network` up and wait for it.
+    async fn up(&self, network: &str) -> CmdOut {
+        let argv = [
+            "nmcli",
+            "--wait",
+            ASSOCIATE_WAIT_S,
+            "connection",
+            "up",
+            "id",
+            network,
+        ];
+        self.runner.run(&argv, ASSOCIATE_TIMEOUT).await
+    }
+
     /// Move to the pinned radio now, and back to `back_to` when it does not
     /// take the drone. Whether the drone is on the pinned radio.
     pub async fn move_to_pinned(&self, back_to: Option<&str>) -> bool {
-        let up = |network: &'static str| async move {
-            let argv = [
-                "nmcli",
-                "--wait",
-                ASSOCIATE_WAIT_S,
-                "connection",
-                "up",
-                "id",
-                network,
-            ];
-            self.runner.run(&argv, ASSOCIATE_TIMEOUT).await
-        };
-        let moved = up(PINNED).await;
+        let moved = self.up(PINNED).await;
         if moved.ok() {
             info!("fleet_wifi_moved");
             return true;
@@ -204,7 +283,7 @@ impl FleetNetwork {
             None => PROFILE,
         };
         // When this fails too, NetworkManager keeps trying both by itself.
-        if !up(back).await.ok() {
+        if !self.up(back).await.ok() {
             warn!("fleet_wifi_return_failed");
         }
         false

@@ -78,6 +78,11 @@ pub const JOIN_PORT: u16 = 8080;
 /// [`crate::pairing_posture::CallerClass::FleetHotspot`].
 pub const STATION_KEY_FILE: &str = "/etc/ados/secrets/fleet-station.key";
 
+/// Where a ground station keeps the passphrase of the operator's own Wi-Fi
+/// router, readable by root alone. It stays when the router is switched off: the
+/// drones and people who know it are still on that network.
+pub const FLEET_ROUTER_PSK_FILE: &str = "/etc/ados/fleet-router-passphrase";
+
 /// The most drones one join file admits, and its default.
 pub const MAX_USES: u8 = 24;
 

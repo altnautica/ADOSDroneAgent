@@ -1425,6 +1425,24 @@
     {
       "method": "GET",
       "notes": null,
+      "path": "/api/v1/ground-station/network/fleet-router",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "PUT",
+      "notes": null,
+      "path": "/api/v1/ground-station/network/fleet-router",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "GET",
+      "notes": null,
       "path": "/api/v1/ground-station/network/modem",
       "public": false,
       "relay_forbidden": false,
@@ -2083,6 +2101,15 @@
       "method": "POST",
       "notes": null,
       "path": "/api/v1/network/fleet-leave",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/network/fleet-station",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",

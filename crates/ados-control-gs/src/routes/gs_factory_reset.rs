@@ -131,6 +131,7 @@ impl ResetTargets {
                 etc.join("dashboard-pin.json"),
                 etc.join("mcp-token.json"),
                 etc.join("ap-passphrase"),
+                etc.join("fleet-router-passphrase"),
                 etc.join("mavlink-signing.key"),
                 // The bind's shared radio keys, which also seed the swarm-bus
                 // fleet key and the presence-beacon key.
@@ -465,7 +466,13 @@ mod tests {
         }
         assert!(etc.join("profile.conf").is_file());
         // The keys a previous holder could still use, by name.
-        for key in ["mavlink-signing.key", "mesh/psk.key", "mcp-token.json"] {
+        for key in [
+            "mavlink-signing.key",
+            "mesh/psk.key",
+            "mcp-token.json",
+            "ap-passphrase",
+            "fleet-router-passphrase",
+        ] {
             assert!(t
                 .files
                 .iter()

@@ -192,7 +192,7 @@ async fn the_published_state_has_a_fixed_shape_and_expires() {
         body["radios"][0],
         serde_json::json!({
             "id": "a", "match": "", "iface": "wlan1", "bssid": "00:c0:ca:00:00:01",
-            "channel": 36, "width_mhz": 80, "standard": "ac", "max_stations": 15,
+            "channel": 36, "width_mhz": 80, "standard": "ac", "max_stations": 13,
             "up": true, "error": null,
         })
     );

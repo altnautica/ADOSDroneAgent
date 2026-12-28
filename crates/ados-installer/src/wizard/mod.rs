@@ -63,8 +63,8 @@ pub fn should_run(args: &Args) -> bool {
 /// Any decisive flag means an automation caller already answered:
 /// `--non-interactive` / `--yes` force the silent path; `--json` / `--quiet`
 /// are machine modes; a pinned `--profile` or an `--upgrade` is an
-/// answered, non-first-run install, and `--hotspot` or `--join-file` belongs to
-/// one profile only.
+/// answered, non-first-run install, and `--hotspot`, `--fleet-router-ssid` or
+/// `--join-file` belongs to one profile only.
 pub fn flags_allow_wizard(args: &Args) -> bool {
     !args.non_interactive
         && !args.yes
@@ -73,6 +73,7 @@ pub fn flags_allow_wizard(args: &Args) -> bool {
         && args.profile.is_none()
         && !args.upgrade
         && args.hotspot.is_none()
+        && args.fleet_router_ssid.is_none()
         && args.join_file.is_none()
 }
 
@@ -155,6 +156,10 @@ mod tests {
             },
             Args {
                 hotspot: Some(true),
+                ..Args::default()
+            },
+            Args {
+                fleet_router_ssid: Some("Field".into()),
                 ..Args::default()
             },
             Args {

@@ -176,6 +176,20 @@
       "value_name": "<path>"
     },
     {
+      "help": "Ground station: the fleet's drones join this network of your own Wi-Fi router, which this computer is wired to. Works with or without --hotspot. A desktop PC opens its control page to the network so drones can reach it. An upgrade without the flag keeps the stored choice (requires --fleet-router-pass-file). Linux only.",
+      "name": "--fleet-router-ssid",
+      "short": null,
+      "takes_value": true,
+      "value_name": "<ssid>"
+    },
+    {
+      "help": "File holding that router's passphrase, 8 to 63 characters (requires --fleet-router-ssid)",
+      "name": "--fleet-router-pass-file",
+      "short": null,
+      "takes_value": true,
+      "value_name": "<path>"
+    },
+    {
       "help": "Two-letter code of the country the radios operate in, for example IN. Pins the operating region for the hotspot and the long-range radio.",
       "name": "--country",
       "short": null,
@@ -183,7 +197,7 @@
       "value_name": "<CC>"
     },
     {
-      "help": "Drone: join a ground station's hotspot and fleet with this file (ados-join.json). The drone keeps trying until the ground station is in range. Linux only.",
+      "help": "Drone: join a ground station's network and fleet with this file (ados-join.json). The drone keeps trying until the ground station is in range. Linux only.",
       "name": "--join-file",
       "short": null,
       "takes_value": true,

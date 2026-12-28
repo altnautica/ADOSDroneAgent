@@ -1,1 +1,0 @@
-import{Wa as e}from"./index-BE_rpC3M.js";function t(t,n){return e(1e3)-t.dataUpdatedAt<=2*n?t.data:null}export{t};

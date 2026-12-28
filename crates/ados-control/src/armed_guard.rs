@@ -15,8 +15,8 @@
 //! - choosing the ground station's primary gamepad (it moves the RC input);
 //! - a flight-controller parameter write and an RC-module parameter write;
 //! - joining, leaving or forgetting a Wi-Fi network, re-tagging an adapter's
-//!   MAC, and the ground station's AP, uplink-share, client, ethernet and mesh
-//!   writes;
+//!   MAC, and the ground station's AP, fleet-router, uplink-share, client,
+//!   ethernet and mesh writes;
 //! - installing, enabling, disabling or removing a plugin, and granting or
 //!   revoking one of its permissions (a plugin may feed pose or setpoints to
 //!   the flight controller, and a revoke takes effect at once);
@@ -123,6 +123,7 @@ const GUARDED_EXACT: &[(&str, &str)] = &[
     ("DELETE", "/api/v1/network/client"),
     // Ground-station network and mesh writes.
     ("PUT", "/api/v1/ground-station/network/ap"),
+    ("PUT", "/api/v1/ground-station/network/fleet-router"),
     ("PUT", "/api/v1/ground-station/network/share_uplink"),
     ("PUT", "/api/v1/ground-station/network/client/join"),
     ("PUT", "/api/v1/ground-station/network/ethernet"),

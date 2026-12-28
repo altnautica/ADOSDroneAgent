@@ -112,6 +112,13 @@ impl FleetSlot {
     pub fn group_id(&self) -> &str {
         self.group.as_deref().unwrap_or(FIRST_GROUP)
     }
+
+    /// Whether it joined over the operator's router instead of this station's
+    /// own hotspot.
+    pub fn via_router(&self) -> bool {
+        let addr = self.lan.as_ref().map(|lan| lan.addr);
+        addr.is_some_and(|addr| !ados_protocol::pairing_posture::is_hotspot_addr(addr))
+    }
 }
 
 /// The slot table, keyed by slot so iteration is always in slot order (the

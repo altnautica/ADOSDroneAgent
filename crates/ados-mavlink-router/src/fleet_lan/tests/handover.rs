@@ -50,7 +50,7 @@ fn table(bearer: Carrier) -> FleetMembers {
         "device_id": "drone-0001", "focus": false, "group": null, "last_seen_ms": null,
         "link_note": null, "moving": false, "name": "", "retry_pct": null, "rx_mbps": null,
         "signal_dbm": null, "slot": 1, "system_id": 1, "system_id_conflict": false,
-        "tier": "grid", "tier_pinned": false, "video": MemberVideo::default(),
+        "tier": "grid", "tier_pinned": false, "via_router": false, "video": MemberVideo::default(),
     });
     FleetMembers {
         members: vec![serde_json::from_value(member).unwrap()],

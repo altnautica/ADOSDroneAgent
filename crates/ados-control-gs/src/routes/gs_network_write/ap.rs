@@ -69,7 +69,10 @@ impl Joined {
     fn read() -> Self {
         let slots = crate::routes::gs_fleet_slot::registered_slots();
         Self {
-            drones: slots.iter().filter(|s| s.lan.is_some()).count(),
+            drones: slots
+                .iter()
+                .filter(|s| s.lan.is_some() && !s.via_router())
+                .count(),
             passphrase: std::fs::read_to_string(ados_net::paths::AP_PASSPHRASE_PATH)
                 .unwrap_or_default()
                 .trim()
@@ -84,15 +87,22 @@ impl Joined {
             .passphrase
             .as_ref()
             .is_some_and(|p| *p != self.passphrase);
-        let drones = match self.drones {
-            0 => return None,
-            1 => "The drone that joined".to_string(),
-            n => format!("The {n} drones that joined"),
-        };
-        (renamed || rekeyed).then(|| {
-            format!("{drones} before this change cannot reach the hotspot any more. Create a new join file and copy it to each of them.")
-        })
+        (renamed || rekeyed)
+            .then(|| stranded(self.drones, "hotspot"))
+            .flatten()
     }
+}
+
+/// What a new name or passphrase of `network` costs the `drones` that joined it.
+pub(super) fn stranded(drones: usize, network: &str) -> Option<String> {
+    let drones = match drones {
+        0 => return None,
+        1 => "The drone that joined".to_string(),
+        n => format!("The {n} drones that joined"),
+    };
+    Some(format!(
+        "{drones} before this change cannot reach the {network} any more. Create a new join file and copy it to each of them."
+    ))
 }
 
 pub(super) async fn put_network_ap_at(

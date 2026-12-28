@@ -27,10 +27,12 @@ impl Bench {
         let drone = |id: &str, retry_pct| DroneLink {
             device_id: id.into(),
             ap_id: Some("a".into()),
-            retry_pct,
+            verdict: verdict::on_hotspot(retry_pct),
+            ..Default::default()
         };
         let drones = [drone("d1", Some(1.0)), drone("d2", self.retry_d2)];
-        let hotspots = BTreeMap::from([("a".to_string(), busy)]);
+        let airtime = verdict::hotspot(busy, &self.policy);
+        let hotspots = BTreeMap::from([("a".to_string(), airtime)]);
         let mut last = (VideoTier::Main, VideoTier::Main);
         for _ in 0..seconds {
             let now = self.start + Duration::from_secs(self.second);

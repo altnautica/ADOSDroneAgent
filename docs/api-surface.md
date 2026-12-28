@@ -183,6 +183,8 @@ token.
 | GET | `/api/v1/ground-station/network/client/scan` |  |
 | GET | `/api/v1/ground-station/network/ethernet` |  |
 | PUT | `/api/v1/ground-station/network/ethernet` |  |
+| GET | `/api/v1/ground-station/network/fleet-router` |  |
+| PUT | `/api/v1/ground-station/network/fleet-router` |  |
 | GET | `/api/v1/ground-station/network/modem` |  |
 | PUT | `/api/v1/ground-station/network/modem` |  |
 | GET | `/api/v1/ground-station/network/priority` |  |
@@ -257,6 +259,7 @@ token.
 | GET | `/api/v1/network/client/status` |  |
 | POST | `/api/v1/network/fleet-ap` |  |
 | POST | `/api/v1/network/fleet-leave` |  |
+| POST | `/api/v1/network/fleet-station` |  |
 | GET | `/api/v1/network/mac/adapters` |  |
 | POST | `/api/v1/network/mac/pin` |  |
 | DELETE | `/api/v1/network/mac/{iface}` |  |
@@ -341,7 +344,7 @@ token.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-314 native routes.
+317 native routes.
 
 ## Front fallback — `ados-control` on :8080, outside the route table
 

@@ -125,10 +125,12 @@ async fn main() -> Result<ExitCode> {
         return Ok(ExitCode::from(2));
     }
 
-    // A Mac hosts no access point and is no drone.
+    // A Mac serves no fleet and is no drone.
     #[cfg(target_os = "macos")]
-    if args.hotspot == Some(true) || args.join_file.is_some() {
-        eprintln!("error: --hotspot and --join-file need a Linux ground station or drone.");
+    if args.hotspot == Some(true) || args.fleet_router_ssid.is_some() || args.join_file.is_some() {
+        eprintln!(
+            "error: --hotspot, --fleet-router-ssid and --join-file need a Linux ground station or drone."
+        );
         return Ok(ExitCode::from(2));
     }
 
@@ -222,7 +224,8 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
         }
     }
 
-    // A hotspot belongs to a ground station and a join file to a drone. Judged
+    // A hotspot and a router belong to a ground station and a join file to a
+    // drone. Judged
     // against the profile this run resolves to, so an upgrade needs no flag.
     let profile = Ctx::resolve_profile(&args);
     if let Some(conflict) = ados_installer::cli::args::fleet_flags_conflict(&args, &profile) {

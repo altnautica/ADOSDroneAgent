@@ -1,0 +1,1 @@
+import{Bt as e,Vt as t}from"./vendor-BAlRPvA4.js";import{l as n}from"./text-CBjOrMRP.js";var r={en:{translation:n}};t.use(e).init({resources:r,lng:`en`,fallbackLng:`en`,interpolation:{escapeValue:!1}});var i=t;export{i as t};

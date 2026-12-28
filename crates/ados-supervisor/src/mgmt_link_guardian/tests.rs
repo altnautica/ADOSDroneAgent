@@ -120,6 +120,42 @@ async fn repairs_in_window_prunes_old_entries() {
     );
 }
 
+/// The rung a tick runs on a node that may drop its Wi-Fi or not.
+async fn rung(
+    g: &mut MgmtLinkGuardian,
+    transport: detection::Transport,
+    may_run: bool,
+) -> Option<RepairRung> {
+    let rungs = ladder::ladder_for(transport, true);
+    g.next_rung(&rungs, transport, std::future::ready(may_run))
+        .await
+}
+
+#[tokio::test]
+async fn an_armed_aircraft_keeps_its_wifi_until_it_disarms() {
+    let wifi = detection::Transport::Wifi;
+    let mut g = guardian();
+    let reg = Some(RepairRung::ReassertReg);
+    assert_eq!(rung(&mut g, wifi, false).await, reg);
+    let renew = Some(RepairRung::RenewDhcp);
+    assert_eq!(rung(&mut g, wifi, false).await, renew);
+    for _ in 0..12 {
+        assert_eq!(rung(&mut g, wifi, false).await, None);
+    }
+    let reconnect = Some(RepairRung::ReconnectWifi);
+    assert_eq!(rung(&mut g, wifi, true).await, reconnect);
+    assert_eq!(rung(&mut g, wifi, false).await, None);
+}
+
+#[tokio::test]
+async fn a_wired_link_is_repaired_whatever_the_aircraft_does() {
+    let wired = detection::Transport::Ethernet;
+    let mut g = guardian();
+    for expected in ladder::ladder_for(wired, true) {
+        assert_eq!(rung(&mut g, wired, false).await, Some(expected));
+    }
+}
+
 #[test]
 fn sidecar_round_trips_through_the_atomic_writer() {
     let dir = tempfile::tempdir().unwrap();

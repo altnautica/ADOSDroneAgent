@@ -406,16 +406,14 @@ pub async fn get_status(State(state): State<AppState>) -> Json<AgentStatus> {
 /// `GET /api/telemetry` → the vehicle-state dict from the live snapshot, with the
 /// four runtime-only extras stripped. An absent snapshot (no state has arrived
 /// yet) returns `{}`. While the autopilot takes the system id of its fleet slot,
-/// `system_id_note` says how far that is.
+/// `system_id_note` says how far that is. `wifi` is a drone's own Wi-Fi link,
+/// absent without one.
 pub async fn get_telemetry(State(state): State<AppState>) -> Json<Value> {
-    let mut telemetry = project_telemetry(state.state.snapshot());
-    if let (Some(fields), Some(note)) = (
-        telemetry.as_object_mut(),
+    Json(telemetry_body(
+        state.state.snapshot(),
         super::fc_identity::recorded_note(&state.paths.run_dir),
-    ) {
-        fields.insert("system_id_note".into(), note.into());
-    }
-    Json(telemetry)
+        super::wifi_link::current(),
+    ))
 }
 
 /// Build the `health` block from merged hardware signals: `{cpu_percent, memory_percent, disk_percent,

@@ -22,6 +22,7 @@ def member(slot: int, name: str, **changes: Any) -> dict[str, Any]:
         "name": name,
         "bearer": "wifi",
         "ap_id": "a",
+        "via_router": False,
         "group": None,
         "signal_dbm": -58,
         "rx_mbps": 120.0,
@@ -42,8 +43,24 @@ def hotspot(radio_id: str, channel: int, **changes: Any) -> dict[str, Any]:
         "up": True,
         "error": None,
         "stations": 1,
-        "max_stations": 15,
+        "max_stations": 13,
         "busy_pct": 31.0,
+        **changes,
+    }
+
+
+def router_view(**changes: Any) -> dict[str, Any]:
+    """What the station answers about its fleet router."""
+    return {
+        "addr": "192.168.50.10",
+        "enabled": True,
+        "iface": "eno1",
+        "interface": "",
+        "passphrase_set": True,
+        "ports": [{"addr": "192.168.50.10", "mac": "02:00:00:00:00:0a", "name": "eno1"}],
+        "problem": None,
+        "ssid": "Field",
+        "warnings": [],
         **changes,
     }
 
@@ -53,6 +70,7 @@ def document(*members: dict[str, Any], hotspots: list[dict[str, Any]] | None = N
         "v": 1,
         "summary": {"drones": len(members), "focus_used": 0, "focus_max": 4},
         "hotspots": [hotspot("a", 36)] if hotspots is None else hotspots,
+        "router": None,
         "radio_groups": [],
         "reserved": [],
         "members": list(members),

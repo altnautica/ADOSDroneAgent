@@ -164,6 +164,7 @@ pub const VOXMAP_WRITE_CAP: &str = "shm.voxmap";
 /// * `wfb`, `mesh`: the radio link keys, and the mesh PSK and id.
 /// * `ap-passphrase`, `hostapd`: the ground-station access point
 ///   passphrase, in both places it is written.
+/// * `fleet-router-passphrase`: the passphrase of the operator's Wi-Fi router.
 /// * `model-registry-auth.json`: the model registry tokens.
 /// * `plugin-config.json`: every plugin's stored config, which a plugin reads
 ///   (its own, only) through the host.
@@ -183,6 +184,7 @@ pub const ALWAYS_INACCESSIBLE: &[&str] = &[
     "/etc/ados/wfb",
     "/etc/ados/mesh",
     "/etc/ados/ap-passphrase",
+    "/etc/ados/fleet-router-passphrase",
     "/etc/ados/hostapd",
     "/etc/ados/model-registry-auth.json",
     "/etc/ados/plugin-config.json",
@@ -567,7 +569,8 @@ mod tests {
         "ProtectHome=yes",
         "InaccessiblePaths=-/etc/ados/secrets -/etc/ados/plugin-keys -/etc/ados/pairing.json \
          -/etc/ados/config.yaml -/etc/ados/mcp-token.json -/etc/ados/dashboard-pin.json \
-         -/etc/ados/wfb -/etc/ados/mesh -/etc/ados/ap-passphrase -/etc/ados/hostapd \
+         -/etc/ados/wfb -/etc/ados/mesh -/etc/ados/ap-passphrase \
+         -/etc/ados/fleet-router-passphrase -/etc/ados/hostapd \
          -/etc/ados/model-registry-auth.json \
          -/etc/ados/plugin-config.json -/srv -/mnt -/media -/boot",
     ];

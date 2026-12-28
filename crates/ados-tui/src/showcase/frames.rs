@@ -23,7 +23,7 @@ use crate::ui::logs::Mode;
 use crate::worker::{Purpose, Reply, Route};
 
 /// Every frame, in replay order.
-pub(super) const NAMES: [&str; 19] = [
+pub(super) const NAMES: [&str; 20] = [
     "overview",
     "vehicle",
     "link",
@@ -43,6 +43,7 @@ pub(super) const NAMES: [&str; 19] = [
     "theme-nvg",
     "ground",
     "fleet",
+    "fleet-router",
 ];
 
 fn key(app: &mut App, code: KeyCode) {
@@ -109,7 +110,8 @@ pub(super) fn build(name: &str) -> Buffer {
         "theme-light" => base("drone", ThemeId::BrandLight),
         "theme-nvg" => base("drone", ThemeId::Nvg),
         "ground" => ground(),
-        "fleet" => fleet(),
+        "fleet" => fleet(fleet_doc::members(24)),
+        "fleet-router" => fleet(fleet_doc::router_members()),
         other => panic!("unknown showcase frame {other}"),
     };
     draw(&mut app)
@@ -282,11 +284,11 @@ fn ground() -> App {
     app
 }
 
-/// The ground station with a full fleet, the second drone selected.
-fn fleet() -> App {
+/// The ground station with the fleet of `doc`, the second drone selected.
+fn fleet(doc: serde_json::Value) -> App {
     let mut app = base("ground_station", ThemeId::Amber);
     typed(&mut app, "0");
-    land(&mut app, ResourceId::FleetMembers, fleet_doc::members(24));
+    land(&mut app, ResourceId::FleetMembers, doc);
     land(&mut app, ResourceId::FleetInvite, fleet_doc::invite());
     typed(&mut app, "j");
     app

@@ -124,7 +124,8 @@ def hotspot_off(as_json: bool) -> None:
     _finish(_write_ap({"enabled": False}), as_json)
 
 
-def _read_passphrase(path: Path) -> str:
+def read_passphrase(path: Path) -> str:
+    """The passphrase in ``path``, without its line end."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
@@ -222,7 +223,7 @@ def hotspot_set(
             raise click.UsageError("The network name is empty.")
         update["ssid"] = ssid
     if pass_file is not None:
-        update["passphrase"] = _read_passphrase(pass_file)
+        update["passphrase"] = read_passphrase(pass_file)
     if auto:
         update["radios"] = []
     if not (update or change or region):
@@ -282,4 +283,4 @@ def hotspot_clients(as_json: bool) -> None:
         degraded()
 
 
-__all__ = ["hotspot_group"]
+__all__ = ["hotspot_group", "read_passphrase"]

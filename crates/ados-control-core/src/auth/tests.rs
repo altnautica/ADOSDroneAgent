@@ -530,6 +530,30 @@ fn a_fleets_hotspot_gives_no_access_to_an_unpaired_station() {
     );
 }
 
+/// A ground station calls a drone right after it admitted it, when the drone may
+/// still keep its join file and have its unpaired state cached. Being on the
+/// drones' network changes nothing for those calls.
+#[test]
+fn a_ground_station_reaches_a_drone_that_just_joined_as_before() {
+    let post = http::Method::POST;
+    for (method, path) in [
+        (&GET, "/api/telemetry"),
+        (&post, "/api/video/tier"),
+        (&post, "/api/v1/network/fleet-station"),
+        (&post, "/api/v1/network/fleet-ap"),
+        (&post, "/api/v1/network/fleet-leave"),
+    ] {
+        for unpaired in [true, false] {
+            let decide = |caller| unpaired_decision(method, path, unpaired, caller);
+            assert_eq!(
+                decide(CallerClass::FleetHotspot),
+                decide(CallerClass::OperatorLan),
+                "{path} {unpaired}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_paired_state_without_a_key_fails_closed() {
     let dir = tempfile::tempdir().unwrap();

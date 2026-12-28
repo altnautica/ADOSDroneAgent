@@ -2,11 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
+import { FleetRouterCard } from "@/components/network/fleet-router-card";
 import { NetworkUplinkPanel } from "@/components/network/network-uplink-panel";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Switch } from "@/components/ui/switch";
 import { WifiPanel } from "@/components/wifi/wifi-panel";
+import { useNodeHostKind } from "@/hooks/use-node-host-kind";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useStatus } from "@/hooks/use-status";
 import { postApply } from "@ados/web-shared/api/apply-actions.ts";
@@ -17,7 +19,22 @@ import { hotspotSharesRadio, resolveHotspotSsid } from "@ados/web-shared/api/hot
 import { getGsNetwork } from "@ados/web-shared/api/uplink.ts";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
+/** The networks of a personal computer are its owner's to set, so there the page
+ *  holds only the router the drones use. */
 export function NetworkSettings() {
+  const { t } = useTranslation();
+  const ground = useNodeIdentity().profile === "ground_station";
+  if (useNodeHostKind() !== "personal") return <NodeNetworkSettings />;
+  return ground ? (
+    <CardGrid>
+      <FleetRouterCard />
+    </CardGrid>
+  ) : (
+    <p className="text-sm text-muted-foreground">{t("settings.fleetRouter.notHere")}</p>
+  );
+}
+
+function NodeNetworkSettings() {
   const { t } = useTranslation();
   const status = useStatus();
   const wifiStatus = useQuery({
@@ -140,6 +157,8 @@ export function NetworkSettings() {
           {status.isError ? <p className="text-xs text-destructive">{t("settings.network.hotspotUnread")}</p> : null}
         </CardContent>
       </Card>
+
+      {isGround ? <FleetRouterCard /> : null}
 
       <WifiPanel />
 

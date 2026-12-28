@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { ListItem } from "@/components/ui/list-item";
 import { Sheet } from "@/components/ui/sheet";
 import { usePadStatus } from "@/hooks/use-gamepad";
-import { asksBeforeLeaving } from "@/lib/fleet-picture";
+import { asksBeforeLeaving, linkOf } from "@/lib/fleet-picture";
 import { useControlsStore } from "@/stores/controls-store";
 import { selectedMember, useFleetStore } from "@/stores/fleet-store";
 import { ApiError, errorDetail } from "@ados/web-shared/api-fetch.ts";
@@ -32,7 +32,7 @@ function DroneRow({ member, selected, onPick }: { member: FleetMember; selected:
   return (
     <ListItem
       headline={member.name}
-      supporting={`${t(`cockpit.drones.link.${member.bearer}`)} · ${t("cockpit.drones.battery", { pct: fmtPct(member.battery_pct) })}`}
+      supporting={`${t(`cockpit.drones.link.${linkOf(member)}`)} · ${t("cockpit.drones.battery", { pct: fmtPct(member.battery_pct) })}`}
       icon={Plane}
       trailing={<span className={member.armed ? "text-warn" : "text-muted-foreground"}>{armed}</span>}
       selected={selected}

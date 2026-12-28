@@ -31,6 +31,7 @@ pub mod camera_source;
 pub mod cameras;
 pub mod capture_storage;
 pub mod fleet_policy;
+pub mod fleet_router;
 pub mod fleet_slot;
 pub mod host;
 pub mod hotspot;
@@ -46,7 +47,7 @@ pub mod tunnel_ingress;
 pub mod vision;
 pub mod wfb_status;
 
-pub use host::{reachable_on_lan, reachable_on_lan_now, HostConfig};
+pub use host::{reachable_on_lan, reachable_on_lan_now, shared_on_lan, HostConfig};
 pub use profile::{
     ground_station_role, mesh_role_path, node_profile, node_profile_at, normalize_profile,
     profile_conf_path, read_mesh_role, read_profile_conf_value, resolve_profile, MESH_ROLE_PATH,

@@ -22,6 +22,9 @@ the project follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **A ground station for up to 24 drones on one PC.** It hosts its own 5 GHz hotspot on each USB Wi-Fi adapter that can, and receives every drone's video, telemetry and detections at the same time. `install.sh --profile ground_station --hotspot --country <CC>` sets it up and keeps the PC's desktop.
 - **Drones join by themselves.** `ados fleet invite` writes one join file for the whole fleet. Copy it to the boot partition of each SD card, or install with `--join-file`, and the drone finds the hotspot, registers and gets its slot, its video password and the radio key. The file holds the hotspot's password; it expires after 24 hours and can be revoked. What a drone and its ground station exchange while joining is encrypted between the two.
+- **A fleet over your own Wi-Fi router.** Drones can join an ordinary router or outdoor access point instead of the ground station's hotspot, or beside it. The ground station is on the router by Ethernet. Enter the router's Wi-Fi name and password once, in Mission Control, the dashboard or with `ados network router set`, or install with `--fleet-router-ssid` and `--fleet-router-pass-file`; the join file then carries them. The ground station has to be paired first, because others may be on that network.
+- A drone on the router follows the ground station when it gets another address there, and the ground station says which address to reserve.
+- A drone on the router reports its own signal, speed and retries, and its video quality follows how fast it answers and how fresh its picture is. When several drones of one access point are slow, all of its drones step down together.
 - SD cards copied from one installed drone each become their own drone at first start, and a ground station refuses a second drone that carries a connected drone's identity.
 - `GET /api/v1/ground-station/fleet/members` lists every drone: which link carries it, signal, speed, retries, video quality, detections and whether it is armed. A figure that could not be read is `null`.
 - **Focus.** `ados video focus <drone>` brings a drone to 1280x720, up to four at once by default; a fifth takes the place of the one focused longest. The `fleet.policy` settings hold the limits.
@@ -104,6 +107,11 @@ the project follows [Semantic Versioning](https://semver.org/).
 - A web page that shows video closes it a few seconds after its tab is hidden, and opens it again when the tab is shown.
 
 ### Fixed
+- **Video from a shared desktop ground station.** With **Share on the local network** on, a ground station on somebody's own computer still offered its live video to that computer alone. Other devices on the network now get it.
+- Nobody else on the network can claim a drone while it waits to join a ground station, or set its first dashboard PIN.
+- A drone keeps its Wi-Fi in the air. When the router or ground station went silent, two repair services could take the drone's Wi-Fi down and up while it flew. They now wait until it is disarmed.
+- A drone with a join file leaves another saved Wi-Fi for the ground station's network when that is in range, instead of staying where it is. The join status says what holds it up: out of range, armed, or a wrong Wi-Fi password.
+- A USB Wi-Fi dongle takes 13 drones, not 15: the default limit is now 13.
 - The ground station refuses risky actions because of an armed flight controller only while that controller is connected.
 - **Commands reached the wrong drone.** With several drones on one ground station, sticks, arming and flight actions went to whichever drone had reported last, or to all of them. Each command names its drone now, and nothing is sent when the drone is not certain.
 - A ground station hosts its hotspot on any Wi-Fi adapter that can, in 2.4 or 5 GHz. It used to accept only two chip families, in 2.4 GHz.

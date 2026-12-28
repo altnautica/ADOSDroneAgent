@@ -20,6 +20,9 @@
 //! unreachable for a sustained window (N consecutive failing ticks) while the
 //! association is up, it RE-ASSOCIATES that connection (the proven NetworkManager
 //! down/up), then holds a cooldown before it could act again so it never flaps.
+//! The gateway may be the router the ground station is reached over, and a fault
+//! there says nothing about this link: a drone keeps the link it has while it is
+//! armed or may be, and is repaired at the first failing tick after that.
 //!
 //! Safety invariants:
 //! - It NEVER touches the injection interface (the monitor-mode radio adapter):
@@ -44,6 +47,8 @@
 //!   the `WifiSelfHeal` struct below.
 
 use std::collections::HashMap;
+#[cfg(any(target_os = "linux", test))]
+use std::future::Future;
 use std::time::Instant;
 
 use ados_protocol::logd::emitter::EventEmitter;
@@ -95,16 +100,18 @@ impl WifiSelfHeal {
     /// heal, given the threshold + cooldown. `now` is the current instant and
     /// `cooldown` the post-heal quiet window. Records the decision back into the
     /// per-connection state (failure count reset / increment, heal timestamp set
-    /// on a Heal). Split out so the threshold + cooldown contract is testable
-    /// without any OS calls or a real clock.
+    /// on a Heal). `may_run` is asked only when a heal is due; one that an armed
+    /// aircraft puts off is not recorded, so it stays due. Split out so the
+    /// contract is testable without any OS calls or a real clock.
     #[cfg(any(target_os = "linux", test))]
-    fn step(
+    async fn step(
         &mut self,
         name: &str,
         gateway_reachable: bool,
         fail_threshold: u32,
         cooldown: std::time::Duration,
         now: Instant,
+        may_run: impl Future<Output = bool>,
     ) -> HealDecision {
         let st = self.states.entry(name.to_string()).or_default();
         if gateway_reachable {
@@ -128,6 +135,9 @@ impl WifiSelfHeal {
                     consecutive_failures: count,
                 };
             }
+        }
+        if !may_run.await {
+            return HealDecision::WaitDisarmed;
         }
         // Fire: record the heal time and reset the count so the next failure
         // sequence starts fresh after the cooldown.
@@ -180,7 +190,16 @@ impl WifiSelfHeal {
                 continue;
             };
             let reachable = os::gateway_reachable(&conn.iface, &gateway).await;
-            let decision = self.step(&conn.name, reachable, cfg.fail_threshold, cfg.cooldown, now);
+            let decision = self
+                .step(
+                    &conn.name,
+                    reachable,
+                    cfg.fail_threshold,
+                    cfg.cooldown,
+                    now,
+                    crate::fc_state::wifi_repair_may_run(),
+                )
+                .await;
             match decision {
                 HealDecision::Healthy => {}
                 HealDecision::Wait {
@@ -192,6 +211,14 @@ impl WifiSelfHeal {
                         gateway = %gateway,
                         consecutive_failures,
                         "wifi_selfheal_gateway_unreachable"
+                    );
+                }
+                HealDecision::WaitDisarmed => {
+                    tracing::warn!(
+                        connection = %conn.name,
+                        iface = %conn.iface,
+                        gateway = %gateway,
+                        "wifi_selfheal_waits_armed"
                     );
                 }
                 HealDecision::Heal {

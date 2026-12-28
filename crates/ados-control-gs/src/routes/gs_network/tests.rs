@@ -10,7 +10,7 @@ fn radio(id: &str, up: bool) -> ados_net::managers::RadioStatus {
         channel: 36,
         width_mhz: 80,
         standard: "ac".into(),
-        max_stations: 15,
+        max_stations: 13,
         up,
         error: (!up).then(|| "No free Wi-Fi adapter".into()),
     }
@@ -65,7 +65,7 @@ fn an_unreported_hotspot_is_unknown_not_down() {
         json!({
             "bssid": null, "channel": 149, "clients": null,
             "error": "The network service is not running", "id": "a", "iface": null,
-            "match": "1-1", "max_stations": 15, "standard": "ac", "up": false,
+            "match": "1-1", "max_stations": 13, "standard": "ac", "up": false,
             "width_mhz": 80,
         })
     );

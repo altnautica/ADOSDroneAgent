@@ -3,7 +3,6 @@
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use ados_link_model::config::{fleet_identity_error, FleetIdentity};
 use ados_net::managers::wifi_client::fleet::FleetNetwork;
@@ -16,10 +15,8 @@ use async_trait::async_trait;
 
 use super::JoinHost;
 use crate::bind::orchestrator::BindOrchestrator;
+use crate::fc_state::link_may_drop;
 use crate::oscmd::run_status;
-
-/// How long one read of the vehicle state may take.
-const STATE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The node this supervisor runs on.
 pub struct SystemHost {
@@ -65,6 +62,22 @@ impl JoinHost for SystemHost {
             .map(|w| w.driver)
             .ok_or_else(no_wifi)?;
         self.network.save(&file.ssid, &file.psk, &driver).await
+    }
+
+    async fn link_may_drop(&self) -> bool {
+        link_may_drop().await
+    }
+
+    async fn on_fleet_network(&self) -> bool {
+        self.network.is_active().await
+    }
+
+    async fn network_in_range(&self, ssid: &str) -> bool {
+        self.network.in_range(ssid).await
+    }
+
+    async fn activate_network(&self) -> Result<(), String> {
+        self.network.activate().await
     }
 
     async fn write_config(&self, key: &str, value: serde_json::Value) -> Result<(), String> {
@@ -159,13 +172,6 @@ async fn hold_secret(radio: &JoinRadio) -> bool {
             false
         }
     }
-}
-
-/// Whether this drone may lose one of its links for a moment now.
-async fn link_may_drop() -> bool {
-    let sock = ados_protocol::paths::state_sock();
-    let state = ados_protocol::armed::read_state_snapshot(&sock, STATE_TIMEOUT).await;
-    ados_protocol::armed::link_may_drop(state)
 }
 
 /// Name this host `name`, in `/etc/hosts` and on the network too.

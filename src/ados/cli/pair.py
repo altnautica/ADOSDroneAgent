@@ -15,15 +15,20 @@ from __future__ import annotations
 import platform
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 import click
 
 from ados.cli import _agent_http, _ansi
+from ados.cli._doctor_checks import PAIR_BESIDE_ROUTER
+from ados.core.paths import ADOS_ETC_DIR, SECRETS_DIR
 
 # The local-bind rendezvous can run up to ~120s; give the HTTP call headroom.
 _WFB_BIND_TIMEOUT = 130.0
 _IPV4 = re.compile(r"//(\d{1,3}(?:\.\d{1,3}){3})")
+#: With both, drones may join over the operator's router.
+ROUTER_FLEET_FILES = (SECRETS_DIR / "fleet-station.key", ADOS_ETC_DIR / "fleet-router-passphrase")
 
 
 def _req(method: str, path: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
@@ -126,6 +131,17 @@ def _pair_status() -> tuple[int, dict[str, Any]]:
     return _req("GET", "/api/v1/setup/status")
 
 
+def _may_exist(path: Path) -> bool:
+    """Only a file known to be absent says no, as the agent judges it."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def _show_pair_info(theme: _ansi.Theme) -> None:
     scode, status = _pair_status()
     if scode == 0:
@@ -143,7 +159,11 @@ def _show_pair_info(theme: _ansi.Theme) -> None:
             f"{theme.dim('this agent is connected to Mission Control')}"
         )
     else:
-        if hosts:
+        if all(map(_may_exist, ROUTER_FLEET_FILES)):
+            # The agent then refuses to be paired from any local network.
+            out.append("  Drones can join over the router, so its network cannot pair this station.")
+            out.append(f"  {PAIR_BESIDE_ROUTER}")
+        elif hosts:
             for host in hosts:
                 out.append(
                     f"  {arrow}  {theme.dim('Add in Mission Control:')} {theme.bold(host)}"

@@ -1,5 +1,5 @@
-//! What the fleet flags (`--hotspot*`, `--country`, `--join-file`) accept, and
-//! which profile each belongs to.
+//! What the fleet flags (`--hotspot*`, `--fleet-router-*`, `--country`,
+//! `--join-file`) accept, and which profile each belongs to.
 
 use super::{Args, ParseError};
 
@@ -36,6 +36,12 @@ fn usable_ssid(ssid: &str) -> bool {
         && !ssid.chars().any(char::is_control)
 }
 
+/// Whether `ssid` can name the operator's router. Every reader trims it, so a
+/// name with a space at either end would become another network's.
+fn usable_router_ssid(ssid: &str) -> bool {
+    (1..=32).contains(&ssid.len()) && ssid.trim() == ssid && !ssid.chars().any(char::is_control)
+}
+
 impl Args {
     /// Check the fleet flags against each other and normalize `--country`.
     pub(super) fn check_fleet_flags(&mut self) -> Result<(), ParseError> {
@@ -53,6 +59,19 @@ impl Args {
                 return conflict(format!(
                     "--hotspot-ssid {ssid:?} cannot be used: the name must start with \
                      {SSID_PREFIX} and be at most 32 bytes"
+                ));
+            }
+        }
+        if self.fleet_router_ssid.is_some() != self.fleet_router_pass_file.is_some() {
+            return conflict(
+                "--fleet-router-ssid and --fleet-router-pass-file are needed together".into(),
+            );
+        }
+        if let Some(ssid) = self.fleet_router_ssid.as_deref() {
+            if !usable_router_ssid(ssid) {
+                return conflict(format!(
+                    "--fleet-router-ssid {ssid:?} cannot be used: the name must be 1 to 32 bytes, \
+                     with no control characters and no space at either end"
                 ));
             }
         }
@@ -75,6 +94,12 @@ pub fn fleet_flags_conflict(args: &Args, profile: &str) -> Option<String> {
         return Some(format!(
             "--hotspot is for a ground station, and this install is a {profile}. \
              Add --profile ground_station, or drop the --hotspot flags."
+        ));
+    }
+    if args.fleet_router_ssid.is_some() && profile != "ground_station" {
+        return Some(format!(
+            "--fleet-router-ssid is for a ground station, and this install is a {profile}. \
+             Add --profile ground_station, or drop the --fleet-router flags."
         ));
     }
     if args.join_file.is_some() && profile != "drone" {
@@ -148,6 +173,42 @@ mod tests {
         }
     }
 
+    /// The router needs no hotspot, and stands beside one.
+    #[test]
+    fn a_router_is_named_with_its_passphrase_file() {
+        let router = [
+            "--fleet-router-ssid",
+            "Field Net",
+            "--fleet-router-pass-file",
+            "/root/router.pass",
+        ];
+        for hotspot in [&[][..], &["--hotspot"], &["--no-hotspot"]] {
+            let a = Args::parse(router.iter().chain(hotspot).copied()).unwrap();
+            assert_eq!(a.fleet_router_ssid.as_deref(), Some("Field Net"));
+            assert_eq!(
+                a.fleet_router_pass_file.as_deref(),
+                Some("/root/router.pass")
+            );
+            assert_eq!(fleet_flags_conflict(&a, "ground_station"), None);
+        }
+        assert!(refusal(&router[..2]).contains("needed together"));
+        assert!(refusal(&router[2..]).contains("needed together"));
+    }
+
+    #[test]
+    fn a_router_name_no_network_has_is_refused() {
+        let long = "x".repeat(33);
+        for ssid in ["", "a\nb", " Field", "Field ", long.as_str()] {
+            let argv = [
+                "--fleet-router-ssid",
+                ssid,
+                "--fleet-router-pass-file",
+                "/root/p",
+            ];
+            assert!(refusal(&argv).contains("1 to 32 bytes"), "{ssid:?}");
+        }
+    }
+
     #[test]
     fn only_an_assigned_country_code_is_accepted() {
         for bad in ["UK", "XX", "IND", "I", "00", "1N"] {
@@ -159,9 +220,18 @@ mod tests {
     #[test]
     fn each_flag_is_refused_on_the_wrong_profile() {
         let hotspot = Args::parse(["--hotspot"]).unwrap();
+        let router = Args::parse([
+            "--fleet-router-ssid",
+            "Field",
+            "--fleet-router-pass-file",
+            "/root/p",
+        ])
+        .unwrap();
         for profile in ["drone", "workstation", "compute", "visor"] {
-            let why = fleet_flags_conflict(&hotspot, profile).expect("refused");
-            assert!(why.contains("--profile ground_station"), "{why}");
+            for args in [&hotspot, &router] {
+                let why = fleet_flags_conflict(args, profile).expect("refused");
+                assert!(why.contains("--profile ground_station"), "{why}");
+            }
         }
         let join = Args::parse(["--join-file", "/media/usb/ados-join.json"]).unwrap();
         for profile in ["ground_station", "workstation", "compute", "visor"] {

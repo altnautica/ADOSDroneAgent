@@ -71,7 +71,7 @@
     },
     "settings": {
       "profileBlurb": "What this node is and what it is called.",
-      "networkBlurb": "The networks this node joins, the hotspot it opens, and the order it uses them in.",
+      "networkBlurb": "The networks this node joins and in which order, the hotspot it opens, and the router its drones use.",
       "cellularBlurb": "Modem state, APN and data cap.",
       "macPinBlurb": "Keeps a network adapter's address the same across restarts.",
       "discoveryBlurb": "How this node announces itself, and the names and addresses that reach it.",
@@ -858,6 +858,31 @@
       "disableTitle": "Turn the hotspot off?",
       "disableBody": "Phones and laptops joined to the hotspot lose their connection, this page too if you reached it over the hotspot.",
       "hotspotUnread": "Could not read the hotspot from this node."
+    },
+    "fleetRouter": {
+      "title": "Fleet router",
+      "help": "Drones can join over an ordinary Wi-Fi router as well as over this node's hotspot. Connect this computer to the router with a network cable. The router's Wi-Fi has to use WPA2, and its network the mask 255.255.255.0.",
+      "enabled": "Use a router",
+      "opensComputer": "This also opens this ground station to other devices on the router's network, because the drones have to reach it. It restarts once.",
+      "ssid": "Wi-Fi name",
+      "ssidMissing": "Enter the router's Wi-Fi name.",
+      "ssidInvalid": "The name can have 1 to 32 bytes and no space at its start or end.",
+      "passphrase": "Passphrase",
+      "passphraseSet": "A passphrase is set. Leave this empty to keep it.",
+      "passphraseMissing": "Enter the router's Wi-Fi passphrase.",
+      "passphraseInvalid": "The passphrase has 8 to 63 plain letters, digits and symbols, and no space at its start or end.",
+      "port": "Wired port to the router",
+      "portAuto": "Find it automatically",
+      "portOption": "{{name}} ({{addr}})",
+      "portNoAddress": "no address",
+      "portGone": "{{mac}} (not found)",
+      "address": "This computer's address",
+      "reserve": "Reserve this address in the router.",
+      "offTitle": "Turn the fleet router off?",
+      "offBody": "New drones can no longer join over the router, and a drone on it cannot come back once it loses its connection.",
+      "offConfirm": "Turn off",
+      "readFailed": "Could not read the fleet router from this node.",
+      "notHere": "This is a personal computer. Set its networks in its own system settings."
     },
     "cellular": {
       "modemEnabled": "Modem enabled.",
@@ -1979,7 +2004,7 @@
     "stale": "Not updating. These readings are {{age}} old.",
     "readFailed": "Could not read the fleet from this ground station.",
     "empty": "No drones have joined yet. Press Add drones to download the file they join with.",
-    "noHotspot": "No hotspot radio is running. Plug in a Wi-Fi adapter that can host a 5 GHz network and turn the hotspot on.",
+    "noHotspot": "No hotspot radio is running. Plug in a Wi-Fi adapter that can host a 5 GHz network and turn the hotspot on, or set up a fleet router under Settings, Network.",
     "count": {
       "drones": "Drones",
       "wifi": "Wi-Fi",
@@ -1998,6 +2023,17 @@
       "title": "Hotspot {{id}}",
       "stations": "Drones and devices connected",
       "stationsOf": "{{name}}, devices connected"
+    },
+    "router": {
+      "title": "Fleet router",
+      "ssid": "Wi-Fi name",
+      "address": "This computer's address",
+      "ap": "Access point {{bssid}}",
+      "drones_one": "{{count}} drone",
+      "drones_other": "{{count}} drones",
+      "lowered_one": "video lowered {{count}} step",
+      "lowered_other": "video lowered {{count}} steps",
+      "noDrones": "No drones on the router."
     },
     "radio": {
       "title": "Radio channel {{channel}}",
@@ -2024,10 +2060,11 @@
       "boxes": "Boxes",
       "lastSeen": "Last seen"
     },
-    "lossHelp": "The share of Wi-Fi frames to this drone that had to be sent again in the last two seconds. Over 30%, the ground station lowers its video.",
+    "lossHelp": "The share of Wi-Fi frames that had to be sent again in the last two seconds. A drone on the hotspot gets less video over 30%. A drone on the router reports its own share.",
     "link": {
       "wifi": "Wi-Fi",
       "wifiOn": "Wi-Fi {{id}}",
+      "router": "Router",
       "radio": "Radio",
       "radioOn": "Radio {{channel}}",
       "moving": "Changing channel",
@@ -2058,6 +2095,13 @@
       "newFile": "Download a new file",
       "newTitle": "Download a new join file?",
       "newBody": "The file you downloaded before stops working. Drones that already joined stay.",
+      "over": "Drones join over:",
+      "network": {
+        "hotspot": "Hotspot",
+        "router": "Router"
+      },
+      "holds": "The file holds the Wi-Fi name {{ssid}}.",
+      "download": "Download the file",
       "newFailed": "Could not make a join file.",
       "downloaded": "ados-join.json downloaded",
       "revoke": "Revoke",
@@ -2773,9 +2817,10 @@
       },
       "hotspot": {
         "title": "Hotspot",
-        "summary": "The Wi-Fi network this node opens",
+        "summary": "The Wi-Fi network this node opens, and the router its drones use",
         "applySlide": "Slide to turn the hotspot on",
-        "disableSlide": "Slide to turn the hotspot off"
+        "disableSlide": "Slide to turn the hotspot off",
+        "routerElsewhere": "Set the router up in Mission Control, on this node's dashboard or with <code>ados network router</code>."
       },
       "uplink": {
         "title": "Uplink",
@@ -3204,6 +3249,7 @@
       "battery": "Battery {{pct}}",
       "link": {
         "wifi": "Wi-Fi",
+        "router": "Router",
         "rtl": "Radio",
         "none": "Offline"
       },

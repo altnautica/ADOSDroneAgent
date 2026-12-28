@@ -26,6 +26,9 @@ pub struct Fleet {
     pub summary: Summary,
     #[serde(default)]
     pub hotspots: Vec<Hotspot>,
+    /// The Wi-Fi router the fleet also runs over; `None` while it is off.
+    #[serde(default)]
+    pub router: Option<Router>,
     #[serde(default)]
     pub radio_groups: Vec<RadioGroup>,
     #[serde(default)]
@@ -69,6 +72,36 @@ pub struct Hotspot {
     pub busy_pct: Option<f64>,
 }
 
+/// The fleet's Wi-Fi router.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default)]
+pub struct Router {
+    pub ssid: String,
+    /// The ground station's own address on it.
+    pub addr: Option<String>,
+    /// Why drones cannot use it, in the ground station's own words.
+    pub problem: Option<String>,
+    pub aps: Vec<RouterAp>,
+}
+
+/// One access point of the router, as its drones report it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default)]
+pub struct RouterAp {
+    pub bssid: String,
+    pub drones: u32,
+    /// How many quality steps its drones send less because of it.
+    pub down: u32,
+}
+
+impl RouterAp {
+    /// The end of its BSSID, which tells the access points of one router apart.
+    pub fn label(&self) -> &str {
+        let cut = self.bssid.len().saturating_sub(5);
+        self.bssid.get(cut..).unwrap_or(&self.bssid)
+    }
+}
+
 /// One long-range radio channel and the adapters on it.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default)]
@@ -98,6 +131,8 @@ pub struct Member {
     pub name: String,
     pub bearer: Bearer,
     pub ap_id: Option<String>,
+    /// Its Wi-Fi is the router's, not one of the hotspots'.
+    pub via_router: bool,
     pub group: Option<String>,
     /// It is changing its radio group, whoever asked for it.
     pub moving: bool,
@@ -178,12 +213,13 @@ impl Member {
         }
     }
 
-    /// `Wi-Fi A`, `RTL g1`, `offline`, or `moving` between radio groups.
+    /// `Wi-Fi A`, `Router`, `RTL g1`, `offline`, or `moving` between radio groups.
     pub fn link(&self) -> String {
         if self.moving {
             return "moving".into();
         }
         let (word, id) = match self.bearer {
+            Bearer::Wifi if self.via_router => return "Router".into(),
             Bearer::Wifi => ("Wi-Fi", self.ap_id.as_deref()),
             Bearer::Rtl => ("RTL", self.group.as_deref()),
             Bearer::None => return "offline".into(),

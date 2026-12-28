@@ -74,6 +74,23 @@ def test_invite_writes_a_private_file_and_never_prints_its_secrets(station) -> N
     }
 
 
+@pytest.mark.parametrize("network", ["hotspot", "router"])
+def test_invite_sends_the_network_and_names_the_one_in_the_file(station, network) -> None:
+    station.on("POST", f"{FLEET}/invite", {**JOIN_FILE, "ssid": "Field"})
+    result = run("invite", "--network", network)
+    assert result.exit_code == 0, result.output
+    assert station.sent("POST", f"{FLEET}/invite") == [
+        {"hours": 24, "max_uses": 24, "network": network}
+    ]
+    assert 'the passphrase of "Field"' in result.output
+    assert "hotspot" not in result.output
+
+
+def test_invite_refuses_an_unknown_network(station) -> None:
+    assert run("invite", "--network", "radio").exit_code == 2
+    assert station.calls == []
+
+
 def test_invite_refuses_to_overwrite_before_it_ends_the_previous_invite(station) -> None:
     Path("ados-join.json").write_text("keep")
     result = run("invite")
@@ -110,6 +127,42 @@ def test_list_is_ok_when_every_drone_is_connected(station) -> None:
 def test_list_exits_3_when_something_is_not_right(station, doc) -> None:
     station.on("GET", f"{FLEET}/members", doc)
     assert run("list").exit_code == 3
+    assert run("list", "--json").exit_code == 3
+
+
+ROUTER = {
+    "addr": "192.168.50.10",
+    "aps": [
+        {"bssid": "02:00:00:00:01:01", "down": 0, "drones": 5, "id": "router-020000000101"},
+        {"bssid": "02:00:00:00:01:02", "down": 0, "drones": 1, "id": "router-020000000102"},
+    ],
+    "problem": None,
+    "ssid": "Field",
+}
+
+
+def test_list_shows_the_router_and_who_is_on_it(station) -> None:
+    on_radio = member(4, "west", bearer="rtl", ap_id=None, group="g1", via_router=True)
+    members = (member(1, "north"), member(3, "south", ap_id=None, via_router=True), on_radio)
+    station.on("GET", f"{FLEET}/members", {**document(*members), "router": ROUTER})
+    result = run("list")
+    assert result.exit_code == 0, result.output
+    assert (
+        'Router "Field": this station is 192.168.50.10, '
+        "5 drones on access point 02:00:00:00:01:01, "
+        "1 drone on access point 02:00:00:00:01:02\n"
+    ) in result.output
+    assert "WiFi a" in result.output and "WiFi router" in result.output
+    assert "radio g1" in result.output
+    assert json.loads(run("list", "--json").output)["router"] == ROUTER
+
+
+def test_list_exits_3_when_the_router_cannot_be_used(station) -> None:
+    broken = {**ROUTER, "addr": None, "aps": [], "problem": "Check the cable."}
+    station.on("GET", f"{FLEET}/members", {**document(member(1, "north")), "router": broken})
+    result = run("list")
+    assert result.exit_code == 3
+    assert 'Router "Field": Check the cable.' in result.output
     assert run("list", "--json").exit_code == 3
 
 
@@ -312,6 +365,10 @@ def test_a_drone_node_is_refused_in_plain_words(station, args) -> None:
     ("answer", "words"),
     [
         ((409, {"error": "E_X", "detail": "The hotspot is off."}), "The hotspot is off."),
+        (
+            (409, {"detail": {"error": {"code": "E_ROUTER_NOT_READY", "message": "No cable."}}}),
+            "No cable.",
+        ),
         ((404, {"detail": "Not Found"}), "ados update"),
         ((500, {"detail": {"error": {"code": "E_Y"}}}), "E_Y"),
     ],

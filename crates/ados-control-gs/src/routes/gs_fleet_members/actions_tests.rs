@@ -114,8 +114,33 @@ fn a_move_is_refused_with_the_reason() {
         assert!(go(&member, to).is_err(), "{to}");
     }
     member.armed = Some(true);
-    assert!(go(&member, "d").unwrap_err().contains("armed"));
+    let armed = Stays::Because("The drone is armed. Disarm it to move it.".into());
+    assert_eq!(go(&member, "d"), Err(armed));
     member.armed = None;
     member.bearer = Bearer::Rtl;
     assert!(go(&member, "d").is_err());
+}
+
+#[tokio::test]
+async fn a_drone_on_the_router_goes_to_no_hotspot() {
+    let radios = vec![hotspot("a", true), hotspot("b", true)];
+    let via_router = |slot: u8| FleetMember {
+        via_router: true,
+        slot,
+        ..member_on(&format!("drone-{slot:04}"), Bearer::Wifi)
+    };
+    // It is told so before anything that would change by waiting.
+    let mut member = via_router(1);
+    member.armed = Some(true);
+    assert_eq!(destination(&member, &radios, "a"), Err(Stays::OnRouter));
+    let refusal = on_router();
+    assert_eq!(refusal.status(), StatusCode::CONFLICT);
+    let body = axum::body::to_bytes(refusal.into_body(), 4096).await;
+    let body: Value = serde_json::from_slice(&body.unwrap()).unwrap();
+    assert_eq!(body["detail"]["error"]["code"], "E_ON_ROUTER");
+
+    // Nor do they count when the hotspots are evened out.
+    let members = [on("a", 1, 2), (3..9).map(via_router).collect()].concat();
+    let (_, asked) = run(&fleet(members, radios), |_| Asked::Moving).await;
+    assert_eq!(asked, [("drone-0002".into(), "bssid-b".into())]);
 }

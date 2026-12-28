@@ -11,17 +11,35 @@ use ados_protocol::fleet_join::{
 };
 use ados_protocol::loopback_http::{exchange, Request};
 
-use super::{files, JoinHost, Joiner, Proof, Station};
+use super::{files, JoinHost, Joiner};
 
 /// How long the ground station has to take the connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 const UNKNOWN_KEY: &str = "This ground station cannot read this drone's join. It was set up again since the join file was made, or it is another one. Create a new join file and copy it to the drone.";
 
+/// The ground station a drone asks.
+pub(super) struct Station<'a> {
+    pub(super) addr: Ipv4Addr,
+    /// Its public key, as the join file names it.
+    pub(super) key: &'a str,
+}
+
+/// What a drone shows for itself.
+pub(super) struct Proof<'a> {
+    /// The key to register.
+    pub(super) api_key: &'a str,
+    pub(super) token: &'a str,
+    /// The key registered before.
+    pub(super) registered_key: Option<String>,
+}
+
 /// How the ground station answered.
 pub(super) enum Reply {
     Admitted(JoinAnswer),
     Refused(String),
+    /// Something answered that did not prove to be the ground station.
+    Unsealed(String),
     Silent,
 }
 
@@ -92,18 +110,18 @@ impl<H: JoinHost> Joiner<H> {
     }
 }
 
-/// An answer nobody sealed. Anyone on the hotspot may have sent it, so only the
+/// An answer nobody sealed. Anyone on the network may have sent it, so only the
 /// refusals the ground station does send that way are told apart, in this
 /// drone's own words. They change nothing but the status.
 fn unsealed(gs_addr: Ipv4Addr, body: &[u8]) -> Reply {
     let refusal = serde_json::from_slice::<JoinRefusal>(body).ok();
     match refusal.as_ref().map(|refusal| refusal.error.as_str()) {
         Some(E_JOIN_CHALLENGE) => Reply::Silent,
-        Some(E_JOIN_SEAL) => Reply::Refused(UNKNOWN_KEY.into()),
-        Some(E_JOIN_BUSY) => Reply::Refused(
+        Some(E_JOIN_SEAL) => Reply::Unsealed(UNKNOWN_KEY.into()),
+        Some(E_JOIN_BUSY) => Reply::Unsealed(
             "The ground station refused this drone too often. It asks again by itself.".into(),
         ),
-        _ => Reply::Refused(format!(
+        _ => Reply::Unsealed(format!(
             "{gs_addr} does not answer like this drone's ground station."
         )),
     }

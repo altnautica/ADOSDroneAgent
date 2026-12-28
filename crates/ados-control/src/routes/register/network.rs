@@ -3,6 +3,7 @@
 use crate::front::FrontState;
 use crate::routes::{
     mac_adapters, mac_pin, network_client_read, network_fleet_ap, network_fleet_leave,
+    network_fleet_station,
 };
 use ados_control_core::network_write;
 use ados_control_core::routes::table::Routes;
@@ -43,6 +44,11 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
     .post_typed(
         "/api/v1/network/fleet-leave",
         network_fleet_leave::post_fleet_leave,
+    )
+    // The new address of its ground station, sent by that station.
+    .post_typed(
+        "/api/v1/network/fleet-station",
+        network_fleet_station::post_fleet_station,
     )
     // MAC pinning: the per-adapter verdicts, and the pin (POST) and clear
     // (DELETE) that merge the mac_pin config the supervisor reconciler reads.

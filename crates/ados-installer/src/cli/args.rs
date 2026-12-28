@@ -133,10 +133,17 @@ pub struct Args {
     /// `--hotspot-pass-file <path>` — a file holding the hotspot passphrase, so
     /// the secret never sits in this process's argv.
     pub hotspot_pass_file: Option<String>,
+    /// `--fleet-router-ssid <v>` — the network name of the operator's own Wi-Fi
+    /// router, for the fleet's drones to join. Turns the fleet router on, beside
+    /// the hotspot or without it.
+    pub fleet_router_ssid: Option<String>,
+    /// `--fleet-router-pass-file <path>` — a file holding that router's
+    /// passphrase.
+    pub fleet_router_pass_file: Option<String>,
     /// `--country <CC>` — the operating region to pin, in upper case.
     pub country: Option<String>,
     /// `--join-file <path>` — the join file that puts this drone on a ground
-    /// station's hotspot and in its fleet.
+    /// station's hotspot or router and in its fleet.
     pub join_file: Option<String>,
     /// `--tile-pack <url|path>` — a PMTiles field tile pack to place in the
     /// ground station's tiles directory (`/var/ados/tiles`), downloaded from a

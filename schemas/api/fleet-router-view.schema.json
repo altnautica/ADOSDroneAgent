@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "RouterPort": {
+      "description": "One wired port of this computer.",
+      "properties": {
+        "addr": {
+          "description": "Its first private address, `null` without one.",
+          "format": "ipv4",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mac": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "addr",
+        "mac",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The router as this station sees it. Fields in sorted wire order.",
+  "properties": {
+    "addr": {
+      "description": "This station's address on the router, `null` while it has none or the\nrouter is switched off.",
+      "format": "ipv4",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "iface": {
+      "description": "The wired port the router was found on.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "interface": {
+      "description": "The MAC address of the port the operator chose; empty for automatic.",
+      "type": "string"
+    },
+    "passphrase_set": {
+      "description": "Whether a passphrase is kept. The passphrase itself is never answered.",
+      "type": "boolean"
+    },
+    "ports": {
+      "description": "Every wired port of this computer.",
+      "items": {
+        "$ref": "#/$defs/RouterPort"
+      },
+      "type": "array"
+    },
+    "problem": {
+      "description": "Why drones cannot use the router, in words an operator can act on.\n`null` while it is switched off.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ssid": {
+      "type": "string"
+    },
+    "warnings": {
+      "description": "What the operator should do besides, such as reserving the address.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "addr",
+    "enabled",
+    "iface",
+    "interface",
+    "passphrase_set",
+    "ports",
+    "problem",
+    "ssid",
+    "warnings"
+  ],
+  "title": "FleetRouterView",
+  "type": "object"
+}

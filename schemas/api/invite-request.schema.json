@@ -1,4 +1,21 @@
 {
+  "$defs": {
+    "InviteNetwork": {
+      "description": "A network drones can join the fleet over.",
+      "oneOf": [
+        {
+          "const": "hotspot",
+          "description": "This station's own hotspot.",
+          "type": "string"
+        },
+        {
+          "const": "router",
+          "description": "The operator's Wi-Fi router.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The `POST /fleet/invite` body.",
@@ -23,6 +40,17 @@
         "integer",
         "null"
       ]
+    },
+    "network": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InviteNetwork"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Which network the drones join. Absent: the operator's router while it is\nswitched on, else the hotspot."
     }
   },
   "title": "InviteRequest",

@@ -1,5 +1,5 @@
-//! The ground station's fleet: one document with every hotspot, every radio group
-//! and every drone, built once a second.
+//! The ground station's fleet: one document with every hotspot, the operator's
+//! Wi-Fi router, every radio group and every drone, built once a second.
 //!
 //! * `GET /fleet/members` serves it; the `fleet-members` sidecar carries the
 //!   same body to the other processes on the box, and is written again as soon as
@@ -20,9 +20,11 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
+use ados_control_core::config::PairingConfig;
 use ados_control_core::probe::offload;
 use ados_control_core::routes::detail;
 use ados_control_core::routes::error::coded;
+use ados_control_core::state::AppState;
 use ados_groundlink::{FleetRegistry, FleetSlot, FLEET_REGISTRY_PATH};
 use ados_link_model::encoder::VideoTier;
 use ados_link_model::fleet_members::{FleetMember, FleetMembers};
@@ -45,6 +47,8 @@ mod neighbours;
 mod poll;
 mod radio;
 pub mod removal;
+mod router;
+mod station_addr;
 pub mod task;
 mod video;
 mod window;
@@ -58,12 +62,18 @@ pub fn fleet_control() -> Arc<FleetControl> {
     Arc::clone(&CONTROL)
 }
 
+/// The id this station has in its drones' memberships.
+pub(crate) fn gs_device_id(state: &AppState) -> String {
+    let configured = PairingConfig::cached(&state.pairing_paths.config);
+    ados_protocol::identity::device_id(Some(configured.agent.device_id.as_str()))
+}
+
 /// Unix milliseconds now.
 fn now_ms() -> u64 {
     (crate::linked_peers::now_unix_secs() * 1000.0) as u64
 }
 
-/// Whether a drone on this ground station's hotspot counts as armed, on what
+/// Whether a drone that joined over Wi-Fi counts as armed, on what
 /// each drone says itself. The armed interlock asks it beside the relayed
 /// MAVLink.
 pub fn hotspot_drone_armed() -> bool {

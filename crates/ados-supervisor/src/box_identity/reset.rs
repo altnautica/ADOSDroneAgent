@@ -61,6 +61,8 @@ impl BoxFiles {
             etc("fleet-join.key"),
             // The hotspot passphrase made up for the old box.
             etc("ap-passphrase"),
+            // The passphrase of the router the old box was wired to.
+            etc("fleet-router-passphrase"),
             // The key its flight controller was enrolled with.
             etc("mavlink-signing.key"),
             // The radio key both ends of a bind hold.

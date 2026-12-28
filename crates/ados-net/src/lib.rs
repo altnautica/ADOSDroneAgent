@@ -14,6 +14,8 @@ pub mod config;
 pub mod daemon;
 pub mod data_cap;
 pub mod firewall;
+pub mod fleet_router;
+pub mod iw;
 pub mod iw_scan;
 pub mod managers;
 pub mod nmcli;

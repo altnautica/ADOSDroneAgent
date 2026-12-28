@@ -125,7 +125,7 @@ async fn the_radio_key_comes_with_the_slot_and_never_holds_up_the_join() {
 }
 
 #[tokio::test]
-async fn a_drone_on_the_hotspot_follows_a_replaced_radio_key() {
+async fn a_drone_on_the_network_follows_a_replaced_radio_key() {
     let b = bench().await;
     b.answers(admitted(Some(1)));
     b.join_file("ground-0001").store(&b.paths.pending).unwrap();
@@ -200,6 +200,34 @@ async fn a_refresh_that_comes_after_a_removal_asks_and_writes_nothing() {
     assert!(!b.pairing().paired && !b.paths.membership.exists());
 }
 
+/// `ados-control` writes the ground station's new address under the same lock.
+#[tokio::test]
+async fn a_refresh_keeps_the_new_address_of_the_ground_station() {
+    let b = bench().await;
+    b.join_file("ground-0001").store(&b.paths.pending).unwrap();
+    let mut joiner = b.joiner();
+    joiner.step().await;
+    joiner.registered_at = Instant::now().checked_sub(REFRESH).unwrap();
+    let change = pairing_store::lock_writers(&b.paths.pairing).await.unwrap();
+    let refresh = tokio::spawn(async move {
+        let status = joiner.step().await;
+        (joiner, status)
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let moved = FleetMembership {
+        gs_addr: Ipv4Addr::new(192, 168, 4, 2),
+        ..FleetMembership::load(&b.paths.membership).unwrap()
+    };
+    moved.store(&b.paths.membership).unwrap();
+    drop(change);
+    let (mut joiner, status) = refresh.await.unwrap();
+    assert_eq!(status.unwrap().state, JoinState::Joined);
+    assert_eq!(b.asked(), 1);
+    joiner.step().await;
+    assert_eq!(b.asked(), 2);
+    assert_eq!(FleetMembership::load(&b.paths.membership), Some(moved));
+}
+
 /// While the link was down the ground station may have given the address to
 /// another drone.
 #[tokio::test]
@@ -246,4 +274,32 @@ async fn a_radio_on_another_stations_fleet_keeps_its_slot() {
     b.join_file("ground-0001").store(&b.paths.pending).unwrap();
     b.joiner().step().await;
     assert!(slot_writes(&b) > 0);
+}
+
+#[tokio::test]
+async fn an_armed_drone_moves_to_its_radio_later() {
+    let b = bench().await;
+    b.machine().may_move = false;
+    b.join_file("ground-0001").store(&b.paths.pending).unwrap();
+    let mut joiner = b.joiner();
+    joiner.step().await;
+    b.machine().may_move = true;
+    joiner.step().await;
+    joiner.step().await;
+    assert_eq!(b.machine().settled.len(), 2, "asked until it moved");
+    drop(b.dir);
+}
+
+#[tokio::test]
+async fn a_slot_no_drone_can_fly_on_changes_nothing() {
+    let b = bench().await;
+    b.answers(JoinReply::Admitted(JoinAnswer {
+        slot: 0,
+        bssid: None,
+        radio: None,
+    }));
+    b.join_file("ground-0001").store(&b.paths.pending).unwrap();
+    let status = b.joiner().step().await.unwrap();
+    assert_eq!(status.state, JoinState::Joining);
+    assert!(b.paths.pending.exists() && !b.pairing().paired);
 }

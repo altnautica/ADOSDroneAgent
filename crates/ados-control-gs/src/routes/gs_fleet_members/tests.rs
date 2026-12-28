@@ -24,6 +24,7 @@ use super::poll::Telemetry;
 use super::radio::{RadioFacts, RadioPeer};
 use super::video::VideoSampler;
 
+mod router;
 mod signing;
 pub(crate) use signing::signing_drone;
 
@@ -70,11 +71,9 @@ pub(crate) fn carried_by_radio(control: &FleetControl, count: u8, mcs: u8) {
 fn said(armed: Option<bool>, system_id: u8, at_ms: u64) -> Telemetry {
     Telemetry {
         armed,
-        battery_pct: None,
-        phase: None,
         system_id: Some(system_id),
-        system_id_note: None,
         at_ms,
+        ..Default::default()
     }
 }
 
@@ -135,11 +134,7 @@ fn after_a_restart_an_unheard_hotspot_drone_counts_as_armed() {
     };
     let slots = [hotspot(1, "drone-0001"), hotspot(2, "drone-0002")];
     control.settle(&FleetPolicy::default(), &slots, &|_| false);
-    control.publish(Composed {
-        doc: FleetMembers::default(),
-        by_radio: Vec::new(),
-        phases: Vec::new(),
-    });
+    control.publish(Composed::default());
     let say = |id: &str| control.record_telemetry(id, said(Some(false), 1, 0));
     say("drone-0001");
     assert!(control.any_armed(start), "the other one may be flying");
@@ -213,10 +208,12 @@ fn a_document_says_how_each_drone_is_reached_and_null_for_the_rest() {
         ids: &ids,
         reserved: &[],
         radios: &[radio("a", Some("wlan1")), radio("b", None)],
+        router: None,
         air: &air,
         macs: &macs,
         on_wifi: &|id| id == "drone-0001",
         telemetry: &telemetry,
+        tracks: &HashMap::new(),
         radio: &radio_facts,
         groups: Some(&groups),
         video: &VideoSampler::default(),
@@ -286,6 +283,7 @@ fn a_read_shows_a_request_at_once_and_a_removed_drone_is_forgotten() {
         doc,
         by_radio: vec![MemberVideo::default()],
         phases: vec![None],
+        ..Default::default()
     });
     carry(&control, "drone-0001", Bearer::Wifi);
     control.pin("drone-0001", Some(VideoTier::Low));
@@ -330,6 +328,7 @@ fn a_drone_taking_its_number_says_so_in_the_list() {
             },
             by_radio: vec![MemberVideo::default()],
             phases: vec![None],
+            ..Default::default()
         });
         let view = |c: &FleetControl| c.view().unwrap().members[0].link_note.clone();
         assert_eq!(view(&control), view(&control), "every read says the same");

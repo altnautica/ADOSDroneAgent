@@ -54,7 +54,8 @@ fn plural(n: usize) -> &'static str {
 }
 
 /// Where `m` could go: every other hotspot and radio group that is up, as a
-/// label and the body that asks for it.
+/// label and the body that asks for it. A drone on the router does not know
+/// the hotspots' network, so only the radio groups are left for it.
 fn move_targets(fleet: &Fleet, m: &Member) -> Vec<(String, Value)> {
     let here = |bearer, id: &Option<String>, other: &str| {
         m.bearer == bearer && id.as_deref() == Some(other)
@@ -63,7 +64,7 @@ fn move_targets(fleet: &Fleet, m: &Member) -> Vec<(String, Value)> {
     let hotspots = fleet
         .hotspots
         .iter()
-        .filter(|h| h.up && !here(Bearer::Wifi, &m.ap_id, &h.id))
+        .filter(|h| h.up && !m.via_router && !here(Bearer::Wifi, &m.ap_id, &h.id))
         .map(|h| {
             let label = format!("Hotspot {}{}", radio_label(&h.id), channel(h.channel));
             (label, json!({ "ap_id": h.id }))
@@ -186,6 +187,15 @@ impl FleetTab {
         ));
     }
 
+    /// Whether the selected drone has somewhere to move to. Only a drone on
+    /// the router loses the hint: for the others it depends on what is up.
+    pub fn can_move(&self) -> bool {
+        match (&self.fleet, self.selected_member()) {
+            (Some(fleet), Some(m)) if m.via_router => !move_targets(fleet, m).is_empty(),
+            _ => true,
+        }
+    }
+
     pub(super) fn pick_radio(&mut self, core: &mut Core) {
         let Some(m) = self.target(core) else { return };
         if Self::refuse(core, &m, "moving it") {
@@ -196,10 +206,12 @@ impl FleetTab {
             .as_ref()
             .map_or_else(Vec::new, |f| move_targets(f, &m));
         if targets.is_empty() {
-            core.toast(
-                ToastKind::Info,
-                "No other hotspot or radio group is up to move it to",
-            );
+            let why = if m.via_router {
+                "No other radio group is up, and a router drone takes no hotspot"
+            } else {
+                "No other hotspot or radio group is up to move it to"
+            };
+            core.toast(ToastKind::Info, why);
             return;
         }
         let note = if self.arm_unknown(core, &m) {

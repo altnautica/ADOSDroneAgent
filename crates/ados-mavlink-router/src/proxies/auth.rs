@@ -169,8 +169,8 @@ impl WsProxyAuth {
     /// - any other caller is admitted when the operator opened the raw edges
     ///   to the LAN;
     /// - otherwise, on an UNPAIRED node it is admitted only when enforcement
-    ///   is off (observe-only) and it is not on a hotspot that serves a fleet,
-    ///   and on a PAIRED node never.
+    ///   is off (observe-only) and it is not on a network the fleet's drones
+    ///   join, and on a PAIRED node never.
     ///
     /// The local address and interface in `arrival` decide a lifeline (see
     /// [`ados_protocol::pairing_posture::Arrival`]): a private-LAN peer is one

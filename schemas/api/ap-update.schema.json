@@ -20,7 +20,7 @@
           "type": "string"
         },
         "max_stations": {
-          "default": 15,
+          "default": 13,
           "description": "The most clients it accepts; the next one is turned away and joins\nanother radio.",
           "format": "uint32",
           "minimum": 0,

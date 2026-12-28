@@ -2,6 +2,7 @@
 //! it stands between two passes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -16,17 +17,19 @@ use ados_link_model::link_choice::Why;
 use ados_link_model::selection;
 use ados_protocol::armed::judgement::LOST_ARMED_HOLD;
 use parking_lot::{Mutex, RwLock};
+use tokio::sync::watch;
 
 use super::compose::{self, Composed};
 use super::lane::DroneHttp;
 use super::poll::Telemetry;
+use super::router::Track;
 use crate::routes::gs_fleet_bearer::air::{self, Cost, RadioDrone};
 use crate::routes::gs_fleet_bearer::balance::Balancer;
 use crate::routes::gs_fleet_bearer::{router_links, Board, Reading};
 use crate::routes::gs_fleet_detections::DetectionHub;
 use crate::routes::gs_fleet_focus::FocusTable;
 
-/// Said of a hotspot drone that takes only signed writes.
+/// Said of a drone on Wi-Fi that takes only signed writes.
 const SIGNS_NOTE: &str =
     "This drone accepts only signed changes, so its video quality cannot be changed from here.";
 
@@ -53,7 +56,7 @@ fn with_note(note: &str, link: Option<String>) -> String {
 pub(super) struct Listed {
     pub device_id: String,
     pub on_radio: bool,
-    /// Whether it joined the hotspot, so its agent can be asked.
+    /// Whether it joined over Wi-Fi, so its agent can be asked.
     pub on_hotspot: bool,
 }
 
@@ -86,6 +89,10 @@ pub struct FleetControl {
     /// The quality controller's tiers.
     tiers: RwLock<BTreeMap<String, VideoTier>>,
     telemetry: RwLock<HashMap<String, Telemetry>>,
+    /// How each drone's status polls went, also while it does not answer.
+    tracks: RwLock<HashMap<String, Track>>,
+    /// This station's address on the operator's router.
+    router_addr: watch::Sender<Option<Ipv4Addr>>,
     /// When this process began to follow the fleet.
     began: OnceLock<Instant>,
     /// When each hotspot drone last said it was armed. One that says it is
@@ -106,6 +113,26 @@ impl FleetControl {
             None => {}
         }
         self.telemetry.write().insert(id, said);
+    }
+
+    /// Have `note` add a poll to what is known of `device_id`'s link.
+    pub(super) fn track(&self, device_id: &str, note: impl FnOnce(&mut Track)) {
+        note(self.tracks.write().entry(device_id.into()).or_default());
+    }
+
+    pub(super) fn tracks(&self) -> HashMap<String, Track> {
+        self.tracks.read().clone()
+    }
+
+    /// This station has `addr` on the operator's router; `None` while it has none.
+    pub(super) fn set_router_addr(&self, addr: Option<Ipv4Addr>) {
+        self.router_addr
+            .send_if_modified(|held| std::mem::replace(held, addr) != addr);
+    }
+
+    /// This station's address on the operator's router, and every change of it.
+    pub(super) fn router_addr(&self) -> watch::Receiver<Option<Ipv4Addr>> {
+        self.router_addr.subscribe()
     }
 
     /// The fleet is followed from `now` on.
@@ -172,7 +199,15 @@ impl FleetControl {
         self.focus
             .lock()
             .settle(usize::from(policy.max_focus), listed);
-        self.bearers.lock().retain(listed);
+        {
+            let mut bearers = self.bearers.lock();
+            bearers.retain(listed);
+            // One that was moved off a hotspot and joined the router since has no
+            // hotspot to wait for.
+            for slot in slots.iter().filter(|s| s.via_router()) {
+                bearers.unpark(&slot.device_id);
+            }
+        }
         self.http.retain(listed);
         self.radio.write().says.retain(|id, _| listed(id));
         *self.pins.write() = slots
@@ -180,6 +215,7 @@ impl FleetControl {
             .filter_map(|s| Some((s.device_id.clone(), s.tier?)))
             .collect();
         self.telemetry.write().retain(|id, _| listed(id));
+        self.tracks.write().retain(|id, _| listed(id));
         self.armed_at.write().retain(|id, _| listed(id));
         self.flew_at.write().retain(|id, _| listed(id));
     }
@@ -318,6 +354,21 @@ impl FleetControl {
         pinned.or_else(|| self.tiers.read().get(device_id).copied())
     }
 
+    /// What `device_id` streams over Wi-Fi.
+    pub(super) fn wifi_tier(&self, device_id: &str, focused: bool) -> VideoTier {
+        if self.refuses_writes(device_id) {
+            // It goes on sending what it chose itself.
+            if let Some(sends) = self.http.sends(device_id) {
+                let watched = focused && sends.dual;
+                return if watched { VideoTier::Main } else { sends.tier };
+            }
+        }
+        match focused {
+            true => VideoTier::Main,
+            false => self.unfocused_tier(device_id).unwrap_or_default(),
+        }
+    }
+
     pub(super) fn is_focused(&self, device_id: &str) -> bool {
         self.focus
             .lock()
@@ -364,7 +415,7 @@ impl FleetControl {
             };
         }
         if member.bearer != Bearer::Wifi {
-            // These describe the hotspot link.
+            // These describe the Wi-Fi link.
             member.ap_id = None;
             member.signal_dbm = None;
             member.rx_mbps = None;
@@ -376,16 +427,11 @@ impl FleetControl {
         member.focus = focused.contains(id);
         member.tier_pinned = self.pins.read().contains_key(id);
         member.tier = match member.bearer {
-            Bearer::Wifi if member.focus => VideoTier::Main,
+            Bearer::Wifi => self.wifi_tier(id, member.focus),
             Bearer::Rtl => self.radio_tier(id).unwrap_or(VideoTier::Thumb),
-            _ => self.unfocused_tier(id).unwrap_or_default(),
+            Bearer::None => self.unfocused_tier(id).unwrap_or_default(),
         };
         if member.bearer == Bearer::Wifi && self.refuses_writes(id) {
-            // It goes on sending what it chose itself.
-            if let Some(sends) = self.http.sends(id) {
-                let watched = member.focus && sends.dual;
-                member.tier = if watched { VideoTier::Main } else { sends.tier };
-            }
             let link = member.link_note.take();
             member.link_note = Some(with_note(SIGNS_NOTE, link));
         }

@@ -17,7 +17,6 @@
 use std::path::Path as FsPath;
 use std::time::{Duration, Instant};
 
-use ados_control_core::config::PairingConfig;
 use ados_control_core::probe::offload;
 use ados_control_core::routes::detail;
 use ados_control_core::routes::error::coded;
@@ -35,7 +34,7 @@ use tokio::time::MissedTickBehavior;
 
 use super::actions::lane_to;
 use super::lane::{LanPeer, Lane};
-use super::{fleet_control, registered, FleetControl};
+use super::{fleet_control, gs_device_id, registered, FleetControl};
 use crate::linked_peers::{fresh_linked_peer_rows_in, now_unix_secs, LINKED_PEERS_SIDECAR};
 use crate::routes::gs_wfb_pair::fleet_registry_write;
 use crate::routes::wire::Reply;
@@ -177,10 +176,7 @@ fn verdict(
 /// What a drone needs to know to leave this fleet and no other: who asks, and
 /// the public name of the radio key to drop.
 fn leave_request(state: &AppState) -> Value {
-    let configured = PairingConfig::cached(&state.pairing_paths.config);
-    let gs_device_id =
-        ados_protocol::identity::device_id(Some(configured.agent.device_id.as_str()));
-    json!({ "gs_device_id": gs_device_id, "radio_key": radio_key() })
+    json!({ "gs_device_id": gs_device_id(state), "radio_key": radio_key() })
 }
 
 /// The public name of this station's radio key; `None` without one.

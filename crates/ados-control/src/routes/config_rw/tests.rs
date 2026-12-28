@@ -113,30 +113,39 @@ async fn a_write_coerces_a_string_to_the_field_type_and_persists_it() {
     assert_eq!(read["agent"]["name"], json!("gs-7"), "other keys survive");
 }
 
-/// The radios change through the access-point route, which the armed interlock
-/// covers; this one never stores them, whatever shape they come in.
+/// The radios and the router change through routes of their own, which the armed
+/// interlock covers; this one never stores them, whatever shape they come in.
 #[tokio::test]
-async fn hotspot_radios_are_refused_with_the_route_that_sets_them() {
+async fn settings_of_another_route_are_refused_with_its_name() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("config.yaml");
     let list = json!([{"id": "a", "channel": 149}]);
-    let named = |key: &str, (status, body): (StatusCode, Value)| {
+    let named = |key: &str, route: &str, (status, body): (StatusCode, Value)| {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(
             (&body["error"], &body["field"]),
             (&json!("E_INVALID"), &json!(key))
         );
         let message = body["message"].as_str().unwrap();
-        assert!(message.contains("PUT /api/v1/ground-station/network/ap"));
+        let route = format!("PUT /api/v1/ground-station/network/{route}");
+        assert!(message.ends_with(&route), "{message}");
     };
-    for (key, value) in [
-        ("network.hotspot.radios", list.clone()),
-        ("network.hotspot.radios", json!("[]")),
-        ("network.hotspot.radios.0.channel", json!(149)),
+    for (key, value, route) in [
+        ("network.hotspot.radios", list.clone(), "ap"),
+        ("network.hotspot.radios", json!("[]"), "ap"),
+        ("network.hotspot.radios.0.channel", json!(149), "ap"),
+        (
+            "network.fleet_router",
+            json!({"enabled": true}),
+            "fleet-router",
+        ),
+        ("network.fleet_router", json!("on"), "fleet-router"),
+        ("network.fleet_router.enabled", json!(true), "fleet-router"),
+        ("network.fleet_router.ssid", json!("Field"), "fleet-router"),
     ] {
-        named(key, body_of(put(&cfg, key, value.clone())).await);
+        named(key, route, body_of(put(&cfg, key, value.clone())).await);
         let many = [change("ui.theme", json!("light")), change(key, value)];
-        named(key, body_of(put_many(&cfg, &many)).await);
+        named(key, route, body_of(put_many(&cfg, &many)).await);
     }
     assert!(!cfg.exists(), "nothing is written");
 }

@@ -1,4 +1,4 @@
-//! The Fleet tab of a ground station: its hotspots and radio groups, every
+//! The Fleet tab of a ground station: its router, hotspots and radio groups, every
 //! drone it hosts with how that drone is reached and what it streams, and the
 //! actions on them.
 
@@ -17,6 +17,7 @@ use crate::worker::{Reply, Route};
 mod actions;
 mod focus;
 mod join_file;
+mod links;
 mod replies;
 mod view;
 

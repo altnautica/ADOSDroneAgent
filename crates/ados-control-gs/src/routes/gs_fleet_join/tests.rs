@@ -11,6 +11,7 @@ use tempfile::TempDir;
 use super::*;
 
 mod hostile;
+mod router;
 
 const NOW_MS: u64 = 1_800_000_000_000;
 const HOUR_MS: u64 = 3_600_000;
@@ -32,7 +33,7 @@ fn bench() -> Bench {
         dir.path().join("fleet.json"),
         dir.path().join("fleet-invite.json"),
         dir.path().join("secrets/station.key"),
-        GS,
+        || vec![GS],
         || vec!["02:00:00:00:00:0a".into(), "02:00:00:00:00:0b".into()],
         |_| Some(JoinRadio::new(&RADIO_KEY, 7, None)),
     );
@@ -45,11 +46,12 @@ fn bench() -> Bench {
 
 impl Bench {
     fn mint(&self, max_uses: u8) -> JoinFile {
-        let facts = HotspotFacts {
+        let facts = NetworkFacts {
             ssid: "ADOS-GS-FIELD".into(),
             psk: "correct horse".into(),
             country: "IN".into(),
             gs_device_id: "ground-0001".into(),
+            gs_addr: GS,
         };
         self.desk.mint(facts, 24, max_uses, NOW_MS).unwrap()
     }
@@ -67,7 +69,7 @@ impl Bench {
     ) -> Result<JoinAnswer, Refusal> {
         let addr = Ipv4Addr::new(192, 168, 4, host);
         self.desk
-            .admit(addr, request, &|_| false, live, &|_| false, now)
+            .admit((addr, GS), request, &|_| false, live, &|_| false, now)
     }
 
     /// The whole exchange as `host` has it: `asked` gets the challenge.

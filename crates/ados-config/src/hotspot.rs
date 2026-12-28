@@ -102,9 +102,10 @@ impl WifiStandard {
 /// The channel width a radio runs when none is set.
 pub const DEFAULT_WIDTH_MHZ: u16 = 80;
 
-/// The client limit of a radio when none is set: what the firmware of the USB
-/// adapters the hotspot is built around holds.
-pub const DEFAULT_MAX_STATIONS: u32 = 15;
+/// The client limit of a radio when none is set. The driver of the USB adapters
+/// the hotspot is built around has a table of 20 entries, and what it keeps for
+/// itself leaves 13 for clients.
+pub const DEFAULT_MAX_STATIONS: u32 = 13;
 
 fn default_width_mhz() -> u16 {
     DEFAULT_WIDTH_MHZ
@@ -242,7 +243,7 @@ mod tests {
             channel,
             width_mhz: 80,
             standard: WifiStandard::Ac,
-            max_stations: 15,
+            max_stations: 13,
         };
         assert_eq!(
             with_config(text, hotspot_settings_from),

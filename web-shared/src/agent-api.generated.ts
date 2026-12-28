@@ -440,6 +440,7 @@ export interface FleetMember {
   system_id_conflict: boolean;
   tier: VideoTier;
   tier_pinned: boolean;
+  via_router: boolean;
   video: MemberVideo;
 }
 
@@ -448,9 +449,38 @@ export interface FleetMembers {
   members: FleetMember[];
   radio_groups: RadioGroupView[];
   reserved: ReservedSlot[];
+  router: RouterView | null;
   selected: string | null;
   summary: FleetSummary;
   v: number;
+}
+
+export interface FleetRouterUpdate {
+  enabled?: boolean | null;
+  interface?: string | null;
+  passphrase?: string | null;
+  ssid?: string | null;
+}
+
+export interface FleetRouterView {
+  addr: string | null;
+  enabled: boolean;
+  iface: string | null;
+  interface: string;
+  passphrase_set: boolean;
+  ports: RouterPort[];
+  problem: string | null;
+  ssid: string;
+  warnings: string[];
+}
+
+export interface FleetStation {
+  gs_addr: string;
+}
+
+export interface FleetStationRequest {
+  gs_addr: string;
+  gs_device_id: string;
 }
 
 export interface FocusReleased {
@@ -570,6 +600,7 @@ export interface InviteFetch {
 export interface InviteRequest {
   hours?: number | null;
   max_uses?: number | null;
+  network?: InviteNetwork | null;
 }
 
 export interface InviteRevoked {
@@ -2053,6 +2084,8 @@ export interface InstallJob {
 
 export type InstallState = "running" | "failed" | "done";
 
+export type InviteNetwork = "hotspot" | "router";
+
 export interface JoinedView {
   at_ms: number;
   device_id: string;
@@ -2546,6 +2579,26 @@ export interface RoleBlock {
   supported: string[];
 }
 
+export interface RouterApView {
+  bssid: string;
+  down: number;
+  drones: number;
+  id: string;
+}
+
+export interface RouterPort {
+  addr: string | null;
+  mac: string;
+  name: string;
+}
+
+export interface RouterView {
+  addr: string | null;
+  aps: RouterApView[];
+  problem: string | null;
+  ssid: string;
+}
+
 export type RuleId = "cell_critical" | "cell_low" | "cell_divergence" | "voltage_drop" | "temp_spike" | "predictive_low";
 
 export interface ScannedDevice {
@@ -2922,9 +2975,17 @@ export const FleetLeaveRequestSchema: z.ZodType<FleetLeaveRequest> = z.object({ 
 
 export const FleetLeftSchema: z.ZodType<FleetLeft> = z.object({ left: z.boolean() }).passthrough() as unknown as z.ZodType<FleetLeft>;
 
-export const FleetMemberSchema: z.ZodType<FleetMember> = z.object({ ap_id: z.union([z.string(), z.null()]), armed: z.union([z.boolean(), z.null()]), battery_pct: z.union([z.number(), z.null()]), bearer: z.lazy(() => BearerSchema), detections_hz: z.union([z.number(), z.null()]), device_id: z.string(), focus: z.boolean(), group: z.union([z.string(), z.null()]), last_seen_ms: z.union([z.number(), z.null()]), link_note: z.union([z.string(), z.null()]), moving: z.boolean(), name: z.string(), retry_pct: z.union([z.number(), z.null()]), rx_mbps: z.union([z.number(), z.null()]), signal_dbm: z.union([z.number(), z.null()]), slot: z.number(), system_id: z.union([z.number(), z.null()]), system_id_conflict: z.boolean(), tier: z.lazy(() => VideoTierSchema), tier_pinned: z.boolean(), video: z.lazy(() => MemberVideoSchema) }).passthrough() as unknown as z.ZodType<FleetMember>;
+export const FleetMemberSchema: z.ZodType<FleetMember> = z.object({ ap_id: z.union([z.string(), z.null()]), armed: z.union([z.boolean(), z.null()]), battery_pct: z.union([z.number(), z.null()]), bearer: z.lazy(() => BearerSchema), detections_hz: z.union([z.number(), z.null()]), device_id: z.string(), focus: z.boolean(), group: z.union([z.string(), z.null()]), last_seen_ms: z.union([z.number(), z.null()]), link_note: z.union([z.string(), z.null()]), moving: z.boolean(), name: z.string(), retry_pct: z.union([z.number(), z.null()]), rx_mbps: z.union([z.number(), z.null()]), signal_dbm: z.union([z.number(), z.null()]), slot: z.number(), system_id: z.union([z.number(), z.null()]), system_id_conflict: z.boolean(), tier: z.lazy(() => VideoTierSchema), tier_pinned: z.boolean(), via_router: z.boolean(), video: z.lazy(() => MemberVideoSchema) }).passthrough() as unknown as z.ZodType<FleetMember>;
 
-export const FleetMembersSchema: z.ZodType<FleetMembers> = z.object({ hotspots: z.array(z.lazy(() => HotspotViewSchema)), members: z.array(z.lazy(() => FleetMemberSchema)), radio_groups: z.array(z.lazy(() => RadioGroupViewSchema)), reserved: z.array(z.lazy(() => ReservedSlotSchema)), selected: z.union([z.string(), z.null()]), summary: z.lazy(() => FleetSummarySchema), v: z.number() }).passthrough() as unknown as z.ZodType<FleetMembers>;
+export const FleetMembersSchema: z.ZodType<FleetMembers> = z.object({ hotspots: z.array(z.lazy(() => HotspotViewSchema)), members: z.array(z.lazy(() => FleetMemberSchema)), radio_groups: z.array(z.lazy(() => RadioGroupViewSchema)), reserved: z.array(z.lazy(() => ReservedSlotSchema)), router: z.union([z.lazy(() => RouterViewSchema), z.null()]), selected: z.union([z.string(), z.null()]), summary: z.lazy(() => FleetSummarySchema), v: z.number() }).passthrough() as unknown as z.ZodType<FleetMembers>;
+
+export const FleetRouterUpdateSchema: z.ZodType<FleetRouterUpdate> = z.object({ enabled: z.union([z.boolean(), z.null()]).optional(), interface: z.union([z.string(), z.null()]).optional(), passphrase: z.union([z.string(), z.null()]).optional(), ssid: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<FleetRouterUpdate>;
+
+export const FleetRouterViewSchema: z.ZodType<FleetRouterView> = z.object({ addr: z.union([z.string(), z.null()]), enabled: z.boolean(), iface: z.union([z.string(), z.null()]), interface: z.string(), passphrase_set: z.boolean(), ports: z.array(z.lazy(() => RouterPortSchema)), problem: z.union([z.string(), z.null()]), ssid: z.string(), warnings: z.array(z.string()) }).passthrough() as unknown as z.ZodType<FleetRouterView>;
+
+export const FleetStationSchema: z.ZodType<FleetStation> = z.object({ gs_addr: z.string() }).passthrough() as unknown as z.ZodType<FleetStation>;
+
+export const FleetStationRequestSchema: z.ZodType<FleetStationRequest> = z.object({ gs_addr: z.string(), gs_device_id: z.string() }).passthrough() as unknown as z.ZodType<FleetStationRequest>;
 
 export const FocusReleasedSchema: z.ZodType<FocusReleased> = z.object({ released: z.boolean() }).passthrough() as unknown as z.ZodType<FocusReleased>;
 
@@ -2960,7 +3021,7 @@ export const InviteDecisionSchema: z.ZodType<InviteDecision> = z.object({ invite
 
 export const InviteFetchSchema: z.ZodType<InviteFetch> = z.object({ ciphertext_b64: z.union([z.string(), z.null()]).optional(), gs_eph_pub_b64: z.union([z.string(), z.null()]).optional(), nonce_b64: z.union([z.string(), z.null()]).optional(), state: z.string() }).passthrough() as unknown as z.ZodType<InviteFetch>;
 
-export const InviteRequestSchema: z.ZodType<InviteRequest> = z.object({ hours: z.union([z.number(), z.null()]).optional(), max_uses: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<InviteRequest>;
+export const InviteRequestSchema: z.ZodType<InviteRequest> = z.object({ hours: z.union([z.number(), z.null()]).optional(), max_uses: z.union([z.number(), z.null()]).optional(), network: z.union([z.lazy(() => InviteNetworkSchema), z.null()]).optional() }).passthrough() as unknown as z.ZodType<InviteRequest>;
 
 export const InviteRevokedSchema: z.ZodType<InviteRevoked> = z.object({ revoked: z.boolean() }).passthrough() as unknown as z.ZodType<InviteRevoked>;
 
@@ -3388,6 +3449,8 @@ export const InstallJobSchema: z.ZodType<InstallJob> = z.object({ log_tail: z.ar
 
 export const InstallStateSchema: z.ZodType<InstallState> = z.enum(["running", "failed", "done"]) as unknown as z.ZodType<InstallState>;
 
+export const InviteNetworkSchema: z.ZodType<InviteNetwork> = z.union([z.literal("hotspot"), z.literal("router")]) as unknown as z.ZodType<InviteNetwork>;
+
 export const JoinedViewSchema: z.ZodType<JoinedView> = z.object({ at_ms: z.number(), device_id: z.string(), name: z.string(), slot: z.number() }).passthrough() as unknown as z.ZodType<JoinedView>;
 
 export const LiveAnomalySchema: z.ZodType<LiveAnomaly> = z.object({ cleared_at_ms: z.union([z.number(), z.null()]), first_seen_ms: z.number(), last_seen_ms: z.number(), rule: z.lazy(() => RuleIdSchema), severity: z.lazy(() => SeveritySchema), threshold: z.number(), value: z.number() }).passthrough() as unknown as z.ZodType<LiveAnomaly>;
@@ -3503,6 +3566,12 @@ export const ReservedSlotSchema: z.ZodType<ReservedSlot> = z.object({ device_id:
 export const RestartStatusSchema: z.ZodType<RestartStatus> = z.enum(["ok", "error"]) as unknown as z.ZodType<RestartStatus>;
 
 export const RoleBlockSchema: z.ZodType<RoleBlock> = z.object({ configured: z.string(), current: z.string(), mesh_capable: z.boolean(), supported: z.array(z.string()) }).passthrough() as unknown as z.ZodType<RoleBlock>;
+
+export const RouterApViewSchema: z.ZodType<RouterApView> = z.object({ bssid: z.string(), down: z.number(), drones: z.number(), id: z.string() }).passthrough() as unknown as z.ZodType<RouterApView>;
+
+export const RouterPortSchema: z.ZodType<RouterPort> = z.object({ addr: z.union([z.string(), z.null()]), mac: z.string(), name: z.string() }).passthrough() as unknown as z.ZodType<RouterPort>;
+
+export const RouterViewSchema: z.ZodType<RouterView> = z.object({ addr: z.union([z.string(), z.null()]), aps: z.array(z.lazy(() => RouterApViewSchema)), problem: z.union([z.string(), z.null()]), ssid: z.string() }).passthrough() as unknown as z.ZodType<RouterView>;
 
 export const RuleIdSchema: z.ZodType<RuleId> = z.enum(["cell_critical", "cell_low", "cell_divergence", "voltage_drop", "temp_spike", "predictive_low"]) as unknown as z.ZodType<RuleId>;
 
@@ -3753,6 +3822,8 @@ export const AGENT_ROUTES = {
   getV1GroundStationNetworkClientScan: { method: "GET", path: "/api/v1/ground-station/network/client/scan", request: null, response: null },
   getV1GroundStationNetworkEthernet: { method: "GET", path: "/api/v1/ground-station/network/ethernet", request: null, response: EthernetReadSchema },
   putV1GroundStationNetworkEthernet: { method: "PUT", path: "/api/v1/ground-station/network/ethernet", request: EthernetConfigUpdateSchema, response: null },
+  getV1GroundStationNetworkFleetRouter: { method: "GET", path: "/api/v1/ground-station/network/fleet-router", request: null, response: FleetRouterViewSchema },
+  putV1GroundStationNetworkFleetRouter: { method: "PUT", path: "/api/v1/ground-station/network/fleet-router", request: FleetRouterUpdateSchema, response: FleetRouterViewSchema },
   getV1GroundStationNetworkModem: { method: "GET", path: "/api/v1/ground-station/network/modem", request: null, response: ModemViewSchema },
   putV1GroundStationNetworkModem: { method: "PUT", path: "/api/v1/ground-station/network/modem", request: ModemConfigUpdateSchema, response: ModemViewSchema },
   getV1GroundStationNetworkPriority: { method: "GET", path: "/api/v1/ground-station/network/priority", request: null, response: UplinkPrioritySchema },
@@ -3827,6 +3898,7 @@ export const AGENT_ROUTES = {
   getV1NetworkClientStatus: { method: "GET", path: "/api/v1/network/client/status", request: null, response: WifiClientStatusSchema },
   postV1NetworkFleetAp: { method: "POST", path: "/api/v1/network/fleet-ap", request: FleetApRequestSchema, response: FleetApMovedSchema },
   postV1NetworkFleetLeave: { method: "POST", path: "/api/v1/network/fleet-leave", request: FleetLeaveRequestSchema, response: FleetLeftSchema },
+  postV1NetworkFleetStation: { method: "POST", path: "/api/v1/network/fleet-station", request: FleetStationRequestSchema, response: FleetStationSchema },
   getV1NetworkMacAdapters: { method: "GET", path: "/api/v1/network/mac/adapters", request: null, response: MacAdaptersSchema },
   postV1NetworkMacPin: { method: "POST", path: "/api/v1/network/mac/pin", request: MacPinRequestSchema, response: MacPinnedSchema },
   deleteV1NetworkMacByIface: { method: "DELETE", path: "/api/v1/network/mac/{iface}", request: null, response: MacUnpinnedSchema },

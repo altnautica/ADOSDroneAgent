@@ -154,11 +154,11 @@ fn only_a_client_of_this_hotspot_is_heard() {
     ] {
         let from = format!("{peer:?} on {local:?}");
         let given = b.desk.challenge(peer, local, NOW_MS);
-        assert_eq!(given, Err(Refusal::NotOnHotspot), "{from}");
+        assert_eq!(given, Err(Refusal::NotOnFleetNetwork), "{from}");
         let answer = b
             .desk
             .answer(peer, local, &message, &|_| false, &|_| false, NOW_MS);
-        assert_eq!(answer, Err(Refusal::NotOnHotspot), "{from}");
+        assert_eq!(answer, Err(Refusal::NotOnFleetNetwork), "{from}");
     }
     let mapped = b
         .desk

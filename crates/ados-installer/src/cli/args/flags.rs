@@ -159,6 +159,21 @@ pub const FLAGS: &[FlagSpec] = &[
          --hotspot; generated when omitted)",
     ),
     valued(
+        "--fleet-router-ssid",
+        "<ssid>",
+        "Ground station: the fleet's drones join this network of your own\n\
+         Wi-Fi router, which this computer is wired to. Works with or without\n\
+         --hotspot. A desktop PC opens its control page to the network so\n\
+         drones can reach it. An upgrade without the flag keeps the stored\n\
+         choice (requires --fleet-router-pass-file). Linux only.",
+    ),
+    valued(
+        "--fleet-router-pass-file",
+        "<path>",
+        "File holding that router's passphrase, 8 to 63 characters (requires\n\
+         --fleet-router-ssid)",
+    ),
+    valued(
         "--country",
         "<CC>",
         "Two-letter code of the country the radios operate in, for example\n\
@@ -168,7 +183,7 @@ pub const FLAGS: &[FlagSpec] = &[
     valued(
         "--join-file",
         "<path>",
-        "Drone: join a ground station's hotspot and fleet with this file\n\
+        "Drone: join a ground station's network and fleet with this file\n\
          (ados-join.json). The drone keeps trying until the ground station\n\
          is in range. Linux only.",
     ),
@@ -305,6 +320,8 @@ impl Args {
             "--no-hotspot" => self.hotspot = Some(false),
             "--hotspot-ssid" => self.hotspot_ssid = value,
             "--hotspot-pass-file" => self.hotspot_pass_file = value,
+            "--fleet-router-ssid" => self.fleet_router_ssid = value,
+            "--fleet-router-pass-file" => self.fleet_router_pass_file = value,
             "--country" => self.country = value,
             "--join-file" => self.join_file = value,
             "--plugin-key" => self.plugin_key.extend(value),
@@ -337,6 +354,12 @@ mod tests {
                     argv.extend(["--wifi-ssid".to_string(), "primary".to_string()]);
                 }
                 "--hotspot-ssid" | "--hotspot-pass-file" => argv.push("--hotspot".into()),
+                "--fleet-router-ssid" => {
+                    argv.extend(["--fleet-router-pass-file".into(), "/root/p".into()]);
+                }
+                "--fleet-router-pass-file" => {
+                    argv.extend(["--fleet-router-ssid".into(), "Field".into()]);
+                }
                 _ => {}
             }
             let parsed = Args::parse(argv.clone())

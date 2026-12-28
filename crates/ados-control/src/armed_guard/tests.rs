@@ -799,6 +799,7 @@ fn the_guarded_set_covers_each_link_dropping_action() {
         ("POST", "/api/v1/network/mac/pin"),
         ("DELETE", "/api/v1/network/mac/wlan0"),
         ("PUT", "/api/v1/ground-station/network/ap"),
+        ("PUT", "/api/v1/ground-station/network/fleet-router"),
         ("PUT", "/api/v1/ground-station/network/share_uplink"),
         ("PUT", "/api/v1/ground-station/network/client/join"),
         ("PUT", "/api/v1/ground-station/network/ethernet"),
@@ -825,6 +826,7 @@ fn the_guarded_set_covers_each_link_dropping_action() {
     for (method, path) in [
         ("GET", "/api/params/FRAME_CLASS"),
         ("GET", "/api/v1/ground-station/wfb"),
+        ("GET", "/api/v1/ground-station/network/fleet-router"),
         ("POST", "/api/services/ados-logd/restart"),
         ("POST", "/api/v1/ground-station/crsf/channels"),
         ("GET", "/api/wfb/pair"),

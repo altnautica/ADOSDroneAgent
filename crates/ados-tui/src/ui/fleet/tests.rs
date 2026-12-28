@@ -14,6 +14,7 @@ use crate::showcase::fleet_doc;
 use crate::ui::tests::{draw, feed};
 
 mod requests;
+mod router;
 
 fn status(profile: &str) -> Value {
     json!({
@@ -84,7 +85,7 @@ fn a_full_fleet_fits_80_by_24_and_scrolls_to_its_last_drone() {
     let text = draw(&mut app, 80, 24);
     for want in [
         "Drones 24  Wi-Fi 22  RTL 0  offline 2  focus 1/4  join file 5/24, 23h 41m left",
-        "Hotspot A   ch 36   80 MHz  11/15 drones  busy  31%",
+        "Hotspot A   ch 36   80 MHz  11/13 drones  busy  31%",
         "Hotspot B   ch 149  80 MHz",
         "Station controls  ★ ados-0003",
         "# Name          Armed Batt Link     dBm Mbps Loss Tier   Video Boxes Seen",
@@ -162,7 +163,7 @@ fn what_could_not_be_read_is_a_dash_and_never_a_zero() {
     // Armed, battery, signal, speed, loss, tier, video, boxes and last seen.
     assert_eq!(readings.matches('—').count(), 9, "{row}");
     assert!(!readings.contains('0'), "{row}");
-    assert!(text.contains("—/15 drones  busy    —"), "{text}");
+    assert!(text.contains("—/13 drones  busy    —"), "{text}");
 }
 
 #[test]

@@ -9,7 +9,7 @@ mod frames;
 mod pages;
 
 /// The text each frame must show: its tab label or overlay title.
-const EXPECT: [(&str, &str); 19] = [
+const EXPECT: [(&str, &str); 20] = [
     ("overview", "Overview"),
     ("vehicle", "Vehicle"),
     ("link", "Radio link"),
@@ -29,13 +29,14 @@ const EXPECT: [(&str, &str); 19] = [
     ("theme-nvg", "Overview"),
     ("ground", "Ground"),
     ("fleet", "Hotspot A"),
+    ("fleet-router", "drones per AP"),
 ];
 
 /// Third-party ground stations: the console names endpoints by kind.
 const BANNED: [&str; 3] = ["Mission Planner", "QGC", "QGroundControl"];
 
 /// The only IPv4 literals a frame may show.
-const ALLOWED_IPS: [&str; 2] = [fixtures::LAN_IP, "127.0.0.1"];
+const ALLOWED_IPS: [&str; 3] = [fixtures::LAN_IP, fleet_doc::ROUTER_ADDR, "127.0.0.1"];
 
 /// Every dotted-quad literal in `text`.
 fn ipv4_literals(text: &str) -> Vec<String> {

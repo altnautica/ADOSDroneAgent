@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use ados_control_core::pairing_store::PairingDoc;
 use ados_control_gs::routes::gs_fleet_join::{
-    challenge_at, join_at, HotspotFacts, JoinDesk, JOIN_BODY_LIMIT,
+    challenge_at, join_at, JoinDesk, NetworkFacts, JOIN_BODY_LIMIT,
 };
 use ados_groundlink::FleetRegistry;
 use ados_protocol::fleet_join::{
@@ -66,6 +66,18 @@ impl JoinHost for Drone {
     fn link_epoch(&self) -> Option<u64> {
         None
     }
+    async fn link_may_drop(&self) -> bool {
+        true
+    }
+    async fn on_fleet_network(&self) -> bool {
+        true
+    }
+    async fn network_in_range(&self, _ssid: &str) -> bool {
+        true
+    }
+    async fn activate_network(&self) -> Result<(), String> {
+        Ok(())
+    }
     async fn settle_on(&self, _bssid: &str) -> bool {
         true
     }
@@ -93,7 +105,7 @@ async fn field() -> Field {
         dir.path().join("fleet.json"),
         dir.path().join("fleet-invite.json"),
         dir.path().join("station.key"),
-        GS,
+        || vec![GS],
         Vec::new,
         |_| Some(JoinRadio::new(&[9; 64], 7, Some(153))),
     ));
@@ -101,9 +113,8 @@ async fn field() -> Field {
     let (served, peer) = (Arc::clone(&desk), Arc::clone(&lease));
     let (asked, asker) = (Arc::clone(&desk), Arc::clone(&lease));
     let challenge = move || {
-        let peer = *asker.lock().unwrap();
-        let given = challenge_at(&asked, Some(peer.into()), Some(GS.into()));
-        async move { given }
+        let (desk, peer) = (Arc::clone(&asked), *asker.lock().unwrap());
+        async move { challenge_at(&desk, Some(peer.into()), Some(GS.into())).await }
     };
     let join = move |body: Result<Json<SealedJoin>, JsonRejection>| {
         let (desk, peer) = (Arc::clone(&served), *peer.lock().unwrap());
@@ -137,11 +148,12 @@ async fn field() -> Field {
 impl Field {
     /// A join file; `now_ms` is when it is minted.
     fn mint(&self, max_uses: u8, now_ms: u64) -> JoinFile {
-        let facts = HotspotFacts {
+        let facts = NetworkFacts {
             ssid: "ADOS-GS-FIELD".into(),
             psk: "correct horse".into(),
             country: "IN".into(),
             gs_device_id: "ground-0001".into(),
+            gs_addr: GS,
         };
         self.desk.mint(facts, 24, max_uses, now_ms).unwrap()
     }

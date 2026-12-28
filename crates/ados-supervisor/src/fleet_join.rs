@@ -2,23 +2,25 @@
 //! partition to a slot in a ground station's fleet, with nobody at the drone.
 //!
 //! At start the supervisor takes the join file off the boot partition
-//! ([`files::take_boot_file`]). While it holds one it saves the hotspot's
-//! network, waits for an address on it and asks the ground station for a slot,
+//! ([`files::take_boot_file`]). While it holds one it saves the fleet's
+//! network, waits for an address on it, moving over from another saved Wi-Fi
+//! when it has to ([`switch`]), and asks the ground station for a slot,
 //! at one fixed pace and without giving up: a refusal is something an operator
 //! may still fix at the ground station. The file is deleted once the drone is
 //! registered.
 //!
-//! The hotspot is shared with everyone who holds a join file, so every exchange
-//! is sealed with the public key the file named (`ados_link_model::join_seal`).
-//! The drone keeps that key with its membership.
+//! The network is the ground station's own hotspot or the operator's router. The
+//! file and the join are the same for both. It is shared with everyone who holds
+//! a join file, so every exchange is sealed with the public key the file named
+//! (`ados_link_model::join_seal`). The drone keeps that key with its membership.
 //!
 //! A registered drone keeps no token. It registers again whenever something the
-//! ground station holds went stale (its address on the hotspot, its pairing
+//! ground station holds went stale (its address on the network, its pairing
 //! key), when its Wi-Fi link was lost and came back, once after every start and
 //! every [`REFRESH`], and proves itself with
 //! the key it registered before, or with the relay secret when it is known to the
 //! ground station over the radio only. The answer brings the fleet's radio key each
-//! time, so a drone on the hotspot also follows a key the ground station got or
+//! time, so a drone on the network also follows a key the ground station got or
 //! replaced after it joined.
 //!
 //! ## What a registration writes
@@ -44,7 +46,7 @@ use std::time::Duration;
 use ados_control_core::pairing_store::{self, PairingDoc};
 use ados_protocol::fleet_join::{
     default_hostname, is_image_hostname, secret_digest, FleetMembership, JoinFile, JoinRadio,
-    JoinState, JoinStatus, JOIN_PORT, JOIN_STATUS_VERSION,
+    JoinState, JoinStatus, JOIN_PORT,
 };
 use async_trait::async_trait;
 use tokio::sync::watch;
@@ -57,14 +59,16 @@ pub mod files;
 mod host;
 mod record;
 mod standing;
+mod switch;
 #[cfg(test)]
 mod tests;
 
 pub use files::JoinPaths;
 pub use host::{rename_host, SystemHost};
 
-use ask::Reply;
-use standing::Standing;
+use ask::{Proof, Reply, Station};
+use standing::{no_answer, Standing};
+use switch::Switch;
 
 /// The pace of every attempt, admitted or not.
 pub const RETRY: Duration = Duration::from_secs(3);
@@ -78,8 +82,16 @@ pub trait JoinHost: Send + Sync {
     fn device_id(&self) -> String;
     fn hostname(&self) -> String;
     async fn set_hostname(&self, name: &str);
-    /// Save the hotspot's network, in range or not.
+    /// Save the fleet's network, in range or not.
     async fn save_network(&self, file: &JoinFile) -> Result<(), String>;
+    /// Whether the aircraft may lose one of its links for a moment now.
+    async fn link_may_drop(&self) -> bool;
+    /// Whether the node's Wi-Fi is on the saved network.
+    async fn on_fleet_network(&self) -> bool;
+    /// Whether a scan finds the network `ssid`.
+    async fn network_in_range(&self, ssid: &str) -> bool;
+    /// Leave the Wi-Fi the node is on for the saved network.
+    async fn activate_network(&self) -> Result<(), String>;
     /// Set one key of the node's config.
     async fn write_config(&self, key: &str, value: serde_json::Value) -> Result<(), String>;
     /// Bring the regulatory domain in line with the config now.
@@ -89,8 +101,9 @@ pub trait JoinHost: Send + Sync {
     /// A number that changes whenever the Wi-Fi link was lost or came back,
     /// however short that was. `None` when it cannot be read.
     fn link_epoch(&self) -> Option<u64>;
-    /// Hold the node to the hotspot radio `bssid` and move there. `false` while
-    /// the aircraft may not lose its link for the moment that takes.
+    /// Hold the node to the radio `bssid` of the ground station's hotspot and
+    /// move there; on a router none is assigned. `false` while the aircraft may
+    /// not lose its link for the moment that takes.
     async fn settle_on(&self, bssid: &str) -> bool;
     /// Run the long-range radio on the key and address the ground station
     /// `gs_device_id` gave this drone with `slot`; one that already does is left
@@ -123,10 +136,12 @@ struct GivenRadio {
 /// The join of this node.
 pub struct Joiner<H> {
     paths: JoinPaths,
-    host: H,
+    host: Arc<H>,
     /// The token digest of the join file whose network, country and hostname
     /// are in place.
     prepared: Option<String>,
+    /// The move from another saved Wi-Fi to that network.
+    switch: Switch,
     /// What the ground station was last told, since this process started.
     registered: Option<Registered>,
     /// When it was told.
@@ -141,12 +156,13 @@ pub struct Joiner<H> {
     last: Option<Standing>,
 }
 
-impl<H: JoinHost> Joiner<H> {
+impl<H: JoinHost + 'static> Joiner<H> {
     pub fn new(paths: JoinPaths, host: H) -> Self {
         Self {
             paths,
-            host,
+            host: Arc::new(host),
             prepared: None,
+            switch: Switch::new(),
             registered: None,
             registered_at: Instant::now(),
             given_radio: None,
@@ -189,35 +205,6 @@ impl<H: JoinHost> Joiner<H> {
         self.publish(standing)
     }
 
-    fn publish(&mut self, standing: Option<Standing>) -> Option<JoinStatus> {
-        if standing != self.last {
-            match &standing {
-                Some(s) if s.state == JoinState::Refused => tracing::warn!(
-                    reason = s.reason.as_deref(),
-                    ssid = s.ssid.as_deref(),
-                    "fleet_join_refused"
-                ),
-                Some(s) => tracing::info!(
-                    state = ?s.state, reason = s.reason.as_deref(), slot = s.slot,
-                    ssid = s.ssid.as_deref(), "fleet_join_state"
-                ),
-                None => tracing::info!("fleet_join_none"),
-            }
-            self.last = standing.clone();
-        }
-        let status = standing.map(|s| JoinStatus {
-            version: JOIN_STATUS_VERSION,
-            updated_at_unix: unix_now() as u64,
-            state: s.state,
-            reason: s.reason,
-            slot: s.slot,
-            gs_device_id: s.gs_device_id,
-            ssid: s.ssid,
-        });
-        files::publish_status(&self.paths.status, status.as_ref());
-        status
-    }
-
     /// Work on the join file the drone holds.
     async fn join(&mut self, file: &JoinFile) -> Standing {
         let joining = |why: String| Standing::of_file(file, JoinState::Joining, why);
@@ -227,9 +214,17 @@ impl<H: JoinHost> Joiner<H> {
                 return joining(why);
             }
             self.prepared = Some(digest.clone());
+            self.switch.restart(digest.clone());
+        }
+        self.switch.collect(&file.ssid).await;
+        // An address the node has now may be gone a moment later.
+        if self.switch.is_moving() {
+            return joining(self.switch.waiting(file));
         }
         let Some(addr) = self.host.address_toward(file.gs_addr) else {
-            return joining(format!("Waiting for the hotspot {}.", file.ssid));
+            self.switch
+                .look(&self.host, &self.paths.pending, &file.ssid);
+            return joining(self.switch.waiting(file));
         };
         let _lock = match self.lock().await {
             Ok(lock) => lock,
@@ -261,6 +256,7 @@ impl<H: JoinHost> Joiner<H> {
             .await
         {
             Reply::Admitted(answer) => {
+                self.switch.reached();
                 let member = FleetMembership {
                     gs_device_id: file.gs_device_id.clone(),
                     gs_addr: file.gs_addr,
@@ -278,12 +274,28 @@ impl<H: JoinHost> Joiner<H> {
                     Err(why) => joining(why),
                 }
             }
-            Reply::Refused(why) => Standing::of_file(file, JoinState::Refused, why),
-            Reply::Silent => joining(NO_ANSWER.into()),
+            Reply::Refused(why) => {
+                self.switch.reached();
+                Standing::of_file(file, JoinState::Refused, why)
+            }
+            Reply::Unsealed(why) => self.not_reached(file, JoinState::Refused, why),
+            Reply::Silent => self.not_reached(file, JoinState::Joining, no_answer(file.gs_addr)),
         }
     }
 
-    /// Everything the drone needs before it can reach the hotspot.
+    /// Nobody proved to be the ground station at its address. `state` and `why`
+    /// say so, unless the drone is not on the fleet's network at all.
+    fn not_reached(&mut self, file: &JoinFile, state: JoinState, why: String) -> Standing {
+        self.switch
+            .look(&self.host, &self.paths.pending, &file.ssid);
+        if self.switch.is_elsewhere() {
+            Standing::of_file(file, JoinState::Joining, self.switch.waiting(file))
+        } else {
+            Standing::of_file(file, state, why)
+        }
+    }
+
+    /// Everything the drone needs before it can reach the network.
     async fn prepare(&self, file: &JoinFile) -> Result<(), String> {
         if is_image_hostname(&self.host.hostname()) {
             if let Some(name) = default_hostname(&self.host.device_id()) {
@@ -357,7 +369,7 @@ impl<H: JoinHost> Joiner<H> {
             self.registered = None;
             return joined(
                 &member,
-                Some(format!("Not on the hotspot {} now.", member.ssid)),
+                Some(format!("Not on the network {} now.", member.ssid)),
             );
         };
         let now = Registered {
@@ -372,9 +384,21 @@ impl<H: JoinHost> Joiner<H> {
             Ok(lock) => lock,
             Err(why) => return joined(&member, Some(why)),
         };
-        // Both were read before the lock: a removal, or a new pairing key, may
-        // have come in between.
-        if FleetMembership::load(&self.paths.membership).as_ref() != Some(&member) {
+        // Both were read before the lock: a removal, a new address of the ground
+        // station or a new pairing key may have come in between.
+        let stored = FleetMembership::load(&self.paths.membership);
+        if stored.as_ref() != Some(&member) {
+            let moved = stored.filter(|stored| {
+                member
+                    == FleetMembership {
+                        gs_addr: member.gs_addr,
+                        ..stored.clone()
+                    }
+            });
+            if let Some(moved) = moved {
+                // The next check asks at the new address.
+                return joined(&moved, None);
+            }
             self.forget();
             return None;
         }
@@ -399,10 +423,10 @@ impl<H: JoinHost> Joiner<H> {
                     Err(why) => joined(&member, Some(why)),
                 }
             }
-            Reply::Refused(why) => {
+            Reply::Refused(why) | Reply::Unsealed(why) => {
                 Some(Standing::of_member(&member, JoinState::Refused, Some(why)))
             }
-            Reply::Silent => joined(&member, Some(NO_ANSWER.into())),
+            Reply::Silent => joined(&member, Some(no_answer(member.gs_addr))),
         }
     }
 
@@ -425,24 +449,6 @@ impl<H: JoinHost> Joiner<H> {
         }
     }
 }
-
-/// The ground station a drone asks.
-struct Station<'a> {
-    addr: Ipv4Addr,
-    /// Its public key, as the join file names it.
-    key: &'a str,
-}
-
-/// What a drone shows for itself.
-struct Proof<'a> {
-    /// The key to register.
-    api_key: &'a str,
-    token: &'a str,
-    /// The key registered before.
-    registered_key: Option<String>,
-}
-
-const NO_ANSWER: &str = "The ground station does not answer yet.";
 
 /// Unix seconds now.
 fn unix_now() -> f64 {

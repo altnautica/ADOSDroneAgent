@@ -1,8 +1,8 @@
 """``ados fleet``: add drones to this ground station and look after them.
 
 ``ados fleet invite`` writes the join file. Copied to the boot partition of a
-drone's SD card, it is all a drone needs: it joins the hotspot and registers by
-itself on its next start.
+drone's SD card, it is all a drone needs: it joins the hotspot or the fleet
+router and registers by itself on its next start.
 """
 
 from __future__ import annotations
@@ -102,13 +102,25 @@ def _when(unix_seconds: Any) -> str:
     show_default=True,
     help="How many new drones can join with it.",
 )
+@click.option(
+    "--network",
+    type=click.Choice(["hotspot", "router"]),
+    help="The WiFi the drones join. Without it: the router when it is on, else the hotspot.",
+)
 @click.option("--force", is_flag=True, help="Replace the file if it exists.")
 @click.option("--json", "as_json", is_flag=True, help="Output JSON for scripts.")
-def invite(out: str | None, hours: int, max_uses: int, force: bool, as_json: bool) -> None:
+def invite(
+    out: str | None,
+    hours: int,
+    max_uses: int,
+    network: str | None,
+    force: bool,
+    as_json: bool,
+) -> None:
     """Write a join file that lets drones join by themselves.
 
-    The file holds the hotspot passphrase, so keep it private. Making a new one
-    stops the previous one from adding more drones.
+    The file holds the passphrase of the WiFi the drones join, so keep it
+    private. Making a new one stops the previous one from adding more drones.
     """
     to_stdout = out == "-"
     path = _target(None if to_stdout else out)
@@ -119,9 +131,10 @@ def invite(out: str | None, hours: int, max_uses: int, force: bool, as_json: boo
         if path.exists() and not force:
             raise click.UsageError(f"{path} already exists. Add --force to replace it.")
 
-    join_file = station_call(
-        "POST", f"{FLEET}/invite", json_body={"hours": hours, "max_uses": max_uses}
-    )
+    wanted: dict[str, Any] = {"hours": hours, "max_uses": max_uses}
+    if network is not None:
+        wanted["network"] = network
+    join_file = station_call("POST", f"{FLEET}/invite", json_body=wanted)
     text = json.dumps(join_file, indent=2) + "\n"
     if to_stdout:
         click.echo(text, nl=False)
@@ -136,15 +149,16 @@ def invite(out: str | None, hours: int, max_uses: int, force: bool, as_json: boo
     if as_json:
         echo_json({"path": str(path), **{k: join_file.get(k) for k in _SUMMARY_KEYS}})
         return
+    ssid = plain(join_file.get("ssid"))
     click.echo(f"Join file written to {path}")
     click.echo(
         f"Up to {join_file.get('max_uses')} drones can join "
-        f"\"{plain(join_file.get('ssid'))}\" with it until {_when(join_file.get('expires_at'))}."
+        f'"{ssid}" with it until {_when(join_file.get("expires_at"))}.'
     )
     click.echo(
         f"\nCopy it to the boot partition of each drone's SD card as {JOIN_FILE_NAME}\n"
         f"(on a running drone: /boot/firmware/{JOIN_FILE_NAME}), then start the drone.\n"
-        "It holds the hotspot passphrase, so delete it when you are done.\n"
+        f'It holds the passphrase of "{ssid}", so delete it when you are done.\n'
         "Watch the drones arrive with: ados fleet list"
     )
 
@@ -158,6 +172,8 @@ def _is_offline(member: dict[str, Any]) -> bool:
 
 def _link(member: dict[str, Any]) -> str:
     word = BEARER_WORDS.get(str(member.get("bearer")), "offline")
+    if member.get("bearer") == "wifi" and member.get("via_router"):
+        return f"{word} router"
     where = None if _is_offline(member) else member.get("ap_id") or member.get("group")
     return f"{word} {plain(where)}" if where else word
 
@@ -179,6 +195,18 @@ def _print_hotspots(document: dict[str, Any]) -> None:
             click.echo(f"{name}: not running. {plain(spot.get('error') or '')}".rstrip())
 
 
+def _print_router(router: dict[str, Any]) -> None:
+    name = f'Router "{plain(router.get("ssid") or "-")}"'
+    if router.get("problem"):
+        click.echo(f"{name}: {plain(router.get('problem'))}")
+        return
+    parts = [f"this station is {plain(router.get('addr') or '-')}"]
+    for ap in rows(router, "aps"):
+        noun = "drone" if ap.get("drones") == 1 else "drones"
+        parts.append(f"{number(ap.get('drones'))} {noun} on access point {plain(ap.get('bssid'))}")
+    click.echo(f"{name}: {', '.join(parts)}")
+
+
 @fleet_group.command("list")
 @click.option("--json", "as_json", is_flag=True, help="Output JSON for scripts.")
 def list_drones(as_json: bool) -> None:
@@ -186,17 +214,20 @@ def list_drones(as_json: bool) -> None:
 
     A * marks the selected drone (see `ados fleet select`).
 
-    Exits 3 when a drone is offline, a hotspot is not running, or a removed drone
-    has not confirmed.
+    Exits 3 when a drone is offline, a hotspot is not running, the router cannot
+    be used, or a removed drone has not confirmed.
     """
     document = fleet_document()
     members = rows(document, "members")
     reserved = rows(document, "reserved")
+    router = document.get("router") or {}
     selected = document.get("selected")
     if as_json:
         echo_json(document)
     else:
         _print_hotspots(document)
+        if router:
+            _print_router(router)
         if members:
             print_table(
                 ("DRONE", "NAME", "LINK", "SIGNAL", "SPEED", "VIDEO", "STATE", "DEVICE ID"),
@@ -232,7 +263,7 @@ def list_drones(as_json: bool) -> None:
                 f"Free the slot with: ados fleet release {kept.get('slot')}"
             )
     down = [h for h in rows(document, "hotspots") if not h.get("up")]
-    if down or reserved or any(_is_offline(m) for m in members):
+    if down or router.get("problem") or reserved or any(_is_offline(m) for m in members):
         degraded()
 
 

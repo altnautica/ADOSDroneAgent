@@ -42,8 +42,10 @@ class HotspotRadioConfig(BaseModel):
     # always 20 MHz and 802.11n.
     width_mhz: Literal[20, 40, 80] = Field(default=80, title="Channel width (MHz)")
     standard: Literal["n", "ac", "ax"] = Field(default="ac", title="Wi-Fi standard")
+    # The driver of the USB adapters the hotspot is built around has a table of
+    # 20 entries, and what it keeps for itself leaves 13 for clients.
     max_stations: int = Field(
-        default=15,
+        default=13,
         ge=1,
         le=128,
         title="Most clients",
@@ -82,6 +84,28 @@ class HotspotConfig(BaseModel):
     # A plain default, not a factory: only that reaches the schema, where the
     # native readers take a missing key's value from.
     radios: list[HotspotRadioConfig] = Field(default=[], title="Hotspot radios")
+
+
+class FleetRouterConfig(BaseModel):
+    """An ordinary Wi-Fi router or access point the fleet's drones join. This
+    ground station is on it by Ethernet. Its passphrase is not a setting: it is
+    kept 0600 at /etc/ados/fleet-router-passphrase."""
+
+    enabled: bool = Field(default=False, title="Use a fleet router")
+    ssid: str = Field(
+        default="",
+        max_length=32,
+        title="Wi-Fi name",
+        description="The name the router broadcasts, 1 to 32 characters.",
+    )
+    interface: str = Field(
+        default="",
+        title="Wired port",
+        description=(
+            "The MAC address of the Ethernet port the router is on. Empty "
+            "takes the only port that has an address."
+        ),
+    )
 
 
 class MacPinConfig(BaseModel):
@@ -210,6 +234,7 @@ class WifiPowersaveConfig(_TickConfig):
 
 class NetworkConfig(BaseModel):
     hotspot: HotspotConfig = HotspotConfig()
+    fleet_router: FleetRouterConfig = FleetRouterConfig()
     mac_pin: MacPinConfig = MacPinConfig()
     wifi_selfheal: WifiSelfHealConfig = WifiSelfHealConfig()
     regulatory: RegulatoryConfig = RegulatoryConfig()

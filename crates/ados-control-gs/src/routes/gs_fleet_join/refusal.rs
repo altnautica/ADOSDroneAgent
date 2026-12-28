@@ -13,8 +13,8 @@ use axum::Json;
 /// Why a join was turned down.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// The caller is not on this station's own hotspot.
-    NotOnHotspot,
+    /// The caller is neither on this station's hotspot nor on its router.
+    NotOnFleetNetwork,
     /// The caller was refused too often this minute.
     TooMany,
     /// A field cannot be used, by name.
@@ -50,7 +50,7 @@ pub enum Refusal {
 impl Refusal {
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::NotOnHotspot => StatusCode::FORBIDDEN,
+            Self::NotOnFleetNetwork => StatusCode::FORBIDDEN,
             Self::TooMany => StatusCode::TOO_MANY_REQUESTS,
             Self::Field(_) => StatusCode::BAD_REQUEST,
             Self::Token(_) | Self::Seal | Self::Challenge => StatusCode::UNAUTHORIZED,
@@ -65,9 +65,10 @@ impl Refusal {
 
     pub fn body(&self) -> JoinRefusal {
         let (error, detail) = match self {
-            Self::NotOnHotspot => (
-                "E_NOT_ON_HOTSPOT",
-                "A drone joins the fleet over the ground station's own hotspot.".to_string(),
+            Self::NotOnFleetNetwork => (
+                "E_NOT_ON_FLEET_NETWORK",
+                "A drone joins the fleet over the ground station's hotspot or its router."
+                    .to_string(),
             ),
             Self::TooMany => (
                 E_JOIN_BUSY,

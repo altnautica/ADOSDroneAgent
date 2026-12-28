@@ -27,6 +27,8 @@ pub enum HealDecision {
     /// is still in force: accumulate, do nothing this tick. Carries the running
     /// consecutive-failure count for the log.
     Wait { consecutive_failures: u32 },
+    /// A heal is due, but the aircraft is armed: keep the link it has.
+    WaitDisarmed,
     /// Threshold met and no cooldown in force: re-associate now. Carries the
     /// failure count that crossed the threshold for the heal event.
     Heal { consecutive_failures: u32 },

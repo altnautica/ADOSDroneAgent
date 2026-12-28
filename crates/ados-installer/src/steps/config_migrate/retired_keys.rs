@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+use ados_config::hotspot::DEFAULT_MAX_STATIONS;
 use ados_config::store::update_config;
 use ados_protocol::netif::{self, WirelessIface};
 use serde_norway::{Mapping, Value as Yaml};
@@ -106,7 +107,7 @@ fn migrate_radio(hotspot: &mut Mapping, adapters: &[WirelessIface], had_hotspot:
     radio.insert("channel".into(), channel.into());
     radio.insert("width_mhz".into(), width.into());
     radio.insert("standard".into(), standard.into());
-    radio.insert("max_stations".into(), 15.into());
+    radio.insert("max_stations".into(), DEFAULT_MAX_STATIONS.into());
     hotspot.insert("radios".into(), Yaml::Sequence(vec![radio.into()]));
 }
 
@@ -175,7 +176,7 @@ mod tests {
             yaml(
                 "network:\n  hotspot:\n    radios:\n      - id: a\n        \
                  match: \"00:c0:ca:00:00:01\"\n        channel: 11\n        width_mhz: 20\n        \
-                 standard: n\n        max_stations: 15\n"
+                 standard: n\n        max_stations: 13\n"
             )
         );
         // An interface alone moves to 5 GHz; one that is gone matches any.
@@ -184,7 +185,7 @@ mod tests {
             yaml(
                 "network:\n  hotspot:\n    radios:\n      - id: a\n        match: \"\"\n        \
                  channel: 36\n        width_mhz: 80\n        standard: ac\n        \
-                 max_stations: 15\n"
+                 max_stations: 13\n"
             )
         );
     }

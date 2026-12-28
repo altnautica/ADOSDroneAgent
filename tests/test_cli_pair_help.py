@@ -61,6 +61,32 @@ def test_pair_info_shows_hosts_and_radio() -> None:
     assert "127.0.0.1" not in result.output  # localhost is never shown as a reach host
 
 
+def test_pair_info_names_no_lan_address_once_drones_join_over_the_router(
+    monkeypatch, tmp_path
+) -> None:
+    tailnet = {"url": "http://100.64.0.1:8080", "kind": "remote"}
+    status = {**_pair_status(), "profile": "ground_station"}
+    status["access_urls"] = [*status["access_urls"], tailnet]
+    answers = {"/api/v1/setup/status": (200, status)}
+    files = (tmp_path / "station.key", tmp_path / "passphrase")
+    monkeypatch.setattr("ados.cli.pair.ROUTER_FLEET_FILES", files)
+    monkeypatch.setattr("ados.cli.pair.platform.system", lambda: "Linux")
+    monkeypatch.setattr("ados.cli.pair._req", lambda _m, path, **_k: answers.get(path, (404, {})))
+
+    # A saved router alone changes nothing: no join file was made yet.
+    files[1].write_text("x")
+    assert "192.168.1.50" in runner.invoke(cli, ["pair"]).output
+
+    files[0].write_text("x")
+    output = runner.invoke(cli, ["pair"]).output
+    assert "192.168.1.50" not in output and "ados-a7z.local" not in output
+    assert "Open http://localhost:8080 on this computer" in output
+    assert "http://100.64.0.1:8080" in output
+
+    status["paired"] = True
+    assert "localhost" not in runner.invoke(cli, ["pair"]).output
+
+
 def test_pair_role_triggers_local_bind() -> None:
     calls: list[tuple[str, str]] = []
 

@@ -10,9 +10,17 @@ import pytest
 from click.testing import CliRunner
 
 from ados.cli import _agent_http, _doctor_probe, doctor
-from ados.cli._doctor_checks import Facts, WifiAdapter, run_checks, verdict
+from ados.cli._doctor_checks import NOT_PAIRED, NOT_SHARED, Facts, WifiAdapter, run_checks, verdict
 from ados.cli.main import cli
-from tests.cli.fake_station import hotspot
+from tests.cli.fake_station import (
+    FLEET,
+    NETWORK,
+    document,
+    hotspot,
+    install,
+    member,
+    router_view,
+)
 
 
 def dongle(iface: str, **changes) -> WifiAdapter:
@@ -36,7 +44,7 @@ GROUND = Facts(
     country="IN",
     adapters=(dongle("wlan1"), dongle("wlan2")),
     hotspots=(hotspot("a", 36), hotspot("b", 149)),
-    registered_drones=24,
+    registered_drones=26,
     expected_paths=STREAMS,
     media_paths=STREAMS,
 )
@@ -61,7 +69,7 @@ def test_a_healthy_node_has_nothing_to_fix(facts) -> None:
         (replace(GROUND, hotspot_enabled=False), "hotspots", 1),
         (replace(GROUND, hotspots=(hotspot("a", 36), hotspot("b", 149, up=False))), "hotspots", 3),
         (replace(GROUND, hotspots=(hotspot("a", 36, up=False),)), "hotspots", 1),
-        (replace(GROUND, registered_drones=31), "capacity", 3),
+        (replace(GROUND, registered_drones=27), "capacity", 3),
         (replace(GROUND, media_paths=None), "video_server", 1),
         (replace(GROUND, media_paths=frozenset({"d01-main"})), "video_server", 1),
         (replace(DRONE, cameras=()), "camera", 1),
@@ -84,7 +92,7 @@ def test_each_fault_is_named_once_with_one_fix(facts, check_id, code) -> None:
 def test_a_second_dongle_without_a_hotspot_is_a_warning() -> None:
     checks = {c.id: c for c in run_checks(replace(GROUND, hotspots=(hotspot("a", 36),)))}
     assert checks["hotspots"].state == "warn"
-    one_configured = replace(GROUND, hotspots=(hotspot("a", 36),), configured_radios=(15,))
+    one_configured = replace(GROUND, hotspots=(hotspot("a", 36),), configured_radios=(13,))
     assert {c.id: c for c in run_checks(one_configured)}["hotspots"].state == "ok"
 
 
@@ -105,6 +113,139 @@ def test_a_long_range_radio_is_not_a_hotspot_dongle() -> None:
     radio = dongle("wlan3", driver="8812eu", long_range=True, mode="monitor")
     checks = {c.id: c for c in run_checks(replace(GROUND, adapters=(radio,)))}
     assert checks["dongles"].state == "fail"
+
+
+# --- the fleet router -----------------------------------------------------------
+
+
+ROUTER = Facts(
+    profile="ground-station",
+    agent_running=True,
+    country="IN",
+    router_enabled=True,
+    router=router_view(),
+    router_invited=True,
+    paired=True,
+    personal=True,
+    share_on_lan=True,
+    expected_paths=STREAMS,
+    media_paths=STREAMS,
+)
+CABLE = (
+    "No wired port has an address from the router. "
+    "Check the cable between the router and this computer."
+)
+SEVERAL = "Several wired ports are connected. Choose the one the router is on."
+MOVED = (
+    "This computer's address on the router changed from 192.168.50.10 to 192.168.50.11. "
+    "Reserve 192.168.50.10 for it in the router."
+)
+PORTS = [
+    {"addr": "192.168.50.10", "mac": "02:00:00:00:00:0a", "name": "eno1"},
+    {"addr": "192.168.60.10", "mac": "02:00:00:00:00:0b", "name": "eno2"},
+]
+HOTSPOT_CHECKS = {"hotspot_allowed", "tools", "dongles", "usb_speed", "hotspots", "capacity"}
+
+
+def by_id(facts: Facts):
+    return {c.id: c for c in run_checks(facts)}
+
+
+def test_the_hotspot_checks_are_skipped_when_only_the_router_is_on() -> None:
+    # None of what a hotspot needs is there, and none of it is missed.
+    checks = by_id(replace(ROUTER, hotspot_allowed=False, missing_tools=("hostapd",)))
+    skipped = {i for i, c in checks.items() if c.state == "skip"}
+    assert skipped == HOTSPOT_CHECKS
+    assert {checks[i].detail for i in skipped} == {"Drones use the router."}
+    assert verdict(list(checks.values())) == 0
+
+
+def test_the_long_range_radios_usb_speed_is_checked_with_only_the_router_on() -> None:
+    radio = dongle("wlan3", long_range=True, mode="monitor")
+    unused = dongle("wlan1", usb_mbps=12.0)
+    speed = by_id(replace(ROUTER, adapters=(radio, unused)))["usb_speed"]
+    assert speed.state == "ok" and "wlan3" in speed.detail
+    slow = replace(ROUTER, adapters=(replace(radio, usb_mbps=12.0), unused))
+    speed = by_id(slow)["usb_speed"]
+    assert speed.state == "warn"
+    assert "wlan3" in speed.detail and "wlan1" not in speed.detail
+    assert by_id(replace(ROUTER, adapters=(unused,)))["usb_speed"].state == "skip"
+
+
+def test_a_computer_that_is_not_shared_is_named_once() -> None:
+    """The station names it as the router's problem, with a way out of its own."""
+    closed = router_view(addr=None, iface=None, problem=f"{NOT_SHARED} Switch it on again.")
+    checks = by_id(replace(ROUTER, router=closed, personal=True, share_on_lan=False))
+    assert [c.id for c in checks.values() if NOT_SHARED in c.detail] == ["share_on_lan"]
+    assert checks["share_on_lan"].state == "fail"
+    assert checks["router"].state == "skip"
+
+
+def test_the_hotspot_checks_run_beside_the_router() -> None:
+    both = replace(GROUND, router_enabled=True, router=router_view(), paired=True)
+    checks = by_id(both)
+    assert {checks[i].state for i in HOTSPOT_CHECKS} == {"ok"}
+    assert by_id(replace(both, missing_tools=("iw",)))["tools"].state == "fail"
+    assert set(checks) - set(by_id(GROUND)) == {
+        "router",
+        "router_address",
+        "paired",
+        "share_on_lan",
+    }
+
+
+@pytest.mark.parametrize(
+    ("changes", "check_id", "state", "detail", "fix"),
+    [
+        ({}, "router", "ok", "192.168.50.10 on port eno1", None),
+        ({"router": router_view(addr=None, problem=CABLE)}, "router", "fail", CABLE, "Correct"),
+        (
+            {"router": router_view(addr=None, problem=SEVERAL, ports=PORTS)},
+            "router",
+            "fail",
+            SEVERAL,
+            "02:00:00:00:00:0a or 02:00:00:00:00:0b",
+        ),
+        (
+            {"router": router_view(addr=None, problem="Not set up.", passphrase_set=False)},
+            "router",
+            "fail",
+            "Not set up.",
+            "--pass-file FILE",
+        ),
+        (
+            {"router": None, "router_error": "It cannot be read."},
+            "router",
+            "fail",
+            "It cannot be read.",
+            "ados logs",
+        ),
+        ({}, "router_address", "ok", "did not change", None),
+        ({"router_invited": False}, "router_address", "skip", "No join file was made", None),
+        (
+            {"router": router_view(addr="192.168.50.11", warnings=[MOVED])},
+            "router_address",
+            "warn",
+            MOVED,
+            "Reserve",
+        ),
+        ({"router": None}, "router_address", "skip", "no address", None),
+        ({}, "paired", "ok", "paired", None),
+        ({"paired": False}, "paired", "fail", NOT_PAIRED, "http://localhost:8080"),
+        ({"paired": None}, "paired", "skip", "Could not read", None),
+        ({}, "share_on_lan", "ok", "can reach", None),
+        ({"share_on_lan": False}, "share_on_lan", "fail", "only itself", "network router set"),
+        ({"personal": False}, "share_on_lan", "skip", "personal computer", None),
+    ],
+)
+def test_each_router_check(changes, check_id, state, detail, fix) -> None:
+    checks = by_id(replace(ROUTER, **changes))
+    check = checks[check_id]
+    assert check.state == state
+    assert detail in check.detail
+    # One fault, one fix.
+    assert [c.id for c in checks.values() if c.fix] == ([check_id] if fix else [])
+    assert fix is None or fix in check.fix
 
 
 # --- probes -------------------------------------------------------------------
@@ -139,17 +280,17 @@ def test_interface_modes_and_ribbon_cameras_are_parsed() -> None:
 
 
 @pytest.mark.parametrize(
-    ("body", "allowed"),
+    ("body", "personal", "allowed"),
     [
-        (None, True),
-        ("host: appliance\n", True),
-        ("host: personal\n", False),
-        ("host: personal\nhotspot: true\n", True),
-        ("host: 'personal'\nhotspot: false\n", False),
+        (None, False, True),
+        ("host: appliance\n", False, True),
+        ("host: personal\n", True, False),
+        ("host: personal\nhotspot: true\n", True, True),
+        ("host: 'personal'\nhotspot: false\n", True, False),
     ],
 )
-def test_a_personal_computer_needs_the_hotspot_key(body, allowed) -> None:
-    assert _doctor_probe.parse_hotspot_allowed(body) is allowed
+def test_a_personal_computer_needs_the_hotspot_key(body, personal, allowed) -> None:
+    assert _doctor_probe.parse_host(body) == (personal, allowed)
 
 
 def _plug(sys_dir, iface: str, vendor: str, product: str, speed: str, driver: str) -> None:
@@ -198,7 +339,7 @@ def linux(monkeypatch):
     [
         (GROUND, 0, "ok"),
         (replace(GROUND, country=None), 1, "failed"),
-        (replace(GROUND, registered_drones=31), 3, "degraded"),
+        (replace(GROUND, registered_drones=27), 3, "degraded"),
     ],
 )
 def test_the_exit_code_and_json_agree(linux, facts, code, result_word) -> None:
@@ -232,6 +373,8 @@ def test_it_runs_end_to_end_while_the_agent_is_stopped(linux, tmp_path) -> None:
         ("FLEET_JSON", fleet),
         ("HOST_CONF", tmp_path / "host.conf"),
         ("MEDIA_KEY", tmp_path / "absent"),
+        ("PAIRING_JSON", tmp_path / "pairing.json"),
+        ("INVITE_JSON", tmp_path / "invite.json"),
         ("SYS", tmp_path),
         ("_run", lambda *_argv: None),
     ):
@@ -245,6 +388,66 @@ def test_it_runs_end_to_end_while_the_agent_is_stopped(linux, tmp_path) -> None:
     assert states["dongles"] == "fail"
     assert states["video_server"] == "skip"
     assert "k3y" not in result.output
+
+
+def test_the_router_and_its_drones_are_read(linux, tmp_path) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "agent:\n  profile: ground_station\nhost:\n  share_on_lan: true\n"
+        "network:\n  fleet_router:\n    enabled: true\n    ssid: Field\n"
+    )
+    pairing = tmp_path / "pairing.json"
+    pairing.write_text('{"paired": true, "api_key": "k3y"}')
+    host = tmp_path / "host.conf"
+    host.write_text("host: personal\n")
+    fleet = tmp_path / "fleet.json"
+    fleet.write_text(
+        '{"1": {"lan": {"addr": "192.168.4.21"}}, "2": {"lan": {"addr": "192.168.50.21"}}}'
+    )
+    invite = tmp_path / "invite.json"
+    invite.write_text('{"gs_addr": "192.168.50.10"}')
+    for name, value in (
+        ("CONFIG_YAML", config),
+        ("PAIRING_JSON", pairing),
+        ("INVITE_JSON", invite),
+        ("HOST_CONF", host),
+        ("FLEET_JSON", fleet),
+        ("MEDIA_KEY", tmp_path / "absent"),
+        ("SYS", tmp_path),
+        ("_run", lambda *_argv: None),
+        ("_agent_answers", lambda: True),
+    ):
+        linux.setattr(_doctor_probe, name, value)
+    station = install(linux)
+    members = document(member(1, "north"), member(2, "south", ap_id=None, via_router=True))
+    station.on("GET", f"{FLEET}/members", members)
+    station.on("GET", f"{NETWORK}/fleet-router", router_view())
+    facts = _doctor_probe.collect()
+    assert facts.router_enabled and facts.router == router_view()
+    assert facts.paired and facts.personal and facts.share_on_lan
+    assert facts.registered_drones == 1, "a drone on the router takes no room on a hotspot"
+    assert facts.router_invited and facts.router_error is None
+
+    # The agent answers, but not about the router.
+    message = "The router's settings cannot be read."
+    refusal = {"detail": {"error": {"code": "E_ROUTER_UNREADABLE", "message": message}}}
+    station.on("GET", f"{NETWORK}/fleet-router", (500, refusal))
+    invite.write_text('{"gs_addr": "192.168.4.1"}')
+    failed = _doctor_probe.collect()
+    assert failed.router is None and failed.router_error == message
+    assert not failed.router_invited
+    result = CliRunner().invoke(cli, ["doctor"])
+    assert result.exit_code == 1 and message in result.output
+
+    linux.setattr(_doctor_probe, "_agent_answers", lambda: False)
+    pairing.write_text("{")
+    stopped = _doctor_probe.collect()
+    assert stopped.router is None and stopped.router_error is None and stopped.paired is None
+    checks = by_id(stopped)
+    assert checks["router"].state == "skip"
+    assert stopped.registered_drones == 1
+    pairing.unlink()
+    assert _doctor_probe.collect().paired is False
 
 
 def test_a_mac_is_refused(monkeypatch) -> None:

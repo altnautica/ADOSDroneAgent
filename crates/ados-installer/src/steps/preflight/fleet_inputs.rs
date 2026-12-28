@@ -9,32 +9,38 @@ use crate::cli::args::Secret;
 use crate::ctx::Ctx;
 use crate::steps::wifi_join::read_password_file;
 
-/// Read `--join-file` and `--hotspot-pass-file` into the context.
+/// Read `--join-file`, `--hotspot-pass-file` and `--fleet-router-pass-file` into
+/// the context.
 pub(super) fn load(ctx: &mut Ctx) -> Result<(), String> {
     if let Some(path) = ctx.args.join_file.as_deref() {
         let file = JoinFile::read(Path::new(path)).map_err(|e| format!("--join-file: {e}"))?;
         ctx.join = Some(file);
     }
     if let Some(path) = ctx.args.hotspot_pass_file.as_deref() {
-        ctx.hotspot_passphrase = Some(read_passphrase(Path::new(path))?);
+        ctx.hotspot_passphrase = Some(read_passphrase(Path::new(path), "--hotspot-pass-file")?);
+    }
+    if let Some(path) = ctx.args.fleet_router_pass_file.as_deref() {
+        ctx.fleet_router_passphrase = Some(read_passphrase(
+            Path::new(path),
+            "--fleet-router-pass-file",
+        )?);
     }
     Ok(())
 }
 
-/// The hotspot passphrase in `path`: its first line, as WPA2 takes it (8 to 63
-/// printable ASCII characters).
-fn read_passphrase(path: &Path) -> Result<Secret, String> {
-    const FLAG: &str = "--hotspot-pass-file";
-    let pass = read_password_file(path, FLAG)?.unwrap_or_default();
+/// The Wi-Fi passphrase in `path`, which `flag` named: its first line, as WPA2
+/// takes it (8 to 63 printable ASCII characters).
+fn read_passphrase(path: &Path, flag: &str) -> Result<Secret, String> {
+    let pass = read_password_file(path, flag)?.unwrap_or_default();
     if !(8..=63).contains(&pass.len()) || !pass.bytes().all(|b| (0x20..0x7f).contains(&b)) {
         return Err(format!(
-            "{FLAG} {}: the first line must be a passphrase of 8 to 63 plain characters",
+            "{flag} {}: the first line must be a passphrase of 8 to 63 plain characters",
             path.display()
         ));
     }
     if pass.trim() != pass {
         return Err(format!(
-            "{FLAG} {}: the passphrase must not start or end with a space",
+            "{flag} {}: the passphrase must not start or end with a space",
             path.display()
         ));
     }
@@ -51,18 +57,33 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pass");
         std::fs::write(&path, "correct horse\nnotes\n").unwrap();
-        assert_eq!(read_passphrase(&path).unwrap().expose(), "correct horse");
+        let read = || read_passphrase(&path, "--hotspot-pass-file");
+        assert_eq!(read().unwrap().expose(), "correct horse");
         for bad in ["", "short\n", "caf\u{e9} caf\u{e9}\n", &"x".repeat(64)] {
             std::fs::write(&path, bad).unwrap();
-            let why = read_passphrase(&path).unwrap_err();
+            let why = read().unwrap_err();
             assert!(why.contains("8 to 63"), "{why}");
         }
         std::fs::write(&path, "correct horse \n").unwrap();
-        assert!(read_passphrase(&path).unwrap_err().contains("a space"));
+        assert!(read().unwrap_err().contains("a space"));
         std::fs::remove_file(&path).unwrap();
-        assert!(read_passphrase(&path)
-            .unwrap_err()
-            .contains("--hotspot-pass-file"));
+        assert!(read().unwrap_err().contains("--hotspot-pass-file"));
+    }
+
+    #[test]
+    fn the_routers_passphrase_is_kept_apart_from_the_hotspots() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pass");
+        std::fs::write(&path, "correct horse\n").unwrap();
+        let mut ctx = Ctx::for_test(Checkpoint::new());
+        ctx.args.fleet_router_pass_file = Some(path.display().to_string());
+        load(&mut ctx).unwrap();
+        let kept = ctx.fleet_router_passphrase.as_ref().map(Secret::expose);
+        assert_eq!(kept, Some("correct horse"));
+        assert!(ctx.hotspot_passphrase.is_none());
+        std::fs::write(&path, "short\n").unwrap();
+        let why = load(&mut ctx).unwrap_err();
+        assert!(why.starts_with("--fleet-router-pass-file"), "{why}");
     }
 
     #[test]
