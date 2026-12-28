@@ -17,7 +17,9 @@ use serde_json::json;
 use tokio::net::UdpSocket;
 use tokio::time::Instant;
 
-use super::crypto::{decrypt_invite, generate_keypair, invite_context};
+use ados_link_model::sealed::generate_keypair;
+
+use super::crypto::{decrypt_invite, invite_context};
 use super::env::PairingEnv;
 use super::journal;
 use super::relay_rekey::{persist_bundle, RelayRekeyState};

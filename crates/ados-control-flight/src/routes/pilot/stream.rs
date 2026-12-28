@@ -51,16 +51,16 @@ fn action_error(frame: &Value, err: &str) -> Option<Value> {
     })
 }
 
-/// Ops a surface may send. Lease, goal, swarm, feed, view and setup ops belong
-/// to on-box services, not to an operator socket. Each frame is forwarded as
-/// sent, so its `sid` (the surface instance id) reaches the pilot.
-const SURFACE_OPS: &[&str] = &["input", "release", "session.take", "hb", "bye", "action"];
-
 /// A surface's JSON frame as the decoded request and the `pilot.v1` body sent
 /// to the pilot, or the error a surface is answered with.
+///
+/// Only [`pilot::SURFACE_OPS`] pass: lease, goal, swarm, feed, view and setup
+/// ops belong to on-box services, not to an operator socket. Each frame is
+/// forwarded as sent, so its `sid` (the surface instance id) and its
+/// `target_device` (the drone it is for) reach the pilot.
 fn decode_surface_frame(frame: &Value) -> Result<(pilot::Request, Vec<u8>), &'static str> {
     let op = frame.get("op").and_then(Value::as_str).unwrap_or("");
-    if !SURFACE_OPS.contains(&op) {
+    if !pilot::SURFACE_OPS.contains(&op) {
         return Err("unknown_op");
     }
     pilot::json_to_request_body(frame).map_err(|e| {
@@ -105,6 +105,8 @@ pub(super) async fn pilot_stream_loop(mut socket: WebSocket, path: PathBuf) {
             }
         }
     });
+    // Subscribed from the start with no drone named: a drone's own pilot, or a
+    // ground station's only drone. A surface that names one subscribes again.
     let _ = to_pilot
         .send(pilot::encode_op("subscribe", &()).unwrap_or_default())
         .await;
@@ -274,6 +276,20 @@ mod tests {
         assert_eq!(decode_surface_frame(&frame).unwrap_err(), "unknown_op");
         let frame = json!({"op": "input", "src": "mc"});
         assert_eq!(decode_surface_frame(&frame).unwrap_err(), "malformed");
+    }
+
+    #[test]
+    fn a_target_passes_through_and_a_bad_one_is_refused() {
+        let frame =
+            json!({"op": "subscribe", "src": "mc", "sid": "t1", "target_device": "drone-0007"});
+        let (req, body) = decode_surface_frame(&frame).unwrap();
+        assert_eq!(req, pilot::Request::Subscribe);
+        let sent = pilot::decode_client(&body).unwrap();
+        assert_eq!(sent.target_device.as_deref(), Some("drone-0007"));
+        for bad in [json!(0), json!(255), json!("7")] {
+            let frame = json!({"op": "action", "name": "arm", "src": "mc", "target": bad});
+            assert_eq!(decode_surface_frame(&frame).unwrap_err(), "malformed");
+        }
     }
 
     /// Prints, for every shared client frame, the JSON a surface sends and the

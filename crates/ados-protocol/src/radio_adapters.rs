@@ -80,6 +80,9 @@ pub struct RadioAdapterReport {
     /// receive adapter. The decoder reports one combined count, so this is
     /// `None` (null) whenever more than one adapter receives.
     pub fec_rec: Option<u64>,
+    /// The radio group it is on; absent while one group runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// Monitor mode was set and read back on this adapter.
     pub verified: bool,
 }

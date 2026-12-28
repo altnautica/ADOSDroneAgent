@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `PUT /fleet/members/{device_id}` body.",
+  "properties": {
+    "name": {
+      "description": "1 to 48 characters on one line.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "MemberRename",
+  "type": "object"
+}

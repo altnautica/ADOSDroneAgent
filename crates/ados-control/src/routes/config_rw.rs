@@ -39,7 +39,8 @@
 //! a 200 `{"error": "Key not found: <key>"}`, a string that does not coerce is a
 //! 200 `{"error": "Invalid value: …"}`, a value the field rejects is a 422
 //! `E_VALIDATION`, a value that breaks a cross-field rule is a 422 `{"error":
-//! "E_INVALID", "field", "message"}`, and writing the `***` sentinel to a
+//! "E_INVALID", "field", "message"}`, as is any write of the hotspot radios
+//! (the message names the access-point route that sets them), and writing the `***` sentinel to a
 //! secret is a 400 `E_REDACTED_SENTINEL`. A `changes` write answers `{status:
 //! "ok", changes: [{key, value}], persisted: true, applied}`; one refused entry refuses
 //! all of it with a 4xx that names the entry, and nothing is written.
@@ -119,6 +120,11 @@ pub(crate) const CROSS_FIELD: &[CrossRule] = &[
         violated: battery_critical_not_below_low,
     },
     CrossRule {
+        field: "fleet.policy.busy_low_pct",
+        message: "fleet.policy.busy_low_pct must be less than fleet.policy.busy_high_pct",
+        violated: fleet_busy_low_not_below_high,
+    },
+    CrossRule {
         field: "swarm.separation.hard_m",
         message: "swarm.separation.hard_m must be less than swarm.separation.radius_m",
         violated: separation_hard_not_below_radius,
@@ -144,6 +150,12 @@ fn battery_critical_not_below_low(c: &Value) -> bool {
     let critical = int_at(c, "/battery/critical_cell_mv");
     let low = int_at(c, "/battery/low_cell_mv");
     matches!((critical, low), (Some(crit), Some(low)) if crit >= low)
+}
+
+fn fleet_busy_low_not_below_high(c: &Value) -> bool {
+    let low = int_at(c, "/fleet/policy/busy_low_pct");
+    let high = int_at(c, "/fleet/policy/busy_high_pct");
+    matches!((low, high), (Some(low), Some(high)) if low >= high)
 }
 
 fn separation_hard_not_below_radius(c: &Value) -> bool {

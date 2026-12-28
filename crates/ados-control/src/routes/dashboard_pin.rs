@@ -245,7 +245,8 @@ pub async fn set_pin(
     // exists — the pairing key — so the first PIN is set by its holder or on
     // the device, never by presence on a network. On an UNPAIRED node there is
     // no key yet, and the first PIN may be claimed from the device's own
-    // networks: a first-boot lifeline or the operator LAN. A remote caller —
+    // networks: a first-boot lifeline or the operator LAN. A hotspot that serves
+    // a fleet is neither: any drone could take the PIN there. A remote caller —
     // including an internet request tunnelled in on loopback — never qualifies.
     let tofu_claimant = !pin_set
         && pairing == Pairing::Unpaired

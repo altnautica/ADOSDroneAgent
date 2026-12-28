@@ -8,14 +8,24 @@ import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 // /api/v1/ground-station/network — the aggregate uplink matrix. Each leg is the
 // agent's own report; `active_uplink` is the daemon's authoritative selection.
+/** One radio of the hotspot; all of them broadcast the same name. */
+export interface GsApRadio {
+  id: string;
+  /** Null without an adapter. */
+  iface: string | null;
+  channel: number;
+  up: boolean;
+  /** Why it is not on the air. */
+  error: string | null;
+}
+
 export interface GsApLeg {
   /** The saved on/off switch. */
   enabled?: boolean | null;
   /** Whether the access point is up; null when the node could not tell. */
   running?: boolean | null;
   ssid?: string | null;
-  channel?: number | null;
-  interface?: string | null;
+  radios?: GsApRadio[];
   gateway?: string | null;
   standing_down?: boolean;
   standdown_reason?: string | null;

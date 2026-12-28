@@ -1,5 +1,5 @@
 // The owner a window names on its vision leases (depth and surfaces demand,
-// detection demand, the video hero hold). The agent keeps one lease per owner,
+// detection demand, the video tier hold). The agent keeps one lease per owner,
 // so every window needs its own: two windows that shared one name would drop
 // each other's lease when one of them released it (closing a view sends
 // hold 0). Each app binds one id per page load.

@@ -7,15 +7,18 @@
 //! a promiscuous, non-exclusive pcap handle and compiles a per-instance kernel
 //! BPF on `channel_id` (`vendor/wfb-ng/src/rx.cpp:70,84`), so N drones need N
 //! receivers, not N radios. The transmit half is SINGULAR: one control TX and
-//! one aux TX keyed to the ground station's own slot 0, which every drone
-//! receives, so a fleet-wide command is one transmission rather than N.
+//! one aux TX keyed to the ground station's own slot 0, which every drone on
+//! the channel receives, so a command for all of them is one transmission
+//! rather than N. A station with several radio groups ([`crate::groups`]) runs
+//! all of this once per group, each on its own channel, adapters and uplink
+//! ports, and each manager here knows only its own.
 //!
 //! Per slot S (`link_id(fleet_id, S)`):
 //!   - **data RX** `wfb_rx -p 0 -i <link> -c 127.0.0.1 -u <VIDEO_RX_PORT_BASE+S>
 //!     -K <rx.key> -l 1000 <iface>` decodes the FEC video stream. It
-//!     runs for the served slot, whose per-second `PKT`/`RX_ANT` stats lines
-//!     are the published link, and for the primary slot, whose liveness
-//!     anchors the generation.
+//!     runs for every registered slot, and for the primary slot, whose liveness
+//!     anchors the generation. The shown slot's per-second `PKT`/`RX_ANT`
+//!     stats lines are the published link.
 //!   - **rx control** `wfb_rx -p 1 -i <link> -c 127.0.0.1 -u
 //!     <CONTROL_RX_PORT_BASE+S> …` decodes inbound HopAnnounce/Presence frames
 //!     onto the port the presence listener binds for that slot.
@@ -26,7 +29,8 @@
 //!     it is spawned unconditionally: a linked ground station has to be able to
 //!     receive whatever the drone sends it.
 //!
-//! Ground-station transmit, once per fleet (`link_id(fleet_id, 0)`):
+//! Ground-station transmit, once per radio group (`link_id(fleet_id, 0)`; the
+//! ports are the first group's):
 //!   - **tx control** `wfb_tx -p 1 -i <link> -u 5810 -K <rx.key> -k 1 -n 2
 //!     -B 20 -M <control mcs> <iface>` transmits HopAck/Presence back over the air from
 //!     the loopback ingress 5810.
@@ -72,6 +76,7 @@
 //! adapter the role resolver selects.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use ados_link_model::config::WfbConfig;
@@ -79,8 +84,10 @@ use ados_radio::adapter::AdapterPlan;
 use ados_radio::reg_gate::Posture;
 
 use crate::acquire::{ChannelAcquirer, ChannelSetter};
-use crate::presence::GsPresenceCache;
-use crate::watchdog::{Clock, FileLockedChannelHint, LockedChannelHint, ValidPacketWatchdog};
+use crate::groups::{AirMeter, GroupLane};
+use crate::watchdog::{
+    Clock, FileLockedChannelHint, LockedChannelHint, PresenceCache, ValidPacketWatchdog,
+};
 
 pub mod adapter_stats;
 pub mod args;
@@ -101,12 +108,14 @@ pub use args::{
     gs_tx_control_args, video_rx_port, AUX_TX_PORT, DEFAULT_REG_DOMAIN, RX_HEALTH_POLL_INTERVAL_S,
     TX_CONTROL_PORT,
 };
-pub use backend::{select_ground_backend, DirectGroundBackend, GroundBackend, GroundPlanes};
+pub use backend::{
+    ground_backend, select_ground_kind, DirectGroundBackend, GroundBackend, GroundPlanes,
+};
 pub use ground_tx::{GroundTx, TxStdout};
 pub use links::{ServedDrone, SlotLinks};
 pub use loops::{stats_reader_loop, zombie_watchdog, StatsContext};
 pub use radio::{GroundRadio, IfaceBringUp, KernelRadio, Program};
-pub use receivers::FleetReceivers;
+pub use receivers::{FleetReceivers, SlotSet};
 pub use seams::{
     DataRxHandle, GroupChannelSetter, IwChannelSetter, RadioGroup, SharedValidCounter, SystemClock,
 };
@@ -137,7 +146,7 @@ pub use crate::watchdog::SharedRxHealth;
 /// (that drone released, the rest still registered) would be deaf to every
 /// newly bound drone, and that drone's radio would never learn its address.
 pub fn fleet_slots(registry: &crate::fleet::FleetRegistry) -> Vec<u8> {
-    let mut slots: Vec<u8> = registry.slots().map(|s| s.slot).collect();
+    let mut slots: Vec<u8> = registry.audible().map(|s| s.slot).collect();
     if !slots.contains(&FIRST_DRONE_SLOT) {
         slots.push(FIRST_DRONE_SLOT);
     }
@@ -218,6 +227,18 @@ pub struct WfbRxManager {
     posture: Option<Posture>,
     /// How the adapters are reached: monitor mode, or the radio driver.
     radio: Arc<dyn GroundRadio>,
+    /// The loopback ingress of its control transmitter.
+    control_tx_port: u16,
+    /// The group stays on its channel: other groups run beside it.
+    fixed_channel: bool,
+    /// The group is the first one, which hears drones waiting for an address.
+    first_group: bool,
+    /// Ends its log file names, empty for the first group.
+    log_suffix: String,
+    /// The session epoch its transmitters last claimed.
+    tx_epoch: Arc<AtomicU64>,
+    /// Where its receivers tally the airtime they hear.
+    air: AirMeter,
 }
 
 impl WfbRxManager {
@@ -243,7 +264,45 @@ impl WfbRxManager {
             reg_snapshot: GsRegSnapshot::default(),
             posture: None,
             radio,
+            control_tx_port: TX_CONTROL_PORT,
+            fixed_channel: false,
+            first_group: true,
+            log_suffix: String::new(),
+            tx_epoch: Arc::default(),
+            air: AirMeter::default(),
         }
+    }
+
+    /// Run as `lane`'s group: on its channel and uplink ports. `base` is the
+    /// station's own config.
+    pub fn run_as(&mut self, base: &WfbConfig, lane: &GroupLane) {
+        self.config = lane.config(base);
+        self.channel = self.config.rendezvous_channel();
+        self.control_tx_port = lane.control_port();
+        self.fixed_channel = lane.one_of_several();
+        self.first_group = lane.id() == ados_link_model::config::FIRST_GROUP;
+        self.log_suffix = if self.first_group {
+            String::new()
+        } else {
+            format!("-{}", lane.id())
+        };
+        self.air = lane.air();
+    }
+
+    /// The config this group runs.
+    pub fn config(&self) -> &WfbConfig {
+        &self.config
+    }
+
+    /// Whether this group's radio never leaves its channel.
+    #[cfg(test)]
+    pub(crate) fn keeps_channel(&self) -> bool {
+        self.fixed_channel
+    }
+
+    /// The session epoch the transmitters last started on, 0 before that.
+    pub fn tx_epoch(&self) -> u64 {
+        self.tx_epoch.load(Ordering::Relaxed)
     }
 
     /// The radio backend the adapters are reached through.
@@ -336,7 +395,7 @@ impl WfbRxManager {
     pub fn build_watchdog(
         &self,
         counter: SharedValidCounter,
-        presence: GsPresenceCache,
+        presence: Arc<dyn PresenceCache>,
         rx: Arc<DataRxHandle>,
         clock: Arc<dyn Clock>,
         setter: Arc<dyn ChannelSetter>,
@@ -346,8 +405,12 @@ impl WfbRxManager {
         // `prepare_interfaces` so the sweep skips channels this domain forbids
         // (those fail `iw set channel` with -22 and waste a dwell). An empty set
         // (board where it could not be read) is passed through as "do not
-        // restrict" by the acquirer.
-        let enabled = if self.enabled_channels.is_empty() {
+        // restrict" by the acquirer. Beside other groups the radio never leaves
+        // its channel: a sweep would take it onto a neighbour's, away from every
+        // drone it serves.
+        let enabled = if self.fixed_channel {
+            Some(BTreeSet::from([self.channel]))
+        } else if self.enabled_channels.is_empty() {
             None
         } else {
             Some(self.enabled_channels.clone())
@@ -367,7 +430,7 @@ impl WfbRxManager {
             self.config.rendezvous_channel(), // immutable home
             clock,
             rx,
-            Arc::new(presence),
+            presence,
             hint,
             acquirer,
         )
@@ -377,6 +440,15 @@ impl WfbRxManager {
 /// The production locked-channel hint sink (atomic single-int tmpfs write).
 pub fn default_hint() -> Arc<dyn LockedChannelHint> {
     Arc::new(FileLockedChannelHint)
+}
+
+/// A sink that keeps nothing, for a group that never leaves its channel.
+pub fn no_hint() -> Arc<dyn LockedChannelHint> {
+    struct Nothing;
+    impl LockedChannelHint for Nothing {
+        fn persist(&self, _channel: u8) {}
+    }
+    Arc::new(Nothing)
 }
 
 #[cfg(test)]

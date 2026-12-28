@@ -48,6 +48,7 @@ fn direct() -> TakeContext {
     TakeContext {
         bind_active: false,
         direct_role: true,
+        several_groups: false,
     }
 }
 

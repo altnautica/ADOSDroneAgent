@@ -148,6 +148,48 @@
       "value_name": "<path>"
     },
     {
+      "help": "Ground station: run the hotspot the fleet's drones join, on every capable Wi-Fi adapter. A desktop PC keeps its desktop, login screen, sleep, updates and own Wi-Fi; its control page opens to the network so drones can reach it. An upgrade without the flag keeps the stored choice. Give --country with it: the 5 GHz channels depend on it. Linux only.",
+      "name": "--hotspot",
+      "short": null,
+      "takes_value": false,
+      "value_name": null
+    },
+    {
+      "help": "Turn that hotspot off again. The last of --hotspot and --no-hotspot wins.",
+      "name": "--no-hotspot",
+      "short": null,
+      "takes_value": false,
+      "value_name": null
+    },
+    {
+      "help": "Hotspot network name, starting with ADOS-GS- (requires --hotspot; generated when omitted)",
+      "name": "--hotspot-ssid",
+      "short": null,
+      "takes_value": true,
+      "value_name": "<ssid>"
+    },
+    {
+      "help": "File holding the hotspot passphrase, 8 to 63 characters (requires --hotspot; generated when omitted)",
+      "name": "--hotspot-pass-file",
+      "short": null,
+      "takes_value": true,
+      "value_name": "<path>"
+    },
+    {
+      "help": "Two-letter code of the country the radios operate in, for example IN. Pins the operating region for the hotspot and the long-range radio.",
+      "name": "--country",
+      "short": null,
+      "takes_value": true,
+      "value_name": "<CC>"
+    },
+    {
+      "help": "Drone: join a ground station's hotspot and fleet with this file (ados-join.json). The drone keeps trying until the ground station is in range. Linux only.",
+      "name": "--join-file",
+      "short": null,
+      "takes_value": true,
+      "value_name": "<path>"
+    },
+    {
       "help": "Plugin trust key (PEM) to copy into /etc/ados/plugin-keys/ on install. Repeatable.",
       "name": "--plugin-key",
       "short": "-k",

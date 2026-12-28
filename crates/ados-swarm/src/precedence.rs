@@ -148,7 +148,7 @@ pub fn arbitrate(active: impl IntoIterator<Item = ModePrecedence>) -> ModePreced
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::status::{STATUS_ARMED, STATUS_HERO};
+    use crate::status::{STATUS_ARMED, STATUS_FULL_VIDEO};
 
     /// `from_wire` is the exact inverse of `as_wire`, and a level this build does
     /// not know (a newer peer's sixth level, or an empty string) reads as `hold`.
@@ -176,7 +176,7 @@ mod tests {
             assert!(seen.insert(bits), "{level:?} duplicates another encoding");
             assert_eq!(ModePrecedence::from_status_bits(bits), level);
             assert_eq!(
-                ModePrecedence::from_status_bits(bits | STATUS_ARMED | STATUS_HERO),
+                ModePrecedence::from_status_bits(bits | STATUS_ARMED | STATUS_FULL_VIDEO),
                 level
             );
         }
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn status_bits_round_trip_without_touching_the_condition_bits() {
-        // bits 0..4: armed | guided | emergency | gps_ok | hero, all set.
+        // bits 0..4: armed | guided | emergency | gps_ok | full_video, all set.
         let flags: u8 = 0b0001_1111;
         for level in ALL {
             let packed = flags | level.as_status_bits();

@@ -46,7 +46,7 @@ impl Step for Start {
         // The ONLY supervisor start in the whole install. The binary is
         // guaranteed present because this step requires fetch_binaries.
         let res = cycle::run(
-            &Placement::new(&ctx.profile, ctx.host),
+            &Placement::new(&ctx.profile, ctx.host, ctx.hotspot),
             &[],
             &mut HostServices,
         );
@@ -65,6 +65,22 @@ impl Step for Start {
             unit = SUPERVISOR_UNIT,
             "the services run the installed build"
         );
+        if ctx.host.is_personal() && !ctx.hotspot {
+            release_hotspot_adapters();
+        }
         StepOutcome::Ok
+    }
+}
+
+/// The rule the network daemon writes so NetworkManager leaves the hotspot's
+/// adapters alone.
+pub(crate) const NM_HOTSPOT_CONF: &str = "/etc/NetworkManager/conf.d/90-ados-hotspot.conf";
+
+/// Give a personal computer's Wi-Fi adapters back to NetworkManager once the
+/// hotspot is off. The network daemon that owned the rule no longer runs here.
+fn release_hotspot_adapters() {
+    if std::fs::remove_file(NM_HOTSPOT_CONF).is_ok() {
+        let _ = exec::run("nmcli", &["general", "reload"]);
+        tracing::info!("the hotspot is off; NetworkManager manages its adapters again");
     }
 }

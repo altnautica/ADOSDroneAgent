@@ -9,8 +9,7 @@
 //! * the profile through [`ados_config::node_profile_at`], the resolution every
 //!   daemon shares;
 //! * the board through the HAL board sidecar's own reader, with NPU presence
-//!   decided by `npu_tops > 0` (the rule the offload decision and the status
-//!   surfaces key on);
+//!   decided by the declared `npu_tops > 0`;
 //! * the ground-station role through [`ados_config::ground_station_role`];
 //! * camera readiness through the camera-state sidecar's shared
 //!   main-stream reader: the pipeline is publishing `main` right now, stamped

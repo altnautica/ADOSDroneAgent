@@ -2,8 +2,8 @@
 //!
 //! Scans `/sys/class/net` and classifies each radio against the canonical WFB
 //! compatibility table + driver-name fallback (denying management WiFi first).
-//! The pure classifier (`build_adapter_info`) and the sysfs parent-walks are
-//! unit-testable off a fixture tree without touching a real SBC. Ranking and
+//! The pure classifier (`build_adapter_info`) is unit-testable without touching
+//! a real SBC. The facts it classifies are read by `probe`; ranking and
 //! monitor-mode verification of the candidates live in `select`.
 
 use serde::Serialize;
@@ -18,6 +18,11 @@ use serde::Serialize;
 #[cfg(any(target_os = "linux", test))]
 use ados_protocol::wfb_tables::{
     DENY_DRIVER_PREFIXES, DENY_VID, WFB_COMPATIBLE, WFB_COMPATIBLE_DRIVERS,
+};
+
+#[cfg(target_os = "linux")]
+use super::probe::{
+    driver_name, is_wireless, phy_for_iface, supported_modes, usb_speed_mbps, usb_vid_pid,
 };
 
 /// An RTL adapter needs high-speed (480 Mbps) USB to push WFB RF. A reading
@@ -118,6 +123,43 @@ pub async fn detect_wfb_adapters() -> Vec<WifiAdapterInfo> {
 
 #[cfg(not(target_os = "linux"))]
 pub async fn detect_wfb_adapters() -> Vec<WifiAdapterInfo> {
+    Vec::new()
+}
+
+/// The names of the plugged-in radios that classify as WFB adapters, from sysfs
+/// alone: no radio is opened, configured or asked anything, so it can run every
+/// few seconds beside a live link. Whether one supports monitor mode is found
+/// out by [`super::detect_all`].
+pub async fn present_wfb_ifaces() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut out = Vec::new();
+        let Ok(mut ifaces) = tokio::fs::read_dir("/sys/class/net").await else {
+            return out;
+        };
+        while let Ok(Some(entry)) = ifaces.next_entry().await {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !is_wireless(&name).await {
+                continue;
+            }
+            let driver = driver_name(&name).await;
+            let ids = usb_vid_pid(&name).await;
+            let info = build_adapter_info(
+                name.clone(),
+                driver,
+                ids,
+                String::new(),
+                Vec::new(),
+                false,
+                None,
+            );
+            if info.is_wfb_compatible {
+                out.push(name);
+            }
+        }
+        out
+    }
+    #[cfg(not(target_os = "linux"))]
     Vec::new()
 }
 
@@ -250,215 +292,6 @@ pub(super) fn wfb_compatible_label(vid: u16, pid: u16) -> Option<&'static str> {
 pub(super) fn driver_is_wfb_compatible(driver: &str) -> bool {
     let d = driver.trim().to_ascii_lowercase();
     WFB_COMPATIBLE_DRIVERS.contains(&d.as_str())
-}
-
-#[cfg(target_os = "linux")]
-async fn is_wireless(iface: &str) -> bool {
-    tokio::fs::metadata(format!("/sys/class/net/{}/wireless", iface))
-        .await
-        .is_ok()
-        || tokio::fs::metadata(format!("/sys/class/net/{}/phy80211", iface))
-            .await
-            .is_ok()
-}
-
-#[cfg(target_os = "linux")]
-async fn driver_name(iface: &str) -> String {
-    // /sys/class/net/<if>/device/driver -> symlink ending with driver name.
-    let link = format!("/sys/class/net/{}/device/driver", iface);
-    tokio::fs::read_link(&link)
-        .await
-        .ok()
-        .and_then(|p| p.file_name().map(|f| f.to_string_lossy().to_string()))
-        .unwrap_or_default()
-}
-
-/// Read the wiphy name (e.g. `"phy0"`) bound to an interface from
-/// `/sys/class/net/<if>/phy80211/name`, or `None` when absent.
-#[cfg(target_os = "linux")]
-async fn phy_for_iface(iface: &str) -> Option<String> {
-    let path = format!("/sys/class/net/{}/phy80211/name", iface);
-    tokio::fs::read_to_string(&path)
-        .await
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
-
-/// The supported interface modes (e.g. `monitor`, `managed`) a wiphy advertises,
-/// parsed out of `iw phy <phy> info`. Empty when the phy is unknown or `iw`
-/// cannot be run.
-#[cfg(target_os = "linux")]
-async fn supported_modes(phy: &str) -> Vec<String> {
-    if phy.is_empty() {
-        return Vec::new();
-    }
-    match super::run_cmd_output("iw", &["phy", phy, "info"]).await {
-        Ok(out) => parse_supported_modes(&out),
-        Err(()) => Vec::new(),
-    }
-}
-
-/// Read `(idVendor, idProduct)` for the USB device backing a netdev.
-///
-/// `/sys/class/net/<if>/device` is a symlink to the USB *interface* node
-/// (e.g. `…/1-1:1.0`), which carries `bInterfaceClass` but NOT `idVendor` /
-/// `idProduct` — those live on the parent USB *device* node (`…/1-1`). The
-/// old read of `device/idVendor` therefore always missed on a USB adapter and
-/// returned `None`, so the VID:PID table never disambiguated the (0BDA:A81A)
-/// silicon and the driver-name fallback carried the whole classification.
-///
-/// Resolve the symlink to a real path, then walk UP at most a few parent dirs
-/// until one holds both id files, and read them there. Bounded so a malformed
-/// sysfs (or a non-USB iface) can never loop; `None` when not found.
-#[cfg(target_os = "linux")]
-async fn usb_vid_pid(iface: &str) -> Option<(u16, u16)> {
-    // Resolve the `device` symlink to the USB interface node's real path, then
-    // walk up to the parent USB device node holding the id files.
-    let link = format!("/sys/class/net/{}/device", iface);
-    let start = tokio::fs::canonicalize(&link).await.ok()?;
-    vid_pid_from_device_dir(&start)
-}
-
-/// Read the enumerated USB link speed (Mbps) for the USB device backing a
-/// netdev. The `speed` file lives on the same USB *device* node as `idVendor`
-/// (e.g. `…/1-1/speed` → "480"), one or more parents above the interface node
-/// the `device` symlink points at — so this mirrors [`usb_vid_pid`]'s
-/// parent-walk. `None` when the iface is not USB-backed or the file is
-/// unreadable. A value of 12 (full-speed) on an RTL8812EU is the degraded path.
-#[cfg(target_os = "linux")]
-async fn usb_speed_mbps(iface: &str) -> Option<u32> {
-    let link = format!("/sys/class/net/{}/device", iface);
-    let start = tokio::fs::canonicalize(&link).await.ok()?;
-    speed_from_device_dir(&start)
-}
-
-/// Walk UP from a resolved USB interface node to the parent USB *device* node
-/// carrying `speed`, and parse it as Mbps. Bounded to a few hops like
-/// [`vid_pid_from_device_dir`]; `None` when no ancestor within the bound holds
-/// the file. Pure so a fixture sysfs tree exercises it off a real SBC.
-#[cfg(any(target_os = "linux", all(test, unix)))]
-fn speed_from_device_dir(start: &std::path::Path) -> Option<u32> {
-    const MAX_PARENT_HOPS: usize = 4;
-    let mut dir = start.to_path_buf();
-    for _ in 0..=MAX_PARENT_HOPS {
-        if let Ok(raw) = std::fs::read_to_string(dir.join("speed")) {
-            if let Ok(mbps) = raw.trim().parse::<u32>() {
-                return Some(mbps);
-            }
-        }
-        match dir.parent() {
-            Some(parent) => dir = parent.to_path_buf(),
-            None => break,
-        }
-    }
-    None
-}
-
-/// Walk UP from a resolved USB interface node to the parent USB *device* node
-/// that carries `idVendor` + `idProduct`, and read them there. The netdev's
-/// `device` symlink points at the interface node (e.g. `…:1.0`), which has no
-/// id files; the ids live one (sometimes more) levels up. Bounded to a few
-/// hops so a malformed tree (or a non-USB iface whose `device` resolves
-/// elsewhere) can never loop or climb out to the controller root. `None` when
-/// no ancestor within the bound holds both files. Pure (sync fs reads on a real
-/// path) so a fixture sysfs tree exercises the parent-walk off a real SBC.
-#[cfg(any(target_os = "linux", test))]
-fn vid_pid_from_device_dir(start: &std::path::Path) -> Option<(u16, u16)> {
-    // 4 hops covers interface → device (typically 1 hop, extra slack for hubs)
-    // without reaching the controller root.
-    const MAX_PARENT_HOPS: usize = 4;
-    let mut dir = start.to_path_buf();
-    for _ in 0..=MAX_PARENT_HOPS {
-        if let (Ok(vid_raw), Ok(pid_raw)) = (
-            std::fs::read_to_string(dir.join("idVendor")),
-            std::fs::read_to_string(dir.join("idProduct")),
-        ) {
-            let vid = u16::from_str_radix(vid_raw.trim(), 16).ok()?;
-            let pid = u16::from_str_radix(pid_raw.trim(), 16).ok()?;
-            return Some((vid, pid));
-        }
-        match dir.parent() {
-            Some(parent) => dir = parent.to_path_buf(),
-            None => break,
-        }
-    }
-    None
-}
-
-/// Read an interface's MAC address from `/sys/class/net/<if>/address`,
-/// lower-cased, or `None` when unreadable or empty.
-#[cfg(target_os = "linux")]
-pub(super) async fn mac_address(iface: &str) -> Option<String> {
-    let path = format!("/sys/class/net/{}/address", iface);
-    tokio::fs::read_to_string(&path)
-        .await
-        .ok()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-}
-
-/// The USB device path (e.g. `1-1.2`) backing a netdev: the name of the USB
-/// device node the `device` symlink's parent-walk lands on. Stable across
-/// reboots for a given port, unlike the interface name. `None` when the iface
-/// is not USB-backed.
-#[cfg(target_os = "linux")]
-pub(super) async fn usb_path(iface: &str) -> Option<String> {
-    let link = format!("/sys/class/net/{}/device", iface);
-    let start = tokio::fs::canonicalize(&link).await.ok()?;
-    usb_path_from_device_dir(&start)
-}
-
-/// Walk UP from a resolved USB interface node to the USB *device* node that
-/// carries `idVendor`, and return that node's directory name (the bus-port
-/// path, e.g. `1-1.2`). Bounded like [`vid_pid_from_device_dir`]; `None` when
-/// no ancestor within the bound is a USB device node.
-#[cfg(any(target_os = "linux", all(test, unix)))]
-fn usb_path_from_device_dir(start: &std::path::Path) -> Option<String> {
-    const MAX_PARENT_HOPS: usize = 4;
-    let mut dir = start.to_path_buf();
-    for _ in 0..=MAX_PARENT_HOPS {
-        if dir.join("idVendor").is_file() {
-            return dir
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .filter(|n| !n.is_empty());
-        }
-        match dir.parent() {
-            Some(parent) => dir = parent.to_path_buf(),
-            None => break,
-        }
-    }
-    None
-}
-
-/// Parse the `Supported interface modes:` block out of `iw phy <phy> info`.
-/// Each mode sits on its own `* <mode>` line under the header; the block ends at
-/// the next non-`*` line. Returns the mode names (e.g. `managed`, `monitor`) in
-/// listed order. Pure helper, unit-tested independently of `iw`.
-#[cfg(any(target_os = "linux", test))]
-fn parse_supported_modes(info: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut in_section = false;
-    for line in info.lines() {
-        let stripped = line.trim();
-        if stripped.contains("Supported interface modes:") {
-            in_section = true;
-            continue;
-        }
-        if in_section {
-            if let Some(rest) = stripped.strip_prefix("* ") {
-                let mode = rest.trim();
-                if !mode.is_empty() {
-                    out.push(mode.to_string());
-                }
-            } else if !stripped.is_empty() && !stripped.starts_with('*') {
-                // A non-bullet, non-blank line closes the modes section.
-                break;
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

@@ -5,7 +5,8 @@ use serde_json::{json, Map, Value};
 use super::{command_set, refusal, CommandError};
 
 command_set! {
-    /// `groundlink-cmd.sock`: pairing keys, the mesh gateway and the uplink.
+    /// `groundlink-cmd.sock`: pairing keys, the mesh gateway, the uplink and
+    /// the radio groups.
     GroundlinkCommand, tag = "op" {
         /// Persist and apply the batman gateway mode.
         "set_gateway_preference" => SetGatewayPreference {
@@ -37,6 +38,21 @@ command_set! {
         },
         /// Who holds the uplink.
         "uplink_status" => UplinkStatus {},
+        /// Get another radio group ready to take a drone over.
+        "group_move_begin" => GroupMoveBegin {
+            slot: u8,
+            /// The group the drone goes to.
+            to: String,
+        },
+        /// The drone was told to change channel.
+        "group_move_told" => GroupMoveTold {
+            slot: u8,
+            /// By when it has decided which channel it stays on, in unix
+            /// milliseconds.
+            settles_at_ms: u64,
+        },
+        /// Forget the move: the drone was not told, or it was not in the end.
+        "group_move_end" => GroupMoveEnd { slot: u8 },
     }
 }
 

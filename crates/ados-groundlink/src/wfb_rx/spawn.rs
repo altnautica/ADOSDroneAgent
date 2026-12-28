@@ -6,8 +6,8 @@
 //! `channel_id` (`vendor/wfb-ng/src/rx.cpp`), so each receiver sees only its own
 //! drone's frames. The transmitters are keyed to the ground station's own slot
 //! 0 and there is one of each whatever the fleet size: every drone's uplink
-//! receiver listens on that `channel_id`, so a fleet-wide command is one
-//! transmission, not N.
+//! receiver listens on that `channel_id`, so a command for every drone on the
+//! channel is one transmission, not N.
 
 use std::path::Path;
 
@@ -15,6 +15,8 @@ use ados_link_model::config::{link_id, CONTROL_MCS, SLOT_GROUND};
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 use ados_radio::session_epoch::{KeyEpochs, PlaneEpochs};
 use tokio::process::ChildStdout;
+
+use crate::groups::AirReader;
 
 use super::args::{
     aux_rx_port, control_rx_port, data_rx_args, gs_aux_rx_args, gs_aux_tx_args, gs_rx_control_args,
@@ -110,16 +112,17 @@ impl WfbRxManager {
     /// The aux and control receivers of the drone in `slot`.
     pub(super) fn slot_lanes(&self, slot: u8) -> [RxLane; 2] {
         let drone = link_id(self.config.fleet_id, slot);
+        let suffix = &self.log_suffix;
         [
             RxLane::aux(
                 drone,
                 aux_rx_port(slot),
-                format!("wfb-gs-aux-rx-{slot}.log"),
+                format!("wfb-gs-aux-rx-{slot}{suffix}.log"),
             ),
             RxLane::control(
                 drone,
                 control_rx_port(slot),
-                format!("wfb-gs-rx-control-{slot}.log"),
+                format!("wfb-gs-rx-control-{slot}{suffix}.log"),
             ),
         ]
     }
@@ -140,7 +143,13 @@ impl WfbRxManager {
     ///
     /// [`PROVISIONAL_AUX_RX_PORT`]: ados_link_model::config::PROVISIONAL_AUX_RX_PORT
     /// [`PROVISIONAL_CONTROL_RX_PORT`]: ados_link_model::config::PROVISIONAL_CONTROL_RX_PORT
+    ///
+    /// Only the first radio group listens for such a drone: every bind puts it
+    /// on that group's channel.
     pub(super) fn provisional_lanes(&self) -> Vec<RxLane> {
+        if !self.first_group {
+            return Vec::new();
+        }
         let Some(links) = super::provisional_links(self.config.fleet_id) else {
             return Vec::new();
         };
@@ -159,7 +168,7 @@ impl WfbRxManager {
     }
 
     /// Start one lane's receiver, held to its saved epoch floor. Its stats
-    /// stream is read for the epochs alone.
+    /// stream is read for the epochs and the airtime alone.
     pub(super) fn spawn_lane(&self, lane: &RxLane) -> std::io::Result<GroupChild> {
         let epochs = ground_epochs().plane(lane.link_id, lane.radio_port);
         let args = (lane.args)(
@@ -176,7 +185,7 @@ impl WfbRxManager {
             Some(&lane.log),
         )?;
         if let Some(out) = child.take_stdout() {
-            tokio::spawn(epochs.follow(out));
+            tokio::spawn(AirReader::new(self.air.clone()).follow(epochs, out));
         }
         Ok(child)
     }
@@ -199,7 +208,7 @@ impl WfbRxManager {
             self.radio.rx_program(),
             &args,
             StdoutMode::Piped,
-            Some(&format!("wfb-gs-video-rx-{slot}.log")),
+            Some(&format!("wfb-gs-video-rx-{slot}{}.log", self.log_suffix)),
         )?;
         let stdout = child
             .take_stdout()
@@ -224,16 +233,19 @@ impl WfbRxManager {
         };
         GroundTx::new(
             self.radio.tx_program(),
-            gs_tx_control_args(iface, &rx_key, CONTROL_MCS, ground),
+            gs_tx_control_args(iface, &rx_key, CONTROL_MCS, ground, self.control_tx_port),
             aux(ground, self.config.aux_tx_port),
-            super::provisional_links(self.config.fleet_id).map(|links| {
-                aux(
-                    links.ground,
-                    ados_link_model::config::PROVISIONAL_UPLINK_PORT,
-                )
-            }),
+            super::provisional_links(self.config.fleet_id)
+                .filter(|_| self.first_group)
+                .map(|links| {
+                    aux(
+                        links.ground,
+                        ados_link_model::config::PROVISIONAL_UPLINK_PORT,
+                    )
+                }),
             ground_epochs(),
         )
+        .for_group(self.tx_epoch.clone(), &self.log_suffix)
     }
 
     /// The standby presence watcher's receiver: `wfb_rx -p 1` on the box's
@@ -244,7 +256,7 @@ impl WfbRxManager {
         self.spawn_lane(&RxLane::control(
             link_id(self.config.fleet_id, SLOT_GROUND),
             crate::uplink::watcher::watch_port(),
-            "wfb-gs-uplink-watch.log".to_owned(),
+            format!("wfb-gs-uplink-watch{}.log", self.log_suffix),
         ))
     }
 }

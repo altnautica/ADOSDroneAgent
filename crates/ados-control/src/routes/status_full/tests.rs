@@ -855,6 +855,37 @@ fn a_powersave_sidecar_with_no_interfaces_is_omitted() {
 }
 
 #[test]
+fn a_fleet_join_shows_its_state_and_reason() {
+    use ados_protocol::fleet_join::{JoinState, JoinStatus, JOIN_STATUS_VERSION};
+    let dir = tempfile::tempdir().unwrap();
+    let status = JoinStatus {
+        version: JOIN_STATUS_VERSION,
+        updated_at_unix: 1_700_000_000,
+        state: JoinState::Refused,
+        reason: Some("This join file has expired.".into()),
+        slot: None,
+        gs_device_id: Some("ground-0001".into()),
+        ssid: Some("ADOS-GS-FIELD".into()),
+    };
+    std::fs::write(
+        dir.path().join("fleet-join.json"),
+        serde_json::to_vec(&status).unwrap(),
+    )
+    .unwrap();
+    let map = reconciler_map(dir.path(), 1_700_000_000.0);
+    assert_eq!(
+        map.get("fleetJoin"),
+        Some(&json!({
+            "state": "refused",
+            "reason": "This join file has expired.",
+            "slot": null,
+            "gsDeviceId": "ground-0001",
+            "ssid": "ADOS-GS-FIELD",
+        }))
+    );
+}
+
+#[test]
 fn an_absent_run_dir_folds_no_reconciler_keys_at_all() {
     let dir = tempfile::tempdir().unwrap();
     assert!(read_reconciler_status_in(dir.path(), 1_700_000_000.0).is_empty());

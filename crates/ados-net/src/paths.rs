@@ -15,9 +15,6 @@ pub const GS_UPLINK_JSON: &str = "/etc/ados/ground-station-uplink.json";
 /// dedicated manager is wired.
 pub const USB0_CARRIER: &str = "/sys/class/net/usb0/carrier";
 
-/// hostapd config (`HOSTAPD_CONF_PATH`), written 0600.
-pub const HOSTAPD_CONF_PATH: &str = "/etc/ados/hostapd-gs.conf";
-
 /// AP dnsmasq config (`DNSMASQ_CONF_PATH`), written 0644.
 pub const DNSMASQ_CONF_PATH: &str = "/etc/ados/dnsmasq-gs.conf";
 
@@ -41,10 +38,10 @@ pub fn uplink_active_flag() -> PathBuf {
     ados_protocol::paths::run_path("uplink-active")
 }
 
-/// AP-was-enabled handoff flag. The wifi-client manager writes it when it stops
-/// the AP to take `wlan0` for a station connection and clears it on `leave`, so
-/// its presence means a client join owns the radio. The setup-AP guard reads it
-/// (by `.exists()`) to avoid racing the join/leave path.
+/// The claim a client join holds on a radio: the name of the interface it took.
+/// The wifi-client manager writes it before it takes the radio and removes it
+/// when it gives the radio back; while it exists the hotspot leaves that
+/// interface alone and keeps serving on every other.
 pub fn ap_was_enabled_flag() -> PathBuf {
     ados_protocol::paths::run_path("ap-was-enabled")
 }

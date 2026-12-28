@@ -55,7 +55,7 @@ use crate::process::ManagedProcess;
 /// floor: an RTSP DESCRIBE/SETUP/PLAY handshake plus the first decoded frame
 /// can take several seconds on a cold bench, so a tighter threshold would trip
 /// false-positive restarts during install + reload races.
-pub use crate::wfb_tee::WFB_TEE_PROGRESS_TIMEOUT as VISION_TAP_PROGRESS_TIMEOUT;
+pub use crate::wfb_tee::progress::WFB_TEE_PROGRESS_TIMEOUT as VISION_TAP_PROGRESS_TIMEOUT;
 
 /// Upper bound on a single engine write. A hung engine must not stall the whole
 /// tap (which would back-pressure ffmpeg into a false zombie restart): on a

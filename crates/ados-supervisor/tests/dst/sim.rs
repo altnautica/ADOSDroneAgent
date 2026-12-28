@@ -46,6 +46,8 @@ pub struct Plan {
     /// After the operators, run both rigs' auto-pair loops until the pair
     /// converges, within [`reconcile::bound`].
     pub reconcile: bool,
+    /// The ground station's operator asks for a new fleet key.
+    pub rekey: bool,
     /// The drone's binds carry no fleet assignment, as an auto-pair bind's
     /// never does: it must come out holding the default fleet's provisional
     /// first slot, which is the slot a fresh ground's registry issues it,
@@ -69,7 +71,7 @@ pub struct Run {
 
 /// An event emitter whose shipper never runs: events go nowhere, no socket is
 /// opened.
-fn quiet_emitter() -> EventEmitter {
+pub fn quiet_emitter() -> EventEmitter {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .expect("a runtime");
@@ -202,15 +204,24 @@ fn setup(w: &Shared, unissued: bool) -> [FleetIdentity; 2] {
     };
     let mtime = g.wall_now();
     let rig = &mut g.rigs[DRONE];
-    apply_pair_fields(&mut rig.config, rig.role, None, None, Some(true), None);
+    apply_pair_fields(
+        &mut rig.config,
+        rig.role,
+        None,
+        None,
+        Some(true),
+        None,
+        None,
+    );
     let gs = &mut g.rigs[GS];
     apply_pair_fields(
         &mut gs.config,
         gs.role,
-        Some("earlier-drone-01"),
+        Some(check::EARLIER_DRONE),
         Some("2026-01-01T00:00:00+00:00"),
         Some(false),
         Some(ground),
+        None,
     );
     for (path, which) in [
         (gs.role.key_path(), 1),
@@ -316,13 +327,16 @@ async fn life(
         let when = at(&w, window);
         tokio::spawn(second_bind(w.clone(), rig, orch.clone(), when));
     }
-    // An unissued drone's binds carry no assignment.
-    let fleet = (!(plan.unissued_drone && rig == DRONE)).then_some(fleet);
+    let request = Request {
+        // An unissued drone's binds carry no assignment.
+        fleet: (!(plan.unissued_drone && rig == DRONE)).then_some(fleet),
+        rekey: plan.rekey && rig == GS,
+    };
     let mut driver = tokio::spawn(operator(
         w.clone(),
         rig,
         orch.clone(),
-        fleet,
+        request,
         first,
         attempts,
         start_key.clone(),
@@ -357,20 +371,28 @@ async fn life(
             orch = boot(&w, rig, &events).await;
             // Auto-pair's settle delay before the first attempt after a boot.
             let now = tokio::time::Instant::now() + ados_supervisor::auto_pair::START_DELAY;
-            operator(w.clone(), rig, orch.clone(), fleet, now, attempts, start_key).await;
+            operator(w.clone(), rig, orch.clone(), request, now, attempts, start_key).await;
         }
     }
     orch
 }
 
+/// What an operator's bind asks for.
+#[derive(Clone, Copy)]
+pub struct Request {
+    pub fleet: Option<FleetIdentity>,
+    pub rekey: bool,
+}
+
 /// The operator on one rig, pairing it from the ground station's surface:
-/// bind until the rig holds a new key, with the auto-pair backoff between
+/// bind until the rig holds a new key, or a ground station's drone holds its
+/// half of the key the station has, with the auto-pair backoff between
 /// attempts. `start_key` is the key the rig held when the operator began.
 async fn operator(
     w: Shared,
     rig: usize,
     orch: Arc<BindOrchestrator>,
-    fleet: Option<FleetIdentity>,
+    request: Request,
     first: tokio::time::Instant,
     attempts: u32,
     start_key: Option<Vec<u8>>,
@@ -379,17 +401,26 @@ async fn operator(
     for attempt in 1..=attempts {
         let role = {
             let mut g = lock(&w);
-            if g.rigs[rig].key() != start_key.as_deref() {
+            let linked = rig == GS && g.keys_match();
+            if linked || g.rigs[rig].key() != start_key.as_deref() {
                 return;
             }
             g.rigs[rig].busy = true;
             g.rigs[rig].last_bind_key = g.rigs[rig].key().map(<[u8]>::to_vec);
+            g.rigs[rig].last_bind_rekey = request.rekey;
             let name = g.rigs[rig].name;
             g.log(format!("{name} bind attempt {attempt}"));
             g.rigs[rig].role
         };
         let res = orch
-            .start_local_bind(role, None, "operator", fleet, std::future::pending())
+            .start_local_bind(
+                role,
+                None,
+                "operator",
+                request.fleet,
+                request.rekey,
+                std::future::pending(),
+            )
             .await;
         let state = {
             let mut g = lock(&w);
@@ -445,7 +476,7 @@ async fn second_bind(
         return;
     }
     let res = orch
-        .start_local_bind(role, None, "rest", None, std::future::pending())
+        .start_local_bind(role, None, "rest", None, false, std::future::pending())
         .await;
     let mut g = lock(&w);
     let name = g.rigs[rig].name;

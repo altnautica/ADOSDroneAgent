@@ -1,35 +1,5 @@
 use super::*;
 
-use ados_protocol::mavlink;
-
-/// `MAV_TYPE_GCS`: a ground station's own HEARTBEAT, never a vehicle.
-pub(super) const MAV_TYPE_GCS: u8 = 6;
-/// `MAV_AUTOPILOT_INVALID`: a component that is not a flight controller (a
-/// companion computer, a gimbal, the drone agent's own heartbeat).
-pub(super) const MAV_AUTOPILOT_INVALID: u8 = 8;
-
-/// The sender's system id when `frame` is a flight controller's HEARTBEAT.
-///
-/// Only an autopilot's own HEARTBEAT names the vehicle. The drone's tee also
-/// carries frames the FC forwards from other components (a ground station on
-/// a telemetry radio, a companion computer), and counting those would make a
-/// slot's identity flicker and report two healthy drones that each carry a
-/// local ground station on id 255 as a collision.
-pub(super) fn autopilot_heartbeat_system_id(frame: &[u8]) -> Option<u8> {
-    if mavlink::msg_id(frame)? != 0 {
-        return None;
-    }
-    let payload = mavlink::payload(frame)?;
-    // A v2 sender trims trailing zero bytes from the payload, so a field past
-    // the end reads as zero rather than as a runt.
-    let byte = |i: usize| payload.get(i).copied().unwrap_or(0);
-    // HEARTBEAT wire order: custom_mode u32, type u8, autopilot u8, ...
-    if byte(4) == MAV_TYPE_GCS || byte(5) == MAV_AUTOPILOT_INVALID {
-        return None;
-    }
-    mavlink::sys_comp(frame).map(|(sys, _)| sys)
-}
-
 impl<'a> AuxSinks<'a> {
     /// Only the MAVLink republish seam is wired. Every other channel is decoded
     /// and counted, then dropped for want of a consumer.
@@ -40,6 +10,7 @@ impl<'a> AuxSinks<'a> {
             config_tunnel: None,
             app_stream: None,
             pilot: None,
+            detections: None,
             local_plugins: None,
         }
     }
@@ -53,6 +24,7 @@ impl AuxSinksOwned {
             config_tunnel: self.config_tunnel.as_deref(),
             app_stream: self.app_stream.as_deref(),
             pilot: self.pilot.as_deref(),
+            detections: self.detections.as_deref(),
             local_plugins: self.local_plugins.as_deref(),
         }
     }
@@ -169,15 +141,13 @@ pub(super) async fn dispatch(
                 split
             };
             // Read who each frame's flight controller is, and say so when two
-            // slots claim the same identity. Until now the slot was known at
-            // the bind and thrown away before the send, so a fleet whose
-            // aircraft shared a system id looked exactly like a fleet whose
-            // aircraft did not -- the frames are byte-identical downstream and
-            // the counters are fleet aggregates. Read before the seam gate: who
+            // slots use the same system id. Read before the seam gate: who
             // a slot's aircraft is does not depend on whether the router's
             // ingest socket is up right now.
             for frame in &frames {
-                if let Some(system_id) = autopilot_heartbeat_system_id(frame) {
+                if let Some(system_id) =
+                    ados_protocol::mavlink::autopilot_heartbeat_system_id(frame)
+                {
                     let colliding = peers.observe_system_id(slot, system_id);
                     if !colliding.is_empty() {
                         counters.bump(&c.system_id_collisions);
@@ -208,7 +178,7 @@ pub(super) async fn dispatch(
             }
             for frame in frames {
                 counters.bump(&c.mavlink_frames);
-                match sinks.mavlink.send_frame(frame).await {
+                match sinks.mavlink.send_frame(slot, frame).await {
                     Ok(()) => {
                         gate.on_success();
                         counters.bump(&c.mavlink_republished);
@@ -356,8 +326,23 @@ pub(super) async fn dispatch(
         AuxChannel::Pilot => {
             counters.bump(&c.pilot_state);
             match sinks.pilot {
-                Some(p) => p.deliver(payload),
+                Some(p) => p.deliver(slot, payload),
                 None => counters.bump(&c.pilot_state_undelivered),
+            }
+        }
+        // Ground to drone only: a drone never sends on it.
+        AuxChannel::ToDrone => counters.bump(&c.decode_unknown_channel),
+        // The drone's vision boxes, radiated only while this ground asks.
+        AuxChannel::Detections => {
+            counters.bump(&c.detections);
+            match sinks.detections {
+                Some(d) => {
+                    if let Err(error) = d.deliver(slot, payload) {
+                        counters.bump(&c.detections_undecodable);
+                        tracing::debug!(slot, %error, "ground_aux_detections_undecodable");
+                    }
+                }
+                None => counters.bump(&c.detections_undelivered),
             }
         }
     }

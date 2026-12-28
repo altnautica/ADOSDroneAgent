@@ -37,6 +37,7 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
             service_control::restart_supervisor,
         )
         // Fleet roster and the relay peer secret.
+        .get_typed("/api/relay/peer-secret", relay_secret::get_peer_secret)
         .post_typed("/api/relay/peer-secret", relay_secret::post_peer_secret)
         .get_typed("/api/fleet/enrollment", fleet::get_enrollment)
         // MAVLink v2 signing: FC capability, counters, and the enroll/disable

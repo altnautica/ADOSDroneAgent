@@ -137,7 +137,7 @@ fn tunnel_and_hotspot_markers_follow_their_slices() {
     assert!(etc.path().join("hotspot-enabled").exists());
     for kick in [
         "systemctl --no-block reload-or-restart ados-tunnel-config.service",
-        "systemctl --no-block reload-or-restart ados-dnsmasq-gs.service",
+        "systemctl --no-block try-reload-or-restart ados-uplink-router.service",
     ] {
         assert!(calls.iter().any(|c| c == kick), "{kick}");
     }
@@ -145,11 +145,7 @@ fn tunnel_and_hotspot_markers_follow_their_slices() {
     assert!(!etc.path().join("hotspot-enabled").exists());
     assert_eq!(
         calls,
-        vec![
-            "systemctl --no-block try-restart ados-hostapd.service",
-            "systemctl --no-block reset-failed ados-dnsmasq-gs.service",
-            "systemctl --no-block stop ados-dnsmasq-gs.service",
-        ]
+        ["systemctl --no-block try-reload-or-restart ados-uplink-router.service"]
     );
 }
 
@@ -248,13 +244,13 @@ fn links_dropped_names_the_link_units_and_touches_nothing() {
     );
     assert!(!etc.path().join("crsf-enabled").exists(), "a dry run");
 
-    // `reset-failed` clears a record; only the restart and the stop count.
+    // The network daemon stops the access point's radios itself.
     let hotspot = |on: bool| json!({"network": {"hotspot": {"enabled": on}}});
     let marker = etc.path().join("hotspot-enabled");
     std::fs::write(&marker, b"").unwrap();
     assert_eq!(
         dropped(None, &hotspot(true), &hotspot(false)),
-        ["ados-hostapd.service", "ados-dnsmasq-gs.service"]
+        ["ados-uplink-router.service"]
     );
     assert!(marker.exists(), "a dry run");
     std::fs::remove_file(&marker).unwrap();
@@ -278,17 +274,4 @@ fn a_link_unit_is_known_by_either_service_managers_name() {
     assert_eq!(link_unit(Some(501), "gui/501/co.ados.mavlink"), router);
     assert_eq!(link_unit(Some(501), "gui/501/co.ados.control"), None);
     assert_eq!(link_unit(None, "cloudflared"), None);
-}
-
-/// systemd refuses to reset a unit it has not loaded; that undoes nothing.
-#[test]
-fn a_refused_reset_is_not_a_failure() {
-    let etc = tempfile::tempdir().unwrap();
-    std::fs::write(etc.path().join("hotspot-enabled"), b"").unwrap();
-    let hotspot = |on: bool| json!({"network": {"hotspot": {"enabled": on}}});
-    let no_reset = |_: &str, args: &[&str]| !args.contains(&"reset-failed");
-    let report = apply(&hotspot(true), &hotspot(false), etc.path(), &no_reset);
-    assert!(report.failures.is_empty(), "{:?}", report.failures);
-    let report = apply(&hotspot(false), &hotspot(true), etc.path(), &|_, _| false);
-    assert_eq!(report.failures.len(), 2, "{:?}", report.failures);
 }

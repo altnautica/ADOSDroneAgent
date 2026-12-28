@@ -20,7 +20,9 @@ use crate::controller::{NeighborFix, SwarmMode};
 use crate::fleet::{Directive, GeoPoint, OrdersInForce};
 use crate::formation::FormationName;
 use crate::precedence::ModePrecedence;
-use crate::status::{STATUS_ARMED, STATUS_EMERGENCY, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO};
+use crate::status::{
+    STATUS_ARMED, STATUS_EMERGENCY, STATUS_FULL_VIDEO, STATUS_GPS_OK, STATUS_GUIDED,
+};
 
 /// What one node knows about its fleet. The default is what a reader reports for
 /// a bus that has published nothing.
@@ -132,8 +134,8 @@ pub struct SwarmNeighbor {
     pub emergency: bool,
     /// Its position is a measurement.
     pub gps_ok: bool,
-    /// The operator-selected hero.
-    pub hero: bool,
+    /// It sends full video.
+    pub full_video: bool,
     /// The level actually flying it.
     pub mode_precedence: ModePrecedence,
     /// The behaviour it takes part in.
@@ -282,7 +284,7 @@ impl SwarmNeighbor {
             (self.guided, STATUS_GUIDED),
             (self.emergency, STATUS_EMERGENCY),
             (self.gps_ok, STATUS_GPS_OK),
-            (self.hero, STATUS_HERO),
+            (self.full_video, STATUS_FULL_VIDEO),
         ]
         .into_iter()
         .filter(|(on, _)| *on)

@@ -42,6 +42,21 @@ pub fn vehicle_treated_as_armed(snapshot: Option<(Instant, Value)>) -> bool {
     }
 }
 
+/// Whether an action that drops one of a drone's own links may run now, off its
+/// router's state: disarmed on the word of a live autopilot, or no
+/// flight-controller link is open. A link that is open and silent leaves the
+/// armed state unknown, and a state that is missing or stale proves nothing;
+/// both refuse.
+pub fn link_may_drop(snapshot: Option<(Instant, Value)>) -> bool {
+    let Some((at, state)) = snapshot else {
+        return false;
+    };
+    let flag = |key: &str| state.get(key).and_then(Value::as_bool);
+    let heard = flag("mavlink_alive") == Some(true);
+    let no_controller = flag("transport_open") == Some(false);
+    (heard || no_controller) && !vehicle_treated_as_armed(Some((at, state)))
+}
+
 /// A source of the armed verdict.
 pub trait ArmedProbe: Send + Sync {
     /// Whether a link-dropping action must be refused right now.
@@ -161,6 +176,25 @@ mod tests {
             vehicle_treated_as_armed(Some((stale, json!({"armed": false})))),
             "state older than the bound proves nothing"
         );
+    }
+
+    #[test]
+    fn a_link_drops_only_when_disarmed_is_known_or_nothing_can_be_armed() {
+        let may = |state| link_may_drop(Some((Instant::now(), state)));
+        assert!(may(
+            json!({"armed": false, "transport_open": true, "mavlink_alive": true})
+        ));
+        assert!(may(
+            json!({"armed": false, "transport_open": false, "mavlink_alive": false})
+        ));
+        assert!(!may(
+            json!({"armed": false, "transport_open": true, "mavlink_alive": false})
+        ));
+        assert!(!may(
+            json!({"armed": true, "transport_open": true, "mavlink_alive": true})
+        ));
+        assert!(!may(json!({"armed": false})));
+        assert!(!link_may_drop(None));
     }
 
     #[tokio::test]

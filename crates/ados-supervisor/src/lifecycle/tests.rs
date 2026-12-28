@@ -795,6 +795,32 @@ async fn a_start_skipped_on_an_unmet_condition_goes_idle_without_a_failure() {
     assert_eq!(starts, 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_hailo_sidecar_starts_once_when_its_device_appears_after_boot() {
+    let mock = Arc::new(MockProcessManager::new());
+    mock.unmet_condition();
+    let bind = Arc::new(BindOrchestrator::new());
+    let mut sup = Supervisor::with_process_manager(cfg("drone"), bind, mock.clone());
+    let starts = || {
+        let calls = mock.calls();
+        calls
+            .iter()
+            .filter(|c| c.as_str() == "start:ados-vision-hailo")
+            .count()
+    };
+    assert!(!sup.start_service("ados-vision-hailo").await);
+    sup.start_hailo_sidecar(false).await;
+    assert_eq!(starts(), 1, "no device: nothing to start it for");
+
+    mock.condition_unmet
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    sup.start_hailo_sidecar(true).await;
+    sup.start_hailo_sidecar(true).await;
+    assert_eq!(starts(), 2);
+    let i = sup.index_of("ados-vision-hailo").unwrap();
+    assert_eq!(sup.services[i].state, ServiceState::Running);
+}
+
 #[tokio::test]
 async fn a_failed_row_whose_gate_closes_is_stopped_and_not_retried() {
     let pm = Arc::new(MockProcessManager::new());

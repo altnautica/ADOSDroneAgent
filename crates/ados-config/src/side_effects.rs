@@ -18,9 +18,10 @@
 //!   change, or a `network.regulatory` change while enabled (the region
 //!   fallback), kicks `ados-lora` with `reload-or-restart` (stop when off).
 //! * **Setup AP** (`network.hotspot`): the `hotspot-enabled` marker mirrors
-//!   `enabled`; a slice change `try-restart`s `ados-hostapd` and either
-//!   `reload-or-restart`s `ados-dnsmasq-gs` (enabled) or clears its latched
-//!   failure and stops it (disabled).
+//!   `enabled`; a slice change wakes the network daemon with
+//!   `try-reload-or-restart`, which re-reads the slice and starts, stops or
+//!   restarts exactly the radios it changed. A node without the daemon has no
+//!   access point and nothing to wake.
 //! * **Sensor hub** (`sensors.hub`): the `sensorhub-enabled` marker mirrors an
 //!   explicit `transport` (`serial:...` / `tcp:...`; absent for `auto`, where
 //!   the hub's USB presence marker gates the unit instead). A slice change
@@ -84,10 +85,8 @@ fn links_dropped_on(
 ) -> Vec<&'static str> {
     let units = std::cell::RefCell::new(Vec::new());
     let note = |_: &str, args: &[&str]| {
-        if !best_effort(args) {
-            let unit = args.last().and_then(|target| link_unit(launchd, target));
-            units.borrow_mut().extend(unit);
-        }
+        let unit = args.last().and_then(|target| link_unit(launchd, target));
+        units.borrow_mut().extend(unit);
         true
     };
     run_lanes(launchd, old, new, etc_dir, &note, true);
@@ -105,12 +104,6 @@ fn link_unit(launchd: Option<u32>, target: &str) -> Option<&'static str> {
         .filter(|unit| unit.drops_link)
         .map(|unit| unit.name)
         .find(|name| *name == target || job(name))
-}
-
-/// Whether a command only tidies up: systemd refuses `reset-failed` for a unit
-/// it has not loaded, and nothing is left undone.
-pub fn best_effort<S: AsRef<str>>(command: &[S]) -> bool {
-    command.iter().any(|arg| arg.as_ref() == "reset-failed")
 }
 
 /// The user whose launchd domain holds the agent's jobs, `None` where the
@@ -279,7 +272,7 @@ impl Effects<'_> {
 
     fn command(&mut self, program: &str, args: &[&str]) {
         let line = format!("{program} {}", args.join(" "));
-        if !(self.run)(program, args) && !best_effort(args) {
+        if !(self.run)(program, args) {
             tracing::debug!(command = %line, "config side-effect command failed");
             self.report.failures.push(line.clone());
         }
@@ -375,15 +368,11 @@ impl Effects<'_> {
         if !(flipped || before != after) {
             return;
         }
-        self.systemctl(&["--no-block", "try-restart", "ados-hostapd.service"]);
-        if enabled(after) {
-            self.systemctl(&["--no-block", "reload-or-restart", "ados-dnsmasq-gs.service"]);
-        } else {
-            // systemd keeps a unit's last failure until it is reset, so an AP
-            // turned off would otherwise still show a failed unit.
-            self.systemctl(&["--no-block", "reset-failed", "ados-dnsmasq-gs.service"]);
-            self.systemctl(&["--no-block", "stop", "ados-dnsmasq-gs.service"]);
-        }
+        self.systemctl(&[
+            "--no-block",
+            "try-reload-or-restart",
+            "ados-uplink-router.service",
+        ]);
     }
 
     /// `host.share_on_lan`: whether phones and tablets on this network may reach

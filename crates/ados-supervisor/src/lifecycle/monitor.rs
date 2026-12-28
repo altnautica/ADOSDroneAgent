@@ -16,7 +16,25 @@ pub(crate) const SENSOR_PLANE_UNITS: [&str; 3] = ["ados-clock", "ados-sensorhub"
 /// backend can use it and the unit's own condition is the hardware check.
 const NPU_SIDECAR_UNIT: &str = "ados-vision-rknn";
 
+/// The Hailo inference sidecar. Start-up starts it on a drone, and its unit
+/// skips while the accelerator's device node is missing.
+const HAILO_SIDECAR_UNIT: &str = "ados-vision-hailo";
+
 impl Supervisor {
+    /// Start the Hailo sidecar once its device node is there. The kernel driver
+    /// can load after start-up tried the unit (a slow PCIe link, a driver
+    /// installed on a running node), and systemd checks a unit's condition only
+    /// when it is started, so nothing else would try it again.
+    pub(super) async fn start_hailo_sidecar(&mut self, attached: bool) {
+        let skipped = self
+            .index_of(HAILO_SIDECAR_UNIT)
+            .is_some_and(|i| self.services[i].state == ServiceState::Idle);
+        if attached && skipped && !self.service_manager_cycling_self().await {
+            tracing::info!("the Hailo accelerator is attached; starting its sidecar");
+            self.start_service(HAILO_SIDECAR_UNIT).await;
+        }
+    }
+
     /// Detect connected hardware and start the matching units.
     pub(super) async fn detect_and_start_hardware(&mut self) {
         for name in SENSOR_PLANE_UNITS {
@@ -216,6 +234,9 @@ impl Supervisor {
         self.reconcile_services().await;
         self.progress.mark();
         self.run_trailing_hotplug_restarts().await;
+        self.progress.mark();
+        self.start_hailo_sidecar(ados_config::vision::hailo_present())
+            .await;
         self.progress.mark();
 
         // Regulatory-domain reconcile (PREVENTION): re-assert the configured

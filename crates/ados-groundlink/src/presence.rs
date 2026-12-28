@@ -5,7 +5,8 @@
 //! / `derive_pair_key`); this module reuses them and adds the ground-station
 //! glue:
 //!
-//! * `emit_loop` transmits a beacon every 10 s to **127.0.0.1:5810**, NOT 5803.
+//! * `emit_loop` transmits a beacon every 10 s to **127.0.0.1:5810**, NOT 5803
+//!   (with several radio groups, one to each group's own ingress).
 //!   That asymmetry is load-bearing: on the GS, `wfb_tx_control` binds UDP 5810
 //!   (its outbound ingress over the air), while UDP 5803 is `wfb_rx_control`'s
 //!   output AND the listener's bound port. Sending to 5803 would loop straight
@@ -26,7 +27,7 @@ use std::time::Duration;
 use tokio::net::UdpSocket;
 
 use ados_link_model::hop::{
-    build_presence_beacon, hop_announce_delay_ms, key_status, now_unix, now_unix_ms, pair_key_for,
+    build_ground_beacon, hop_announce_delay_ms, key_status, now_unix, now_unix_ms, pair_key_for,
     parse_hop_announce, parse_presence_beacon, PEER_STALE_SECS,
 };
 
@@ -36,6 +37,7 @@ use crate::wfb_rx::{self, SharedValidCounter};
 use crate::{FleetRegistry, FLEET_RECONCILE_INTERVAL, FLEET_REGISTRY_PATH};
 
 mod cache;
+pub use cache::GroupPresence;
 mod caps;
 mod emit;
 mod follow;
@@ -44,7 +46,7 @@ mod listen;
 pub use caps::caps_follow_loop;
 pub use emit::{
     emit_loop, hop_supervisor_payload, hop_supervisor_persist_loop, linked_peers_payload,
-    linked_peers_persist_loop, HOP_PERSIST_CADENCE,
+    linked_peers_persist_loop, Beacons, HOP_PERSIST_CADENCE,
 };
 use follow::handle_control_frame;
 pub use follow::{
@@ -57,7 +59,8 @@ pub use listen::{listen_loop, listen_supervisor, provisional_listen_supervisor};
 /// Beacon cadence (10 s, matching the air side).
 pub const PRESENCE_CADENCE: Duration = Duration::from_secs(10);
 
-/// GS presence emit destination: `wfb_tx_control`'s loopback ingress. NOT 5803
+/// GS presence emit destination with one radio group: `wfb_tx_control`'s
+/// loopback ingress (each further group has its own). NOT 5803
 /// (the listener's bound port); see the module docstring for the self-pair
 /// trap that asymmetry avoids.
 pub const PRESENCE_EMIT_PORT: u16 = 5810;
@@ -161,7 +164,8 @@ pub struct HopRefusal {
     pub at: f64,
     /// The announced target channel.
     pub channel: u8,
-    /// `fleet_hop_refused`, `no_receive_iface`, `channel_not_permitted`.
+    /// `radio_groups`, `fleet_hop_refused`, `no_receive_iface`,
+    /// `channel_not_permitted`.
     pub reason: &'static str,
 }
 
@@ -263,6 +267,8 @@ pub struct LinkedPeer {
 #[derive(Debug, Default, Clone)]
 pub struct GsPresenceCache {
     inner: Arc<Mutex<PeerState>>,
+    /// Every radio group stays on its channel, so no hop is followed.
+    held: Arc<AtomicBool>,
     /// The drone's last verified RadioCaps (userspace radio path).
     caps: Arc<ados_link_model::hop::caps::CapsExchange>,
 }

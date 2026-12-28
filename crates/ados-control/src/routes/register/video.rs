@@ -1,5 +1,5 @@
-//! The video pipeline, WebRTC playback, the camera roster, the attention
-//! profile, node-local recording and the native vision routes.
+//! The video pipeline, WebRTC playback, the camera roster, the video tier,
+//! node-local recording and the native vision routes.
 
 use axum::extract::DefaultBodyLimit;
 use axum::routing::post;
@@ -7,7 +7,7 @@ use http::Method;
 
 use crate::front::FrontState;
 use crate::routes::{
-    camera_config, video, video_config_write, video_profile, video_snapshot, video_status, vision,
+    camera_config, video, video_config_write, video_snapshot, video_status, video_tier, vision,
     vision_detections, vision_detector, vision_upload, whep,
 };
 use ados_control_core::routes::table::Routes;
@@ -28,11 +28,11 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
         // persists the leg list (the supervisor's merge-by-owner persist).
         .get_typed("/api/video/roster", camera_config::get_video_cameras)
         .put_typed("/api/video/roster", camera_config::put_video_cameras)
-        // Attention profile: hero (full video) or thumbnail. GET reads the
-        // state, POST sets the base or a hero lease, DELETE releases a lease.
-        .get_typed("/api/video/profile", video_profile::get_video_profile)
-        .post_typed("/api/video/profile", video_profile::post_video_profile)
-        .delete_typed("/api/video/profile", video_profile::delete_video_profile)
+        // Video tier: how much video the drone sends. GET reads the state, POST
+        // sets the base or a lease, DELETE releases a lease.
+        .get_typed("/api/video/tier", video_tier::get_video_tier)
+        .post_typed("/api/video/tier", video_tier::post_video_tier)
+        .delete_typed("/api/video/tier", video_tier::delete_video_tier)
         // Node-local recording on any profile, over the recorder the
         // ground-station routes drive.
         .post_typed(

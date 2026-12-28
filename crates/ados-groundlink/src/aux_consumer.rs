@@ -50,6 +50,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::aux_mux::{self, AuxChannel, AuxDecodeError};
+use ados_protocol::detections_radio::RadioDetectionsError;
 use ados_protocol::mavlink_ingest::{IngestError, MavlinkIngest};
 use ados_protocol::node_status::{NodeIdentity, NodeStatus};
 
@@ -115,9 +116,8 @@ struct AuxCountersInner {
     identity_frames: AtomicU64,
     mavlink_republished: AtomicU64,
     /// Frames whose MAVLink system id was already being presented by a
-    /// DIFFERENT fleet slot. Non-zero means two aircraft are one vehicle to
-    /// anything downstream, and a command addressed to that id is accepted by
-    /// both -- so this is a safety signal, not a statistic.
+    /// DIFFERENT fleet slot. Non-zero means a program that knows aircraft by
+    /// their system id alone cannot tell two of them apart.
     system_id_collisions: AtomicU64,
     republish_errors: AtomicU64,
     republish_lane_down: AtomicU64,
@@ -208,6 +208,18 @@ struct AuxCountersInner {
     /// Pilot state messages a slow local subscriber of the pilot relay did not
     /// take. Counted per subscriber, so not a sub-tally of `pilot_state`.
     pilot_state_subscriber_dropped: AtomicU64,
+    /// Operator pilot frames (sticks, releases, heartbeats) the pilot relay
+    /// did not send: no certain drone to address, or no link to it. An uplink
+    /// count, so not a sub-tally of anything received.
+    pilot_frames_unsent: AtomicU64,
+    /// Datagrams on the detections channel: a radio drone's boxes and the
+    /// tables that name them.
+    detections: AtomicU64,
+    /// Detections datagrams that did not decode. Sub-tally of `detections`.
+    detections_undecodable: AtomicU64,
+    /// Detections datagrams dropped for want of a sink. Sub-tally of
+    /// `detections`.
+    detections_undelivered: AtomicU64,
     /// Datagrams on the provisional lane of a channel it never delivers
     /// (MAVLink, pilot, application, config tunnel): see [`AuxLane`].
     provisional_dropped: AtomicU64,
@@ -324,6 +336,17 @@ pub struct AuxCountersSnapshot {
     /// take (the socket's `drop_frame` slow-client policy). Counted per
     /// subscriber, so not a sub-tally of `pilot_state`.
     pub pilot_state_subscriber_dropped: u64,
+    /// Operator pilot frames the pilot relay did not send: no certain drone to
+    /// address, or no link to it.
+    pub pilot_frames_unsent: u64,
+    /// Datagrams on the detections channel: a radio drone's boxes and the
+    /// tables that name them.
+    pub detections: u64,
+    /// Detections datagrams that did not decode. Sub-tally of `detections`.
+    pub detections_undecodable: u64,
+    /// Detections datagrams dropped for want of a sink. Sub-tally of
+    /// `detections`.
+    pub detections_undelivered: u64,
     /// Datagrams on the provisional lane (a drone this ground paired but has
     /// not yet addressed) of a channel that lane never delivers: its MAVLink,
     /// pilot state, application stream and config tunnel are dropped, so a
@@ -373,9 +396,16 @@ pub trait AppStreamSink: Send + Sync {
     fn deliver(&self, payload: &[u8]);
 }
 
-/// Where the drone pilot's downlinked state goes on a ground station.
+/// Where the drone pilot's downlinked state goes on a ground station, with the
+/// slot whose lane it came on.
 pub trait PilotStateSink: Send + Sync {
-    fn deliver(&self, payload: &[u8]);
+    fn deliver(&self, slot: u8, payload: &[u8]);
+}
+
+/// Where a radio drone's detections go on a ground station. The slot is the
+/// drone's: the payload does not say whose boxes it holds.
+pub trait DetectionsSink: Send + Sync {
+    fn deliver(&self, slot: u8, payload: &[u8]) -> Result<(), RadioDetectionsError>;
 }
 
 /// Where a decoded aux frame goes, chosen by its channel.
@@ -389,6 +419,7 @@ pub struct AuxSinks<'a> {
     pub config_tunnel: Option<&'a ados_protocol::config_tunnel_ingest::ConfigTunnelIngest>,
     pub app_stream: Option<&'a dyn AppStreamSink>,
     pub pilot: Option<&'a dyn PilotStateSink>,
+    pub detections: Option<&'a dyn DetectionsSink>,
     /// This node's own installed plugins and their contract versions, so the
     /// identity consumer can flag a peer advertising a different version for a
     /// plugin both run. `None` where no comparison is wanted.
@@ -403,6 +434,7 @@ pub struct AuxSinksOwned {
     pub config_tunnel: Option<Arc<ados_protocol::config_tunnel_ingest::ConfigTunnelIngest>>,
     pub app_stream: Option<Arc<dyn AppStreamSink>>,
     pub pilot: Option<Arc<dyn PilotStateSink>>,
+    pub detections: Option<Arc<dyn DetectionsSink>>,
     pub local_plugins: Option<Arc<std::collections::HashMap<String, u16>>>,
 }
 

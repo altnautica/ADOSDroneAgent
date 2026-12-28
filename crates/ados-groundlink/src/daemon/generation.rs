@@ -1,16 +1,18 @@
 //! Per-generation helpers of the direct receive loop: the 1 Hz receive-link
 //! telemetry task and the in-generation supervision of the fleet's receivers.
 
-use std::path::Path;
 use std::time::Instant;
 
 use super::*;
+use crate::groups::GroupLane;
+use ados_protocol::radio_groups::GroupState;
 
 /// 1 Hz receive-link telemetry for one generation: ship the served link's RSSI / SNR /
 /// uncorrected-FEC (the uplink command radio, mirroring the drone-side downlink
 /// video radio) and a lock/unlock event on a real link-state transition.
 /// Aborted with the generation. Best-effort; an absent logging daemon drops the
-/// samples without disturbing receive.
+/// samples without disturbing receive. Silent in a radio group that does not
+/// hold the shown drone: the series describe one link.
 pub(super) fn spawn_link_telemetry(
     ingest: &ados_protocol::logd::emitter::IngestEmitter,
     links: &SlotLinks,
@@ -23,6 +25,10 @@ pub(super) fn spawn_link_telemetry(
         let mut prev_locked: Option<bool> = None;
         loop {
             tick.tick().await;
+            if !links.publishes() {
+                prev_locked = None;
+                continue;
+            }
             let stats = links.served(Instant::now());
             let rx_key_present = ados_link_model::keys::wfb_rx_key().exists();
             // A ground station is a receive end: it never injects the
@@ -58,56 +64,103 @@ pub(super) fn spawn_link_telemetry(
     })
 }
 
-/// The drone whose video the fan-out serves right now: the published hero
-/// while it is registered, otherwise the drone in `primary_slot`.
-pub(super) fn served_drone(
-    primary_slot: u8,
-    hero_path: &Path,
-    registry_path: &Path,
-) -> ServedDrone {
-    let slot = fanout::resolve_fanout_slot(primary_slot, hero_path, registry_path);
-    ServedDrone {
-        slot,
-        device_id: FleetRegistry::load(registry_path)
-            .slots()
-            .find(|s| s.slot == slot)
-            .map(|s| s.device_id.clone()),
+/// The drone the group reports its link by: the station's shown drone when it is
+/// on this group, else the generation's primary.
+pub(super) fn served_drone(lane: &GroupLane, primary_slot: u8, set: &SlotSet) -> ServedDrone {
+    match lane.board().shown() {
+        Some((slot, device_id)) if set.slots.contains(&slot) => ServedDrone {
+            slot,
+            device_id: Some(device_id),
+            shown: true,
+        },
+        shown => ServedDrone {
+            slot: primary_slot,
+            device_id: lane.board().device_in(primary_slot),
+            // With no drone registered the station shows its listening slot.
+            shown: shown.is_none(),
+        },
     }
 }
 
-/// Keep the generation's receivers: once a second follow the hero and respawn
-/// whatever died, and on a slow tick follow the fleet registry, so pairing one
-/// more drone never interrupts the others. Returns (ending the generation)
-/// only when the PRIMARY slot is released.
+/// The slots `lane` receives on now.
+pub(super) fn slot_set(lane: &GroupLane) -> SlotSet {
+    let slots = lane.slots();
+    let board = lane.board();
+    let sought = board.sought_on(lane.id());
+    SlotSet {
+        registered: slots
+            .iter()
+            .copied()
+            .filter(|s| !sought.contains(s) && board.device_in(*s).is_some())
+            .collect(),
+        slots: slots.into_iter().collect(),
+        sought,
+    }
+}
+
+/// Keep the generation's receivers: once a second, and at once when the groups
+/// change, follow the registry and respawn whatever died, so pairing or moving
+/// one drone never interrupts the others. Returns (ending the generation) only
+/// when the PRIMARY slot is released.
 pub(super) async fn keep_receivers(
     receivers: &mut FleetReceivers<'_>,
+    links: &SlotLinks,
+    lane: &GroupLane,
     primary_slot: u8,
     progress: &MonitorProgress,
 ) {
-    let mut registry_tick = tokio::time::interval(FLEET_RECONCILE_INTERVAL);
-    registry_tick.tick().await; // the first tick completes immediately
     let mut tick = tokio::time::interval(Duration::from_secs(1));
-    let hero_path = std::path::PathBuf::from(crate::fleet_hero::hero_path());
-    let registry_path = Path::new(FLEET_REGISTRY_PATH);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut changed = lane.board().subscribe();
     loop {
+        let timed = tokio::select! {
+            _ = tick.tick() => true,
+            // The board is process-wide and never dropped.
+            _ = changed.changed() => false,
+        };
+        // Only the slots matter here: most changes are figures.
+        changed.borrow_and_update();
+        let now = Instant::now();
+        let set = slot_set(lane);
+        if !receivers.follow(&set, now) {
+            return;
+        }
+        if timed {
+            // The steady-state progress stamp. A healthy generation can hold
+            // the select for hours, so without a stamp from inside it the
+            // watchdog would conclude the loop had wedged and restart a
+            // perfectly good receive plane.
+            progress.mark();
+            receivers
+                .tick(served_drone(lane, primary_slot, &set), now)
+                .await;
+            lane.set_links(&links.measured(now));
+        }
+        lane.set_listening(receivers.listening());
+    }
+}
+
+/// The slot the generation stands on. A group with no drone waits here, tuned
+/// and silent, until one is registered on it, is about to move to it or is looked
+/// for. `None`
+/// when its adapters changed meanwhile.
+pub(super) async fn first_drone(lane: &GroupLane, progress: &MonitorProgress) -> Option<u8> {
+    let mut changed = lane.board().subscribe();
+    loop {
+        changed.borrow_and_update();
+        if let Some(first) = lane.slots().first() {
+            return Some(*first);
+        }
+        lane.set_state(GroupState::Idle, None);
+        progress.mark();
         tokio::select! {
-            _ = registry_tick.tick() => {
-                let want = wfb_rx::fleet_slots(&FleetRegistry::load(registry_path))
-                    .into_iter()
-                    .collect();
-                if !receivers.follow_registry(&want, Instant::now()) {
-                    return;
-                }
-            }
-            _ = tick.tick() => {
-                // The steady-state progress stamp. A healthy generation
-                // can hold the select for hours, so without a stamp from
-                // inside it the watchdog would conclude the loop had
-                // wedged and restart a perfectly good receive plane.
-                progress.mark();
-                let served = served_drone(primary_slot, &hero_path, registry_path);
-                receivers.tick(served, Instant::now()).await;
-            }
+            _ = changed.changed() => {}
+            _ = lane.until_dirty() => return None,
+            // The registry is another process's to write.
+            _ = tokio::time::sleep(IDLE_LOOK) => {}
         }
     }
 }
+
+/// How often a group with no drone reads the registry.
+const IDLE_LOOK: Duration = Duration::from_secs(1);

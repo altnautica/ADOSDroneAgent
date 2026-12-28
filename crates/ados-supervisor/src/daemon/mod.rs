@@ -36,6 +36,10 @@ pub fn run() -> ExitCode {
 async fn serve() -> Result<()> {
     ados_service::logging::init("ados-supervisor");
 
+    // A card copied from another box takes an identity of its own here: before
+    // the config is read, and before any service that would present the old one.
+    crate::box_identity::check().await;
+
     let config = AgentConfig::load();
     tracing::info!(
         profile = %config.profile_wire,
@@ -53,6 +57,7 @@ async fn serve() -> Result<()> {
     let personal_ground_station = config.profile_wire == "ground_station"
         && ados_protocol::host_kind::read_host_kind().is_personal();
     let control_sock = config.run_dir.join(ados_protocol::paths::SUPERVISOR_SOCK);
+    let joins_a_fleet = (config.profile_wire == "drone").then(|| config.run_dir.clone());
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
     // The bind orchestrator is shared between the monitor (which gates radio
@@ -133,6 +138,17 @@ async fn serve() -> Result<()> {
         let orch = bind_orch.clone();
         let shutdown = shutdown_rx.clone();
         tokio::spawn(auto_pair::run(orch, role, shutdown));
+    }
+
+    // Zero-touch fleet join: take the join file an operator left on the boot
+    // partition, join the ground station's hotspot and register there, and tell
+    // it whenever this drone's address or key changes.
+    if let Some(run_dir) = joins_a_fleet {
+        tokio::spawn(crate::fleet_join::run(
+            run_dir,
+            bind_orch.clone(),
+            shutdown_rx.clone(),
+        ));
     }
 
     // Stable-MAC reconciler: pin a deterministic MAC on any onboard adapter

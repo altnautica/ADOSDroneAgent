@@ -1,6 +1,6 @@
-use super::dispatch::autopilot_heartbeat_system_id;
 use super::run::{set_recv_buffer, AUX_RECV_BUFFER_BYTES};
 use super::*;
+use ados_protocol::mavlink::autopilot_heartbeat_system_id;
 
 #[tokio::test]
 async fn the_consumer_asks_for_a_larger_receive_buffer() {
@@ -41,7 +41,9 @@ use tokio::sync::mpsc;
 /// connection and decodes the length-prefixed frames off it onto a channel,
 /// exactly as the real seam's reader does. Frames arriving here have
 /// reached the republish plane.
-fn fake_seam(path: PathBuf) -> (mpsc::Receiver<Vec<u8>>, tokio::task::JoinHandle<()>) {
+fn fake_seam_by_slot(
+    path: PathBuf,
+) -> (mpsc::Receiver<(u8, Vec<u8>)>, tokio::task::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel(32);
     let handle = tokio::spawn(async move {
         let listener = UnixListener::bind(&path).unwrap();
@@ -58,7 +60,23 @@ fn fake_seam(path: PathBuf) -> (mpsc::Receiver<Vec<u8>>, tokio::task::JoinHandle
             if len > 0 && stream.read_exact(&mut payload).await.is_err() {
                 return;
             }
-            if tx.send(payload).await.is_err() {
+            let slot = payload.remove(0);
+            if tx.send((slot, payload)).await.is_err() {
+                return;
+            }
+        }
+    });
+    (rx, handle)
+}
+
+/// The same for a test that asks for the frames alone.
+#[cfg(unix)]
+fn fake_seam(path: PathBuf) -> (mpsc::Receiver<Vec<u8>>, tokio::task::JoinHandle<()>) {
+    let (mut by_slot, handle) = fake_seam_by_slot(path);
+    let (tx, rx) = mpsc::channel(32);
+    tokio::spawn(async move {
+        while let Some((_, frame)) = by_slot.recv().await {
+            if tx.send(frame).await.is_err() {
                 return;
             }
         }
@@ -189,21 +207,13 @@ const TEST_SLOT: u8 = 1;
 #[cfg(unix)]
 #[tokio::test]
 async fn two_drones_on_one_system_id_are_reported_as_a_collision() {
-    // Was a characterisation test: it pinned the fact that two aircraft on
-    // the shipped default system id arrived as ONE vehicle and that nothing
-    // downstream could tell them apart. The frames are still byte-identical
-    // at the seam -- rewriting a system id in flight would change what every
-    // ground station and flight controller sees, and that is the aircraft's
-    // own decision to make, not this consumer's.
-    //
-    // What has changed is that the collision is now OBSERVABLE. The slot is
-    // threaded to the dispatch that was already binding a per-slot port and
-    // discarding the number, so a second slot presenting an identity the
-    // first already claimed is counted and named rather than passing
-    // silently.
+    // The frames of two aircraft on the shipped default system id are
+    // byte-identical, and rewriting one in flight is not this consumer's to do.
+    // Each goes on with its slot, which tells them apart, and the shared id is
+    // counted and named for the programs that know drones by nothing else.
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("mavlink-ingest.sock");
-    let (mut seam, server) = fake_seam(sock.clone());
+    let (mut seam, server) = fake_seam_by_slot(sock.clone());
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     let ingest = MavlinkIngest::new(&sock);
@@ -235,10 +245,8 @@ async fn two_drones_on_one_system_id_are_reported_as_a_collision() {
 
     let first = seam.recv().await.unwrap();
     let second = seam.recv().await.unwrap();
-    assert_eq!(
-        first, second,
-        "the frames themselves are still forwarded verbatim"
-    );
+    assert_eq!(first, (1, frame.clone()), "verbatim, and whose it is");
+    assert_eq!(second, (2, frame));
 
     let snap = counters.snapshot();
     assert_eq!(snap.mavlink_republished, 2, "both were still delivered");
@@ -626,6 +634,7 @@ async fn every_datagram_lands_in_exactly_one_bucket() {
         aux_mux::encode(AuxChannel::Identity, b"identity").unwrap(),
         aux_mux::encode(AuxChannel::AppStream, b"app-stream").unwrap(),
         aux_mux::encode(AuxChannel::AppCommand, b"app-command").unwrap(),
+        aux_mux::encode(AuxChannel::Detections, b"boxes").unwrap(),
         b"foreign application traffic".to_vec(),
         b"\xAD".to_vec(),
         wrong_version,
@@ -694,6 +703,7 @@ async fn the_full_loop_carries_a_datagram_from_the_wire_to_the_seam() {
             config_tunnel: None,
             app_stream: None,
             pilot: None,
+            detections: None,
             local_plugins: None,
         },
         counters.clone(),
@@ -759,6 +769,7 @@ async fn a_port_that_cannot_be_bound_is_reported_rather_than_silently_idle() {
                 config_tunnel: None,
                 app_stream: None,
                 pilot: None,
+                detections: None,
                 local_plugins: None,
             },
             counters.clone(),
@@ -784,6 +795,7 @@ async fn a_port_that_cannot_be_bound_is_reported_rather_than_silently_idle() {
             config_tunnel: None,
             app_stream: None,
             pilot: None,
+            detections: None,
             local_plugins: None,
         },
         counters.clone(),
@@ -909,6 +921,7 @@ async fn a_response_forwarded_to_the_proxy_is_counted_as_dispatched() {
             config_tunnel: None,
             app_stream: None,
             pilot: None,
+            detections: None,
             local_plugins: None,
         },
         &counters,
@@ -951,6 +964,7 @@ async fn a_config_tunnel_frame_is_forwarded_to_the_local_service_verbatim() {
             config_tunnel: Some(&tunnel),
             app_stream: None,
             pilot: None,
+            detections: None,
             local_plugins: None,
         },
         &counters,
@@ -1084,6 +1098,7 @@ async fn mavlink_on_the_provisional_lane_never_reaches_the_router_or_slot_1() {
         AuxChannel::Mavlink,
         AuxChannel::Pilot,
         AuxChannel::AppStream,
+        AuxChannel::Detections,
     ] {
         let datagram = aux_mux::encode(channel, &frame).unwrap();
         dispatch_on(
@@ -1097,11 +1112,12 @@ async fn mavlink_on_the_provisional_lane_never_reaches_the_router_or_slot_1() {
         .await;
     }
     let snap = counters.snapshot();
-    assert_eq!(snap.datagrams_received, 3);
-    assert_eq!(snap.provisional_dropped, 3);
+    assert_eq!(snap.datagrams_received, 4);
+    assert_eq!(snap.provisional_dropped, 4);
     assert_eq!(snap.mavlink_frames, 0);
     assert_eq!(snap.pilot_state, 0);
     assert_eq!(snap.app_stream, 0);
+    assert_eq!(snap.detections, 0);
     assert_eq!(snap.accounted(), snap.datagrams_received);
     assert!(
         tokio::time::timeout(Duration::from_millis(100), seam.recv())
@@ -1153,6 +1169,7 @@ async fn the_provisional_lane_still_carries_relay_answers() {
             config_tunnel: None,
             app_stream: None,
             pilot: None,
+            detections: None,
             local_plugins: None,
         },
         &counters,

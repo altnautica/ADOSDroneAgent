@@ -2,7 +2,8 @@
 //!
 //! The engine owns every enabled `capture: true` entry of the top-level
 //! `cameras[]` list: an `rtsp://` source is a simulated rig camera
-//! ([`RtspSource`]), anything else a local V4L2 device ([`V4l2Source`]). When
+//! ([`RtspSource`]), `csi` or `csi:<n>` a Raspberry Pi ribbon camera
+//! ([`RpicamSource`]), anything else a local V4L2 device ([`V4l2Source`]). When
 //! the video pipeline's frame tap is on (`video.vision.enabled`), the flight
 //! camera it encodes is read off the tap as camera `main`, unless that camera
 //! is itself a captured one (its frames already come from this engine).
@@ -12,8 +13,8 @@ use ados_config::cameras::CaptureCamera;
 use crate::camera_control::CameraControls;
 use crate::config::VisionConfig;
 use crate::source::{
-    AnySource, ControlQueue, RtspSettings, RtspSource, SimClock, TapSource, V4l2Settings,
-    V4l2Source,
+    AnySource, ControlQueue, RpicamSettings, RpicamSource, RtspSettings, RtspSource, SimClock,
+    TapSource, V4l2Settings, V4l2Source,
 };
 use crate::trigger::{trigger_stream, CameraTriggers, TriggerFeed, TriggerJoiner};
 
@@ -99,8 +100,9 @@ impl SourceFactory {
 
     /// A fresh source for `spec`. Only a camera configured `capture: true` may
     /// be controlled: a V4L2 one's requests are routed to the new source's
-    /// capture thread, a simulated rig has no controls, and the tap (the
-    /// video pipeline's camera) or any non-capture entry is refused.
+    /// capture thread, a simulated rig and a ribbon camera (its exposure and
+    /// gain are fixed when it opens) have no controls, and the tap (the video
+    /// pipeline's camera) or any non-capture entry is refused.
     pub fn open(&self, spec: &CameraSpec) -> AnySource {
         match spec {
             CameraSpec::Tap { id, socket } => {
@@ -108,11 +110,7 @@ impl SourceFactory {
                 AnySource::Tap(TapSource::new(id.clone(), socket.clone()))
             }
             CameraSpec::Owned(cam) if is_rtsp(&cam.source) => {
-                if cam.capture {
-                    self.controls.register_not_v4l2(&cam.id);
-                } else {
-                    self.controls.register_not_capture(&cam.id);
-                }
+                self.register_uncontrolled(cam);
                 AnySource::Rtsp(Box::new(RtspSource::new(
                     cam.id.clone(),
                     RtspSettings {
@@ -126,20 +124,48 @@ impl SourceFactory {
                     self.sim.clone(),
                 )))
             }
-            CameraSpec::Owned(cam) => AnySource::V4l2(Box::new(V4l2Source::new(
-                cam.id.clone(),
-                V4l2Settings {
-                    device: cam.source.trim().to_string(),
-                    width: cam.width,
-                    height: cam.height,
-                    fps: cam.fps,
-                    format: cam.format.frame_format(),
-                    exposure_us: cam.exposure_us,
-                    gain: cam.gain,
-                },
-                self.triggers_for(cam, false),
-                self.control_queue(cam),
-            ))),
+            CameraSpec::Owned(cam) => {
+                if let Some(camera) = cam.ribbon_index() {
+                    self.register_uncontrolled(cam);
+                    return AnySource::Rpicam(Box::new(RpicamSource::new(
+                        cam.id.clone(),
+                        RpicamSettings {
+                            camera,
+                            width: cam.width,
+                            height: cam.height,
+                            fps: cam.fps,
+                            exposure_us: cam.exposure_us,
+                            gain: cam.gain,
+                            rotation: cam.rotation,
+                            hflip: cam.hflip,
+                            vflip: cam.vflip,
+                        },
+                    )));
+                }
+                AnySource::V4l2(Box::new(V4l2Source::new(
+                    cam.id.clone(),
+                    V4l2Settings {
+                        device: cam.source.trim().to_string(),
+                        width: cam.width,
+                        height: cam.height,
+                        fps: cam.fps,
+                        format: cam.format.frame_format(),
+                        exposure_us: cam.exposure_us,
+                        gain: cam.gain,
+                    },
+                    self.triggers_for(cam, false),
+                    self.control_queue(cam),
+                )))
+            }
+        }
+    }
+
+    /// Route an owned camera with no V4L2 device to control.
+    fn register_uncontrolled(&self, cam: &CaptureCamera) {
+        if cam.capture {
+            self.controls.register_not_v4l2(&cam.id);
+        } else {
+            self.controls.register_not_capture(&cam.id);
         }
     }
 
@@ -216,6 +242,7 @@ mod tests {
                 }
                 AnySource::V4l2(_) => "v4l2",
                 AnySource::Tap(_) => "tap",
+                AnySource::Rpicam(_) => "rpicam",
             })
             .collect();
         assert_eq!(kinds, ["rtsp", "v4l2", "v4l2", "tap"]);
@@ -227,6 +254,50 @@ mod tests {
             panic!()
         };
         assert!(factory.triggers_for(free, false).is_none());
+    }
+
+    /// The entry a Pi 5 with a ribbon camera is installed with.
+    const RIBBON: &str = "video:\n  vision:\n    enabled: true\ncameras:\n  - id: main\n    role: primary\n    source: csi\n    capture: true\n    format: yuv420p\n";
+
+    #[test]
+    fn a_ribbon_camera_is_opened_by_its_index_and_never_read_off_the_tap() {
+        let factory = SourceFactory::default();
+        for (source, index) in [("csi", 0), ("csi:0", 0), ("csi:1", 1)] {
+            let text = RIBBON.replace("source: csi", &format!("source: \"{source}\""));
+            let specs = camera_specs(&config(&text));
+            let [spec] = specs.as_slice() else {
+                panic!("{specs:?}")
+            };
+            let AnySource::Rpicam(src) = factory.open(spec) else {
+                panic!("{source} is not a ribbon camera")
+            };
+            let s = src.settings();
+            assert_eq!(s.camera, index);
+            assert_eq!((s.width, s.height, s.fps), (1280, 720, 30));
+        }
+    }
+
+    #[test]
+    fn a_ribbon_camera_is_turned_at_the_source() {
+        let text = format!("{RIBBON}    rotation: 180\n    hflip: true\n");
+        let AnySource::Rpicam(src) =
+            SourceFactory::default().open(&camera_specs(&config(&text))[0])
+        else {
+            panic!("not a ribbon camera")
+        };
+        let s = src.settings();
+        assert_eq!((s.rotation, s.hflip, s.vflip), (180, true, false));
+    }
+
+    #[test]
+    fn a_ribbon_camera_the_engine_cannot_take_is_left_to_the_video_service() {
+        let cfg = config(&format!("{RIBBON}    rotation: 90\n"));
+        // The video service's own picture is read off the tap instead.
+        assert!(!cfg.primary_captured && cfg.cameras.is_empty());
+        assert!(matches!(camera_specs(&cfg)[..], [CameraSpec::Tap { .. }]));
+        assert_eq!(cfg.other_camera_ids, ["main"]);
+        // It is not lost, so it is no source error.
+        assert!(cfg.invalid_cameras.is_empty());
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@
 //! the pilot is live, so every take-off lifts off under the pilot (level on an
 //! ArduPilot multirotor) and climbs to the height asked for.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -53,15 +54,28 @@ struct LivePilot {
     firmware_ok: bool,
 }
 
-/// The pilot from the nav hub's `pilot` kind, when fresh.
-fn live_pilot(state: &AppState) -> Option<LivePilot> {
-    let status = state.nav.status_body_for(None);
-    let pilot = status.get("pilot")?;
+/// The nav hub's `pilot` kind, when fresh.
+fn live_state(state: &AppState) -> Option<Value> {
+    let mut status = state.nav.status_body_for(None);
+    let pilot = status.get_mut("pilot")?;
     let age = pilot.get("age_ms").and_then(Value::as_u64)?;
     if age > STATE_FRESH_MS {
         return None;
     }
-    LivePilot::from_data(pilot.get("data")?)
+    Some(pilot.get_mut("data")?.take())
+}
+
+fn live_pilot(state: &AppState) -> Option<LivePilot> {
+    LivePilot::from_data(&live_state(state)?)
+}
+
+/// Whether somebody works with this drone through its pilot: holds its sticks or
+/// runs a step of the flight controller's setup.
+pub fn in_use(state: &AppState) -> bool {
+    live_state(state).is_some_and(|pilot| {
+        let set = |key: &str| pilot.get(key).is_some_and(|v| !v.is_null());
+        set("input_session") || set("setup_step")
+    })
 }
 
 impl LivePilot {
@@ -150,9 +164,13 @@ async fn send_action(
     action: &str,
     args: Option<Value>,
 ) -> std::io::Result<Value> {
-    // No id: one connection carries one request and its answer, and the pilot
-    // takes a repeated id for the same press.
-    let mut req = json!({"op": "action", "name": action, "src": "api"});
+    // The pilot takes a repeated id for the same press, so every request has its
+    // own. A ground station matches a radio drone's answer by it.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let started = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+    let id = format!("api-{:x}-{n:x}", started.as_nanos());
+    let mut req = json!({"op": "action", "name": action, "src": "api", "id": id});
     if let Some(args) = args {
         req["args"] = args;
     }

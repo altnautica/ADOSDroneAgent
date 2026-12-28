@@ -118,28 +118,20 @@ fn autoconnect_requires_name_and_enabled() {
 // ── ap_config parse ──────────────────────────────────────────────────────
 
 #[test]
-fn ap_config_parses_optional_fields_normalising_blanks() {
-    // An all-fields request.
+fn ap_config_takes_an_optional_passphrase() {
     assert_eq!(
-        cmd(br#"{"op":"ap_config","ssid":"ADOS-GS-1234","passphrase":"pw","channel":11,"enabled":true}"#),
+        cmd(br#"{"op":"ap_config","passphrase":"walkwalk1"}"#),
         Command::ApConfig {
-            ssid: Some("ADOS-GS-1234".to_string()),
-            passphrase: Some("pw".to_string()),
-            channel: Some(11),
-            enabled: Some(true),
+            passphrase: Some("walkwalk1".to_string()),
         }
     );
-    // Blank ssid + passphrase normalise to None (the manager leaves them
-    // untouched), and the absent fields are None.
-    assert_eq!(
-        cmd(br#"{"op":"ap_config","ssid":"","passphrase":""}"#),
-        Command::ApConfig {
-            ssid: None,
-            passphrase: None,
-            channel: None,
-            enabled: None,
-        }
-    );
+    // A blank passphrase is "unchanged", as is an absent one.
+    for line in [
+        &br#"{"op":"ap_config","passphrase":""}"#[..],
+        &br#"{"op":"ap_config"}"#[..],
+    ] {
+        assert_eq!(cmd(line), Command::ApConfig { passphrase: None });
+    }
 }
 
 // ── eth_config parse ─────────────────────────────────────────────────────
@@ -218,79 +210,6 @@ fn share_uplink_requires_the_enabled_flag() {
 // ── view shapers ─────────────────────────────────────────────────────────
 
 #[test]
-fn ap_view_reshapes_status_into_the_view_body() {
-    let status = json!({
-        "running": true,
-        "ssid": "ADOS-GS-1234",
-        "channel": 6,
-        "interface": "wlan0",
-        "gateway": "192.168.4.1",
-        "connected_clients": ["aa:bb:cc:dd:ee:ff"],
-    });
-    assert_eq!(
-        ap_view(&status),
-        json!({
-            "ok": true,
-            "enabled": true,
-            "running": true,
-            "ssid": "ADOS-GS-1234",
-            "channel": 6,
-            "interface": "wlan0",
-            "gateway": "192.168.4.1",
-            "connected_clients": ["aa:bb:cc:dd:ee:ff"],
-        })
-    );
-    // A not-running status reports enabled=false and a null gateway, the empty
-    // client list defaulting when absent.
-    let down = json!({
-        "running": false,
-        "ssid": "ADOS-GS-1234",
-        "channel": 6,
-        "interface": "wlan0",
-        "gateway": Value::Null,
-        "connected_clients": [],
-    });
-    let v = ap_view(&down);
-    assert_eq!(v["enabled"], json!(false));
-    assert_eq!(v["running"], json!(false));
-    assert_eq!(v["gateway"], Value::Null);
-    assert_eq!(v["connected_clients"], json!([]));
-}
-
-/// An access point asked to start that does not come up is an error, never a
-/// view that quietly reads off.
-#[tokio::test]
-async fn an_ap_that_does_not_start_is_an_error() {
-    use crate::cmd::{testing::ScriptedRunner, CmdOut};
-    use crate::managers::HostapdManager;
-    let dir = tempfile::tempdir().unwrap();
-    let runner = std::sync::Arc::new(ScriptedRunner::new());
-    let mut mgr = HostapdManager::with_paths(
-        "58c27faf",
-        None,
-        6,
-        String::new(),
-        runner.clone(),
-        dir.path().join("hostapd-gs.conf"),
-        dir.path().join("dnsmasq-gs.conf"),
-        dir.path().join("ap-passphrase"),
-    );
-    mgr.set_interface("wlan0");
-    // Not active, the address calls, then a start systemd refuses.
-    for out in [
-        CmdOut::failed(3, "inactive"),
-        CmdOut::failed(0, ""),
-        CmdOut::failed(0, ""),
-        CmdOut::failed(1, "failed"),
-    ] {
-        runner.push(out);
-    }
-    let mgr = tokio::sync::Mutex::new(mgr);
-    let reply = apply::apply_ap_config(&mgr, None, None, None, Some(true)).await;
-    assert_eq!(reply, json!({"ok": false, "error": "E_AP_START_FAILED"}));
-}
-
-#[test]
 fn with_ok_marks_a_processed_result_ok_and_preserves_fields() {
     // A processed command is ok:true regardless of the join outcome — the
     // `joined` field carries success, which the REST layer inspects.
@@ -340,7 +259,7 @@ async fn a_lone_wifi_manager_refuses_the_uplink_daemon_ops() {
     let dir = tempfile::tempdir().unwrap();
     let wifi = lone_wifi_manager(dir.path());
     for line in [
-        &br#"{"op":"ap_config","enabled":true}"#[..],
+        &br#"{"op":"ap_config"}"#[..],
         &br#"{"op":"eth_config","mode":"dhcp"}"#[..],
         &br#"{"op":"modem_config","enabled":false}"#[..],
         &br#"{"op":"modem_status"}"#[..],

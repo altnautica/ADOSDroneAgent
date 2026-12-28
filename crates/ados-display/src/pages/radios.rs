@@ -154,6 +154,7 @@ mod tests {
             packets: 990,
             lost: 10,
             fec_rec: None,
+            group: None,
             verified: true,
         }
     }

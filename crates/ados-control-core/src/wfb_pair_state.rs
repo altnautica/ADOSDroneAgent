@@ -20,6 +20,7 @@
 
 use std::path::Path;
 
+use ados_protocol::first_drone::awaits_drone_in;
 use ados_protocol::pair_proof::{rearm_view_at, role_key_fingerprint, PAIR_PROOF_PATH};
 use ados_protocol::wfb_status::json_truthy;
 use serde_json::{json, Map, Value};
@@ -52,12 +53,15 @@ pub fn bind_role(paths: &PairingPaths) -> &'static str {
 #[derive(Debug)]
 pub struct PairStatus {
     pub paired: bool,
+    /// A ground station made its fleet key itself and no drone has it yet: its
+    /// radio is ready, and it is paired with nobody.
+    pub awaiting_drone: bool,
     /// The peer device-id off the config (or the GS legacy mirror), or null.
     pub peer: Value,
     /// The paired-at string off the config, null for a non-string or a
     /// YAML-timestamp-shaped value.
     pub paired_at: Value,
-    /// The blake2b-8 key fingerprint, or null when not paired.
+    /// The blake2b-8 fingerprint of the key it holds, or null without one.
     pub fingerprint: Value,
     /// The stored arm flag (`video.wfb.auto_pair_enabled`, default true).
     pub auto_pair_enabled: bool,
@@ -70,6 +74,10 @@ impl PairStatus {
     pub fn to_json(&self) -> Map<String, Value> {
         Map::from_iter([
             ("paired".to_string(), Value::Bool(self.paired)),
+            (
+                "awaiting_drone".to_string(),
+                Value::Bool(self.awaiting_drone),
+            ),
             ("paired_with_device_id".to_string(), self.peer.clone()),
             ("paired_at".to_string(), self.paired_at.clone()),
             ("fingerprint".to_string(), self.fingerprint.clone()),
@@ -85,7 +93,8 @@ impl PairStatus {
 /// Compute the pair-status snapshot for `role` off the config and key dir.
 pub fn status(config_path: &Path, key_dir: &Path, role: &'static str) -> PairStatus {
     let fingerprint = role_key_fingerprint(key_dir, role);
-    let paired = fingerprint.is_some();
+    let awaiting_drone = role == "gs" && awaits_drone_in(key_dir);
+    let paired = fingerprint.is_some() && !awaiting_drone;
     let fingerprint = fingerprint.map_or(Value::Null, Value::String);
 
     // A present-but-non-string peer/paired-at reads as null; an absent arm flag
@@ -130,6 +139,7 @@ pub fn status(config_path: &Path, key_dir: &Path, role: &'static str) -> PairSta
 
     PairStatus {
         paired,
+        awaiting_drone,
         peer,
         paired_at,
         fingerprint,
@@ -321,6 +331,7 @@ mod tests {
             Value::Object(st.to_json()),
             json!({
                 "paired": false,
+                "awaiting_drone": false,
                 "paired_with_device_id": null,
                 "paired_at": null,
                 "fingerprint": null,
@@ -381,6 +392,27 @@ mod tests {
                     .unwrap()
             )
         );
+    }
+
+    #[test]
+    fn a_station_with_its_own_key_and_no_drone_is_ready_and_not_paired() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = test_paths(dir.path());
+        std::fs::create_dir_all(&paths.wfb_key_dir).unwrap();
+        let key = paths.wfb_key_dir.join("rx.key");
+        std::fs::write(&key, [3u8; 64]).unwrap();
+        let fingerprint = ados_protocol::pair_proof::key_fingerprint(&key).unwrap();
+        let note = paths
+            .wfb_key_dir
+            .join(ados_protocol::first_drone::AWAITS_DRONE_FILE);
+        std::fs::write(&note, &fingerprint).unwrap();
+        let st = status(&paths.config, &paths.wfb_key_dir, "gs");
+        assert_eq!((st.paired, st.awaiting_drone), (false, true));
+        assert_eq!(st.fingerprint, json!(fingerprint));
+
+        std::fs::remove_file(&note).unwrap();
+        let st = status(&paths.config, &paths.wfb_key_dir, "gs");
+        assert_eq!((st.paired, st.awaiting_drone), (true, false));
     }
 
     #[test]

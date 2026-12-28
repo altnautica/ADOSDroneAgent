@@ -11,7 +11,7 @@ fn arrival(ip: &str, local: Option<&str>) -> Arrival {
     Arrival {
         peer: Some(ip.parse().unwrap()),
         local: local.map(|l| l.parse().unwrap()),
-        on_lifeline_link: false,
+        lifeline_link: None,
     }
 }
 
@@ -140,7 +140,7 @@ fn an_ipv6_link_local_peer_is_a_lifeline_only_on_a_lifeline_interface() {
         CallerClass::OperatorLan
     );
     let hotspot = Arrival {
-        on_lifeline_link: true,
+        lifeline_link: Some(HOTSPOT_ADDR),
         ..lan
     };
     assert_eq!(
@@ -157,10 +157,10 @@ fn the_lifeline_interface_is_the_one_carrying_its_address() {
         (3, v4("192.168.4.1")),
         (4, v4("192.168.7.1")),
     ];
-    assert!(!holds_lifeline_addr(2, addrs));
-    assert!(holds_lifeline_addr(3, addrs));
-    assert!(holds_lifeline_addr(4, addrs));
-    assert!(!holds_lifeline_addr(5, addrs));
+    assert_eq!(lifeline_addr_on(2, addrs), None);
+    assert_eq!(lifeline_addr_on(3, addrs), Some(HOTSPOT_ADDR));
+    assert_eq!(lifeline_addr_on(4, addrs), Some(v4("192.168.7.1")));
+    assert_eq!(lifeline_addr_on(5, addrs), None);
 }
 
 /// The scope id comes from the socket; without one, or on an interface that is
@@ -174,7 +174,11 @@ fn an_unscoped_or_unknown_link_local_arrival_is_not_on_a_lifeline() {
             0,
             scope,
         ));
-        assert!(!Arrival::new(peer, None).on_lifeline_link, "scope {scope}");
+        assert_eq!(
+            Arrival::new(peer, None).lifeline_link,
+            None,
+            "scope {scope}"
+        );
     }
 }
 
@@ -254,6 +258,7 @@ fn a_public_wan_peer_is_remote() {
 fn only_on_box_and_lifelines_reach_an_unpaired_node_without_a_credential() {
     assert!(CallerClass::OnBox.is_first_boot_reach());
     assert!(CallerClass::Lifeline.is_first_boot_reach());
+    assert!(!CallerClass::FleetHotspot.is_first_boot_reach());
     assert!(!CallerClass::OperatorLan.is_first_boot_reach());
     assert!(!CallerClass::Remote.is_first_boot_reach());
 }

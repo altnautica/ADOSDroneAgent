@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `POST /network/fleet-leave` body.",
+  "properties": {
+    "gs_device_id": {
+      "description": "The ground station that asks.",
+      "type": "string"
+    },
+    "radio_key": {
+      "description": "The public name of the radio key it runs its fleet on; `null` without\none.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "gs_device_id"
+  ],
+  "title": "FleetLeaveRequest",
+  "type": "object"
+}

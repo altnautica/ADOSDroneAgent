@@ -8,6 +8,10 @@ use super::*;
 mod input_stage;
 mod outage_status;
 mod telemetry;
+mod tiers;
+
+use super::tiers::ceiling_change_is_deferrable;
+use ados_link_model::encoder::VideoTier;
 
 fn test_orch() -> VideoOrchestrator {
     VideoOrchestrator::new(
@@ -18,10 +22,10 @@ fn test_orch() -> VideoOrchestrator {
     )
 }
 
-// --- attention profile (hero / thumbnail) -------------------------------
+// --- video tiers ---------------------------------------------------------
 
 #[test]
-fn a_wfb_node_cold_starts_the_encoder_at_thumbnail_not_hero() {
+fn a_wfb_node_cold_starts_the_encoder_at_low_not_main() {
     // The whole point of the boot default: 24 aircraft powering up together
     // must not each build a 1280x720/30fps/4000kbps encoder command.
     let o = test_orch();
@@ -29,16 +33,16 @@ fn a_wfb_node_cold_starts_the_encoder_at_thumbnail_not_hero() {
     assert_eq!(
         o.live_encoder_settings(),
         EncoderSettings {
-            width: 320,
-            height: 180,
-            fps: 1,
-            bitrate_kbps: 50
+            width: 640,
+            height: 360,
+            fps: 10,
+            bitrate_kbps: 600
         }
     );
-    // The hero settings are captured, not lost, so a promotion restores the
+    // The `main` settings are captured, not lost, so a promotion restores the
     // configured values exactly.
     assert_eq!(
-        o.hero_base,
+        o.main_settings,
         EncoderSettings {
             width: 1280,
             height: 720,
@@ -46,14 +50,11 @@ fn a_wfb_node_cold_starts_the_encoder_at_thumbnail_not_hero() {
             bitrate_kbps: 4000
         }
     );
-    assert_eq!(
-        o.encoder_control().desired().profile,
-        VideoProfile::Thumbnail
-    );
+    assert_eq!(o.encoder_control().desired().tier, VideoTier::Low);
 }
 
 #[test]
-fn a_node_off_the_shared_channel_cold_starts_at_hero() {
+fn a_node_off_the_shared_channel_cold_starts_at_main() {
     let cfg = AgentVideoConfig {
         mode: "local".into(),
         ..Default::default()
@@ -64,37 +65,37 @@ fn a_node_off_the_shared_channel_cold_starts_at_hero() {
         std::path::Path::new("/tmp"),
         EncoderEnv::detect(),
     );
-    assert_eq!(o.live_encoder_settings(), o.hero_base);
-    assert_eq!(o.encoder_control().desired().profile, VideoProfile::Hero);
+    assert_eq!(o.live_encoder_settings(), o.main_settings);
+    assert_eq!(o.encoder_control().desired().tier, VideoTier::Main);
 }
 
 #[tokio::test]
 async fn applying_a_promotion_moves_the_capture_settings_and_publishes_the_sidecar() {
     let dir = tempfile::tempdir().unwrap();
-    let sidecar = dir.path().join("video-profile.json");
+    let sidecar = dir.path().join("video-tier.json");
     let mut o = test_orch();
-    o.video_profile_path = Some(sidecar.clone());
+    o.video_tier_path = Some(sidecar.clone());
 
-    o.encoder_control().request_profile(VideoProfile::Hero);
+    o.encoder_control().request_tier(VideoTier::Main);
     o.apply_desired_encoder().await;
 
-    assert_eq!(o.live_encoder_settings(), o.hero_base);
+    assert_eq!(o.live_encoder_settings(), o.main_settings);
     let published = ados_link_model::encoder::read_state_from(&sidecar).unwrap();
-    assert_eq!(published.profile, VideoProfile::Hero);
+    assert_eq!(published.tier, VideoTier::Main);
     assert_eq!(published.bitrate_kbps, 4000);
     // Nothing was restarted: the pipeline is not Running, so the new
     // settings simply become what the next cold start builds from.
     assert!(!o.encoder_control().applied().restarted);
 
-    // Demotion returns the configured thumbnail values.
-    o.encoder_control().request_profile(VideoProfile::Thumbnail);
+    // A demotion runs the tier's own values.
+    o.encoder_control().request_tier(VideoTier::Thumb);
     o.apply_desired_encoder().await;
     assert_eq!(o.live_encoder_settings().fps, 1);
     assert_eq!(
         ados_link_model::encoder::read_state_from(&sidecar)
             .unwrap()
-            .profile,
-        VideoProfile::Thumbnail
+            .tier,
+        VideoTier::Thumb
     );
 }
 
@@ -102,41 +103,41 @@ async fn applying_a_promotion_moves_the_capture_settings_and_publishes_the_sidec
 async fn an_adaptive_clamp_and_a_promotion_compose_without_either_clobbering() {
     let dir = tempfile::tempdir().unwrap();
     let mut o = test_orch();
-    o.video_profile_path = Some(dir.path().join("video-profile.json"));
+    o.video_tier_path = Some(dir.path().join("video-tier.json"));
 
-    // The ladder clamps first (thumbnail is already below the clamp, so the
+    // The ladder clamps first (`low` is already below the clamp, so the
     // clamp is inert), then the operator promotes.
     o.encoder_control().request_ceiling(Some(1200));
     o.apply_desired_encoder().await;
-    assert_eq!(o.live_encoder_settings().bitrate_kbps, 50);
+    assert_eq!(o.live_encoder_settings().bitrate_kbps, 600);
 
-    o.encoder_control().request_profile(VideoProfile::Hero);
+    o.encoder_control().request_tier(VideoTier::Main);
     o.apply_desired_encoder().await;
-    // Hero geometry, but the ladder's clamp survived the promotion.
+    // `main` geometry, but the ladder's clamp survived the promotion.
     let live = o.live_encoder_settings();
     assert_eq!((live.width, live.height, live.fps), (1280, 720, 30));
     assert_eq!(live.bitrate_kbps, 1200);
 
-    // Clearing the clamp restores the hero profile's nominal bitrate.
+    // Clearing the clamp restores the tier's nominal bitrate.
     o.encoder_control().request_ceiling(None);
     o.apply_desired_encoder().await;
     assert_eq!(o.live_encoder_settings().bitrate_kbps, 4000);
 }
 
 #[tokio::test]
-async fn re_applying_the_same_profile_is_a_no_op_not_an_encoder_restart() {
+async fn re_applying_the_same_tier_is_a_no_op_not_an_encoder_restart() {
     let dir = tempfile::tempdir().unwrap();
     let mut o = test_orch();
-    o.video_profile_path = Some(dir.path().join("video-profile.json"));
+    o.video_tier_path = Some(dir.path().join("video-tier.json"));
     // Pretend the pipeline is up: an idempotent apply must short-circuit
     // BEFORE the restart path, which would otherwise try to spawn ffmpeg.
     o.state = PipelineState::Running;
-    let generation = o.encoder_control().request_profile(VideoProfile::Thumbnail);
+    let generation = o.encoder_control().request_tier(VideoTier::Thumb);
     o.apply_desired_encoder().await;
     let applied = o.encoder_control().applied();
     assert_eq!(applied.generation, generation);
     assert!(!applied.restarted);
-    assert_eq!(applied.state.profile, VideoProfile::Thumbnail);
+    assert_eq!(applied.state.tier, VideoTier::Thumb);
 }
 
 #[tokio::test]
@@ -152,12 +153,12 @@ async fn a_sub_threshold_ceiling_change_holds_the_rung_instead_of_respawning() {
     // `restart_encoder_only`, which tries to spawn ffmpeg and would report
     // `restarted`. It must not get there.
     let dir = tempfile::tempdir().unwrap();
-    let sidecar = dir.path().join("video-profile.json");
+    let sidecar = dir.path().join("video-tier.json");
     let mut o = test_orch();
-    o.video_profile_path = Some(sidecar.clone());
+    o.video_tier_path = Some(sidecar.clone());
 
-    // Promote to hero (4000 kbps) while stopped: free, no respawn.
-    o.encoder_control().request_profile(VideoProfile::Hero);
+    // Promote to `main` (4000 kbps) while stopped: free, no respawn.
+    o.encoder_control().request_tier(VideoTier::Main);
     o.apply_desired_encoder().await;
     assert_eq!(o.live_encoder_settings().bitrate_kbps, 4000);
     o.state = PipelineState::Running;
@@ -191,7 +192,7 @@ async fn a_sub_threshold_ceiling_change_holds_the_rung_instead_of_respawning() {
 
 #[test]
 fn the_deferral_rule_is_a_bitrate_only_threshold_measured_against_the_live_rate() {
-    let hero = EncoderSettings {
+    let main = EncoderSettings {
         width: 1280,
         height: 720,
         fps: 30,
@@ -199,34 +200,34 @@ fn the_deferral_rule_is_a_bitrate_only_threshold_measured_against_the_live_rate(
     };
     let at = |kbps: u32| EncoderSettings {
         bitrate_kbps: kbps,
-        ..hero
+        ..main
     };
 
     // Under 25 % of the live rate: held.
-    assert!(ceiling_change_is_deferrable(hero, at(3400)));
-    assert!(ceiling_change_is_deferrable(hero, at(3001)));
+    assert!(ceiling_change_is_deferrable(main, at(3400)));
+    assert!(ceiling_change_is_deferrable(main, at(3001)));
     // Exactly at the threshold, and beyond: applied. The ladder's own rungs
-    // from a 4000 kbps hero (3000 / 2000 / 1200) are all at or past it, so
+    // from a 4000 kbps `main` (3000 / 2000 / 1200) are all at or past it, so
     // a real degradation still reaches the encoder.
-    assert!(!ceiling_change_is_deferrable(hero, at(3000)));
-    assert!(!ceiling_change_is_deferrable(hero, at(2000)));
-    assert!(!ceiling_change_is_deferrable(hero, at(1200)));
+    assert!(!ceiling_change_is_deferrable(main, at(3000)));
+    assert!(!ceiling_change_is_deferrable(main, at(2000)));
+    assert!(!ceiling_change_is_deferrable(main, at(1200)));
     // A step UP is judged the same way: a small recovery is not worth a
     // black frame either.
-    assert!(ceiling_change_is_deferrable(hero, at(4900)));
-    assert!(!ceiling_change_is_deferrable(hero, at(5000)));
+    assert!(ceiling_change_is_deferrable(main, at(4900)));
+    assert!(!ceiling_change_is_deferrable(main, at(5000)));
     // No change is not a deferral (the caller's idempotent path owns it).
-    assert!(!ceiling_change_is_deferrable(hero, hero));
-    // A profile switch is never deferrable, however small the rate move.
+    assert!(!ceiling_change_is_deferrable(main, main));
+    // A tier change is never deferrable, however small the rate move.
     let thumb = EncoderSettings {
         width: 320,
         height: 180,
         fps: 1,
         bitrate_kbps: 3900,
     };
-    assert!(!ceiling_change_is_deferrable(hero, thumb));
+    assert!(!ceiling_change_is_deferrable(main, thumb));
     assert!(!ceiling_change_is_deferrable(
-        hero,
+        main,
         EncoderSettings {
             fps: 15,
             ..at(3900)
@@ -244,10 +245,10 @@ fn the_deferral_rule_is_a_bitrate_only_threshold_measured_against_the_live_rate(
 async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("video-encoder.sock");
-    let sidecar = dir.path().join("video-profile.json");
+    let sidecar = dir.path().join("video-tier.json");
 
     let mut o = test_orch();
-    o.video_profile_path = Some(sidecar.clone());
+    o.video_tier_path = Some(sidecar.clone());
     let control = o.encoder_control();
     let shutdown = Shutdown::new();
 
@@ -255,7 +256,7 @@ async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
         let control = Arc::clone(&control);
         let sock = sock.clone();
         let shutdown = shutdown.clone();
-        async move { crate::profile::serve(control, &sock, shutdown).await }
+        async move { crate::tier::serve(control, &sock, shutdown).await }
     });
 
     let mut desired_rx = control.subscribe_desired();
@@ -280,10 +281,10 @@ async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    let applied = ados_link_model::encoder::set_profile_at(&sock, VideoProfile::Hero)
+    let applied = ados_link_model::encoder::set_tier_at(&sock, VideoTier::Main)
         .await
         .expect("the promotion round-trips");
-    assert_eq!(applied.profile, VideoProfile::Hero);
+    assert_eq!(applied.tier, VideoTier::Main);
     assert_eq!(applied.bitrate_kbps, 4000);
 
     // The adaptive ladder's clamp rides the same socket and composes.
@@ -293,7 +294,7 @@ async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
     assert_eq!(clamped.bitrate_kbps, 1200);
     assert_eq!(clamped.width, 1280, "a clamp never changes geometry");
 
-    // The sidecar the state snapshot (and thus the beacon's hero bit) reads.
+    // The sidecar the state snapshot (and thus the beacon's full-video bit) reads.
     //
     // Polled, not read once: the sidecar is published by the applier task,
     // not by the socket handler, so it was always eventually-consistent
@@ -311,7 +312,7 @@ async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
         tokio::time::sleep(Duration::from_millis(10)).await;
         published = ados_link_model::encoder::read_state_from(&sidecar).unwrap();
     }
-    assert_eq!(published.profile, VideoProfile::Hero);
+    assert_eq!(published.tier, VideoTier::Main);
     assert_eq!(published.ceiling_kbps, Some(1200));
 
     shutdown.trigger();
@@ -320,7 +321,7 @@ async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
         .expect("the applier stops")
         .unwrap();
     // The encoder command builder reads these four fields, so this IS the
-    // proof the next spawn produces hero geometry at the clamped bitrate.
+    // proof the next spawn produces `main` geometry at the clamped bitrate.
     assert_eq!(
         o.live_encoder_settings(),
         EncoderSettings {
@@ -349,7 +350,7 @@ fn leg(id: &str, source: &str, role: &str, primary: bool, pull: bool) -> Resolve
         vflip: false,
         encoder: "auto".into(),
         keyframe_interval: 0,
-        framebus_format: None,
+        framebus_input: None,
     }
 }
 
@@ -742,7 +743,7 @@ async fn camera_less_discovery_is_skipped_until_something_changes() {
 /// A pipeline that has failed far past any attempt count still retries on
 /// this tick, and the tick returns promptly. The old ladder backed off
 /// exponentially and, from the tenth failure, parked for five minutes inside
-/// the tick — dark video long after the cause was gone, and every attention
+/// the tick — dark video long after the cause was gone, and every tier
 /// switch queued behind the sleep.
 #[tokio::test]
 async fn a_pipeline_that_keeps_failing_retries_every_tick_without_parking() {
@@ -1038,7 +1039,7 @@ fn a_flat_on_demand_leg_is_unknown_not_dead() {
 }
 
 /// On a multi-leg node the primary leg's own settings drive the primary
-/// encoder and the hero profile — an edit to the primary leg's bitrate,
+/// encoder and the `main` tier — an edit to the primary leg's bitrate,
 /// geometry or orientation must not be ignored in favour of the legacy
 /// `video.camera` block.
 #[test]
@@ -1050,7 +1051,7 @@ fn the_primary_legs_settings_drive_the_primary_encoder() {
     )
     .unwrap();
     let config = AgentVideoConfig {
-        // Not a shared-channel node, so it boots straight at hero.
+        // Not a shared-channel node, so it boots straight at `main`.
         mode: "local".to_string(),
         cameras,
         ..AgentVideoConfig::default()
@@ -1062,7 +1063,7 @@ fn the_primary_legs_settings_drive_the_primary_encoder() {
         EncoderEnv::detect(),
     );
     assert_eq!(
-        o.hero_base,
+        o.main_settings,
         EncoderSettings {
             width: 1920,
             height: 1080,

@@ -50,6 +50,8 @@ impl TxPair for GroundTx {
 /// One receive generation's ground transmitters, following the uplink's asks.
 pub struct GenTx<'u, T: TxPair, W> {
     uplink: &'u Uplink,
+    /// The id it attached to the uplink under.
+    id: u64,
     /// `None` only while dropping, which kills the pair before it detaches.
     tx: Option<T>,
     control_watch: Option<JoinHandle<TxVerdict>>,
@@ -67,6 +69,7 @@ impl<'u, T: TxPair, W> GenTx<'u, T, W> {
         let asks = uplink.attach_generation();
         let gen_tx = Self {
             uplink,
+            id: asks.id(),
             tx: Some(tx),
             control_watch: None,
             aux_watch: None,
@@ -93,7 +96,7 @@ impl<'u, T: TxPair, W> GenTx<'u, T, W> {
             if !tx.is_running() && !self.start_pair().await {
                 return false;
             }
-            self.uplink.report_applied(ask.version, true);
+            self.uplink.report_applied(self.id, ask.version, true);
             return true;
         }
         if tx.is_running() {
@@ -102,7 +105,7 @@ impl<'u, T: TxPair, W> GenTx<'u, T, W> {
             self.abort_watches();
             tracing::info!("ground_tx_stopped_for_standby");
         }
-        self.uplink.report_applied(ask.version, false);
+        self.uplink.report_applied(self.id, ask.version, false);
         if self.watcher_rx.is_none() {
             match spawn_watcher() {
                 Ok(child) => self.watcher_rx = Some(child),
@@ -137,6 +140,11 @@ impl<'u, T: TxPair, W> GenTx<'u, T, W> {
             );
         }
         true
+    }
+
+    /// Both transmitters run.
+    pub fn is_running(&self) -> bool {
+        self.tx.as_ref().is_some_and(TxPair::is_running)
     }
 
     /// Restart running transmitters in place, each on a newly claimed session
@@ -209,6 +217,6 @@ impl<T: TxPair, W> Drop for GenTx<'_, T, W> {
     fn drop(&mut self) {
         self.abort_watches();
         drop(self.tx.take());
-        self.uplink.detach_generation();
+        self.uplink.detach_generation(self.id);
     }
 }

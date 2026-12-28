@@ -1,15 +1,17 @@
 //! Secondary-camera encoders: spawn, supervise, stop.
 
 use super::*;
+use crate::config::ResolvedLeg;
+use crate::encoder::EncoderKind;
 
 impl VideoOrchestrator {
     /// Classify a local secondary leg's bus from its source hint, for encoder
-    /// selection. A `/dev/videoN` path or a `"usb"`/`"ip"` hint → USB; a `"csi"`
-    /// hint → CSI; a `framebus://` source → the frame bus. Network legs never
+    /// selection. A `/dev/videoN` path or a `"usb"`/`"ip"` hint → USB; `"csi"` or
+    /// `"csi:<n>"` → CSI; a `framebus://` source → the frame bus. Network legs never
     /// reach here (they are mediamtx pulls).
     fn secondary_camera_type(source: &str) -> CameraType {
         let s = source.trim().to_ascii_lowercase();
-        if s == "csi" {
+        if ados_config::camera_source::csi_camera_index(&s).is_some() {
             CameraType::Csi
         } else if ados_config::cameras::framebus_camera_id(&s).is_some() {
             CameraType::Framebus
@@ -40,7 +42,7 @@ impl VideoOrchestrator {
         }
     }
 
-    /// Run one frame-bus pump per leg whose source is a captured camera, and
+    /// Run one frame-bus pump per leg that reads a captured camera, and
     /// stop the pumps of legs that are gone. Called before any encoder that
     /// reads a pipe is spawned.
     pub(crate) fn reconcile_framebus_feeds(&mut self) {
@@ -49,7 +51,7 @@ impl VideoOrchestrator {
             .iter()
             .filter_map(|l| {
                 let id = ados_config::cameras::framebus_camera_id(&l.source)?;
-                Some((id.to_string(), l.raw_input()?))
+                Some((id.to_string(), l.framebus_input?))
             })
             .collect();
         self.framebus_feeds.reconcile(&want);
@@ -88,7 +90,6 @@ impl VideoOrchestrator {
         if !self.mediamtx.is_running() {
             return;
         }
-        let port = self.mediamtx.rtsp_port();
         for leg in self.legs.clone() {
             if leg.is_primary || leg.is_network_pull {
                 continue;
@@ -100,47 +101,17 @@ impl VideoOrchestrator {
             {
                 continue;
             }
-            let camera_type = Self::secondary_camera_type(&leg.source);
-            let Some(kind) = detect_encoder_for_camera(
-                camera_type,
-                binary_present("rpicam-vid"),
-                binary_present("ffmpeg"),
-                binary_present("gst-launch-1.0"),
-            ) else {
-                tracing::warn!(id = %leg.id, "secondary_encoder_skipped: no encoder available");
+            let Some((kind, cmd)) = self.secondary_command(&leg) else {
                 continue;
-            };
-            let camera = self.secondary_camera_info(&leg.source, camera_type);
-            let cam_cfg = leg.to_camera_config();
-            let mut params = EncoderParams::from_camera_config(kind, &cam_cfg);
-            params.framebus_input = leg.raw_input();
-            let output = format!("rtsp://localhost:{port}/{}", leg.id);
-            let cmd = match build_encoder_command(
-                &params,
-                &leg.source,
-                &output,
-                Some(&camera),
-                &self.env,
-            ) {
-                Ok(c) if !c.is_empty() => c,
-                Ok(_) => {
-                    tracing::warn!(id = %leg.id, "secondary_encoder_command_empty");
-                    continue;
-                }
-                Err(e) => {
-                    // The reason matters here: an unsupported per-leg codec is
-                    // the most likely cause and it is invisible without it.
-                    tracing::warn!(
-                        id = %leg.id,
-                        error = %e,
-                        "secondary_encoder_command_build_failed"
-                    );
-                    continue;
-                }
             };
             self.reconcile_framebus_feeds();
             self.renew_framebus_for(&leg.source);
-            match ManagedProcess::spawn(&format!("encoder-{}", leg.id), &cmd[0], &cmd[1..]) {
+            if self.is_second_output(&leg) {
+                // A crashed run's encoder, or the one just stopped, may still
+                // hold the path.
+                kill_publisher_orphans(&self.leg_uri(&leg.id)).await;
+            }
+            match cmd.spawn(&format!("encoder-{}", leg.id)) {
                 Ok(mut proc) => {
                     if let Some(stderr) = proc.take_stderr() {
                         tokio::spawn(crate::stderr_drain::drain_plain(
@@ -154,6 +125,58 @@ impl VideoOrchestrator {
                 Err(e) => {
                     tracing::warn!(id = %leg.id, error = %e, "secondary_encoder_spawn_failed");
                 }
+            }
+        }
+    }
+
+    fn is_second_output(&self, leg: &ResolvedLeg) -> bool {
+        self.second_output().is_some_and(|l| l.id == leg.id)
+    }
+
+    /// Where a leg's encoder publishes.
+    fn leg_uri(&self, id: &str) -> String {
+        format!("rtsp://localhost:{}/{id}", self.mediamtx.rtsp_port())
+    }
+
+    /// The encoder a local secondary leg runs, or `None` (logged) when this node
+    /// has none that can. Only the primary camera's two outputs carry the
+    /// latency marker.
+    pub(crate) fn secondary_command(
+        &self,
+        leg: &ResolvedLeg,
+    ) -> Option<(EncoderKind, EncoderCommandLine)> {
+        let camera_type = Self::secondary_camera_type(&leg.source);
+        let Some(kind) = detect_encoder_for_camera(
+            camera_type,
+            binary_present("rpicam-vid"),
+            binary_present("ffmpeg"),
+            binary_present("gst-launch-1.0"),
+        ) else {
+            tracing::warn!(id = %leg.id, "secondary_encoder_skipped: no encoder available");
+            return None;
+        };
+        let camera = self.secondary_camera_info(&leg.source, camera_type);
+        let mut params = EncoderParams::from_camera_config(kind, &leg.to_camera_config());
+        params.framebus_input = leg.framebus_input;
+        let output = self.leg_uri(&leg.id);
+        match build_encoder_command(&params, &leg.source, &output, Some(&camera), &self.env) {
+            Ok(cmd) if cmd.is_empty() => {
+                tracing::warn!(id = %leg.id, "secondary_encoder_command_empty");
+                None
+            }
+            Ok(cmd) if self.is_second_output(leg) => {
+                Some((kind, self.with_sei_split(cmd, &output)))
+            }
+            Ok(cmd) => Some((kind, EncoderCommandLine::Single(cmd))),
+            Err(e) => {
+                // The reason matters here: an unsupported per-leg codec is the
+                // most likely cause and it is invisible without it.
+                tracing::warn!(
+                    id = %leg.id,
+                    error = %e,
+                    "secondary_encoder_command_build_failed"
+                );
+                None
             }
         }
     }

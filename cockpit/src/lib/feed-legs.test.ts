@@ -45,6 +45,13 @@ describe("resolveLegVideoUrls", () => {
     expect(feedCameras([{ id: "main" }], [{ id: "a" }, { id: "b" }]).map((c) => c.id)).toEqual(["a", "b"]);
   });
 
+  it("does not offer a dual-encode drone's second encode as a camera", () => {
+    const main = { id: "main", role: "primary" };
+    const grid = { id: "grid", role: "grid" };
+    expect(feedCameras([main, grid], [{ id: "a" }]).map((c) => c.id)).toEqual(["a"]);
+    expect(feedCameras([main, { id: "ir", role: "ir" }, grid], []).map((c) => c.id)).toEqual(["main", "ir"]);
+  });
+
   it("prefers explicit roster URLs when the agent advertises them", () => {
     expect(
       resolveLegVideoUrls({

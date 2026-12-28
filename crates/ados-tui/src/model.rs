@@ -170,6 +170,9 @@ pub struct Dashboard {
     /// A delivered fleet slot and the radio restart it is owed
     /// (`/api/status/full` `radioFleetApply`).
     pub fleet_apply: Option<fleet_apply::FleetApply>,
+    /// Where this drone stands with its ground station (`/api/status/full`
+    /// `fleetJoin`); `None` with neither a join file nor a fleet.
+    pub fleet_join: Option<fleet_join::FleetJoin>,
 
     /// `hub.connected` / `fc.connected` from `/api/v1/sensors` (`None` when the
     /// route was not polled, absent, or the block is not configured).
@@ -197,7 +200,9 @@ pub fn state_label(value: &str) -> String {
 
 pub mod autonomy;
 pub mod base_alerts;
+pub mod fleet;
 pub mod fleet_apply;
+pub mod fleet_join;
 pub mod flight_state;
 pub mod mission_stall;
 pub mod nav_source;

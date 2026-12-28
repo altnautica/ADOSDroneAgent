@@ -133,6 +133,39 @@ pub(super) fn check_video(ctx: &mut Ctx) {
     }
 }
 
+/// How many times the hotspot check looks for an access point, [`AP_POLL`]
+/// apart: a 5 GHz radio scans for neighbours before it starts.
+const AP_POLLS: u32 = 30;
+const AP_POLL: Duration = Duration::from_secs(2);
+
+/// The number of interfaces in access-point mode in `iw dev` output.
+pub(super) fn access_points(iw_dev: &str) -> usize {
+    iw_dev.lines().filter(|l| l.trim() == "type AP").count()
+}
+
+/// Record a hotspot this install was told to run that never came up.
+pub(super) fn check_hotspot(ctx: &mut Ctx) {
+    if !ctx.hotspot {
+        return;
+    }
+    for poll in 0..AP_POLLS {
+        if poll > 0 {
+            std::thread::sleep(AP_POLL);
+        }
+        let radios = access_points(&exec::run("iw", &["dev"]).stdout);
+        if radios > 0 {
+            tracing::info!(radios, "the hotspot is up");
+            return;
+        }
+    }
+    let why = "no Wi-Fi adapter came up as an access point; plug in one that can host a \
+               5 GHz network (see journalctl -u ados-uplink-router)";
+    tracing::warn!("{why}");
+    ctx.progress.sub_log("health", why);
+    ctx.failures
+        .record_with_reason("hotspot-not-running", false, why);
+}
+
 /// The unit names in `systemctl list-units --plain --no-legend` output.
 pub(super) fn failed_unit_names(out: &str) -> Vec<String> {
     out.lines()

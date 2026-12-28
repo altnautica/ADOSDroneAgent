@@ -48,9 +48,10 @@ fn decodable_heartbeat() -> Vec<u8> {
 }
 
 /// Wrap raw bytes as the socket would hand them to the loop.
-fn ingested(payload: Vec<u8>) -> InboundCommand {
+/// `frame` of the drone on `slot`, as the ground data plane sends it.
+fn ingested(slot: u8, frame: Vec<u8>) -> InboundCommand {
     InboundCommand {
-        payload,
+        payload: [vec![slot], frame].concat(),
         peer: Default::default(),
     }
 }
@@ -79,7 +80,7 @@ async fn a_received_frame_reaches_every_fan_out_consumer_byte_for_byte() {
     let mut consumer = fc.subscribe();
     let frame = heartbeat();
 
-    publish(&fc, &counters, &relayed(), frame.clone());
+    publish(&fc, &counters, &relayed(), 1, frame.clone());
 
     assert_eq!(consumer.recv().await.unwrap().bytes, frame);
     let snap = counters.snapshot();
@@ -94,8 +95,8 @@ async fn both_mavlink_versions_are_republished() {
     let counters = Arc::new(IngestCounters::default());
     let mut consumer = fc.subscribe();
 
-    publish(&fc, &counters, &relayed(), heartbeat());
-    publish(&fc, &counters, &relayed(), v1_attitude());
+    publish(&fc, &counters, &relayed(), 1, heartbeat());
+    publish(&fc, &counters, &relayed(), 1, v1_attitude());
 
     assert_eq!(consumer.recv().await.unwrap().bytes, heartbeat());
     assert_eq!(consumer.recv().await.unwrap().bytes, v1_attitude());
@@ -108,11 +109,11 @@ async fn garbage_is_rejected_rather_than_handed_on_as_telemetry() {
     let counters = Arc::new(IngestCounters::default());
     let mut consumer = fc.subscribe();
 
-    publish(&fc, &counters, &relayed(), b"not a frame".to_vec());
-    publish(&fc, &counters, &relayed(), Vec::new());
+    publish(&fc, &counters, &relayed(), 1, b"not a frame".to_vec());
+    publish(&fc, &counters, &relayed(), 1, Vec::new());
     // The good frame still gets through, so the reject is per-frame and not
     // a lane that latches shut on one bad input.
-    publish(&fc, &counters, &relayed(), heartbeat());
+    publish(&fc, &counters, &relayed(), 1, heartbeat());
 
     assert_eq!(consumer.recv().await.unwrap().bytes, heartbeat());
     let snap = counters.snapshot();
@@ -127,7 +128,7 @@ async fn a_frame_with_no_listener_is_counted_not_assumed_delivered() {
     let fc = connection();
     let counters = Arc::new(IngestCounters::default());
 
-    publish(&fc, &counters, &relayed(), heartbeat());
+    publish(&fc, &counters, &relayed(), 1, heartbeat());
 
     let snap = counters.snapshot();
     assert_eq!(snap.frames_published, 1);
@@ -143,7 +144,7 @@ async fn a_published_frame_also_becomes_readable_vehicle_state() {
     let counters = Arc::new(IngestCounters::default());
     let relayed = relayed();
 
-    publish(&fc, &counters, &relayed, decodable_heartbeat());
+    publish(&fc, &counters, &relayed, 1, decodable_heartbeat());
 
     let wire = relayed
         .lock()
@@ -175,7 +176,7 @@ async fn a_frame_the_projection_does_not_read_is_still_republished() {
     unknown[7] = 0xFE;
     unknown[8] = 0xFF;
 
-    publish(&fc, &counters, &relayed, unknown.clone());
+    publish(&fc, &counters, &relayed, 1, unknown.clone());
 
     assert_eq!(consumer.recv().await.unwrap().bytes, unknown);
     assert_eq!(counters.snapshot().frames_published, 1);
@@ -195,7 +196,7 @@ async fn publishing_never_claims_a_flight_controller_is_attached() {
     let counters = Arc::new(IngestCounters::default());
     let relayed = relayed();
 
-    publish(&fc, &counters, &relayed, decodable_heartbeat());
+    publish(&fc, &counters, &relayed, 1, decodable_heartbeat());
 
     let shown = relayed.lock().unwrap().to_wire(Instant::now());
     assert_eq!(
@@ -219,15 +220,27 @@ async fn the_loop_forwards_from_the_socket_channel_and_stops_on_cancel() {
     let (tx, rx) = mpsc::channel(8);
     let mut consumer = fc.subscribe();
 
+    // This frame already arrived over the hotspot.
+    let heard_over_wifi = decodable_heartbeat();
+    let dedupe = Arc::new(std::sync::Mutex::new(Dedupe::default()));
+    dedupe
+        .lock()
+        .unwrap()
+        .is_duplicate(1, Bearer::Wifi, &heard_over_wifi, Instant::now());
     let task = tokio::spawn(run(
         rx,
         fc.clone(),
         counters.clone(),
         relayed(),
+        dedupe,
         cancel.clone(),
     ));
-    tx.send(ingested(heartbeat())).await.unwrap();
-    assert_eq!(consumer.recv().await.unwrap().bytes, heartbeat());
+    tx.send(ingested(1, heard_over_wifi.clone())).await.unwrap();
+    // The same bytes from another drone, which uses the same id, are its own.
+    tx.send(ingested(2, heard_over_wifi.clone())).await.unwrap();
+    let got = consumer.recv().await.unwrap();
+    assert_eq!((got.slot, &got.bytes[..]), (Some(2), &heard_over_wifi[..]));
+    assert_eq!(counters.snapshot().duplicates, 1);
 
     cancel.trigger();
     tokio::time::timeout(Duration::from_secs(2), task)
@@ -248,7 +261,7 @@ async fn a_stop_fired_before_the_loop_parks_still_ends_it() {
     let (_tx, rx) = mpsc::channel::<InboundCommand>(8);
     cancel.trigger();
 
-    let task = tokio::spawn(run(rx, fc, counters, relayed(), cancel));
+    let task = tokio::spawn(run(rx, fc, counters, relayed(), Arc::default(), cancel));
     tokio::time::timeout(Duration::from_secs(2), task)
         .await
         .expect("a stop fired before the loop parked must still end it")
@@ -262,7 +275,7 @@ async fn the_loop_ends_when_the_socket_channel_closes() {
     let cancel = Shutdown::new();
     let (tx, rx) = mpsc::channel::<InboundCommand>(8);
 
-    let task = tokio::spawn(run(rx, fc, counters, relayed(), cancel));
+    let task = tokio::spawn(run(rx, fc, counters, relayed(), Arc::default(), cancel));
     drop(tx);
 
     tokio::time::timeout(Duration::from_secs(2), task)

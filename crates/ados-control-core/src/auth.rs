@@ -253,8 +253,15 @@ impl PairingState {
         if pairing == Pairing::Unpaired {
             return true;
         }
+        self.proves(&pairing, presented_key)
+    }
+
+    /// Whether `presented_key` is the pairing key or the operator-configured
+    /// one. Unlike [`authorize`](Self::authorize), what an unpaired node leaves
+    /// open proves nothing here.
+    pub fn proves(&self, pairing: &Pairing, presented_key: Option<&str>) -> bool {
         let configured = self.security_config();
-        credential_matches(&pairing, &configured.security.api.api_key, presented_key)
+        credential_matches(pairing, &configured.security.api.api_key, presented_key)
     }
 }
 
@@ -349,10 +356,32 @@ impl RateLimiter {
         }
     }
 
-    /// The default control-surface budget per caller: a generous per-second
-    /// rate. A GCS, a dashboard and a cockpit on one host fit under it together.
+    /// The budget of a caller that has not proved a credential. It bounds how
+    /// fast one can guess.
     pub fn default_control() -> Self {
         Self::new(60, Duration::from_secs(1))
+    }
+
+    /// The budget of a caller that proved the pairing key or a dashboard
+    /// session. It only stops a client that runs away: a full Mission Control
+    /// must never reach it, and one server may send for every window.
+    ///
+    /// The most a window with 24 drones sends in one second is when everything
+    /// redials at once, after the station's services restarted:
+    ///
+    /// | What | Requests |
+    /// |---|---|
+    /// | 24 tiles, each ending its old video session and opening a new one | 48 |
+    /// | The same for the full-quality stream of 4 focused drones | 8 |
+    /// | Renewing those 4 focus leases | 4 |
+    /// | 24 flight links, a ticket for the dial and one for its second try | 48 |
+    /// | The fleet table, relayed status, detections ticket and other polls | 12 |
+    ///
+    /// That is 120, so 240 for two windows; the budget is two and a half times
+    /// that. A client waits 3 s before it opens a failed video session again, so
+    /// retries do not add to the same second.
+    pub fn default_proven() -> Self {
+        Self::new(600, Duration::from_secs(1))
     }
 
     /// Try to admit one request from `peer`. Returns `true` when admitted,
@@ -380,6 +409,24 @@ impl RateLimiter {
         } else {
             false
         }
+    }
+
+    /// Give back one request [`check`](Self::check) admitted.
+    pub fn refund(&self, peer: PeerKey) {
+        let mut peers = self.peers.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(s) = peers.get_mut(&peer) {
+            s.tokens = self.capacity.min(s.tokens + 1);
+        }
+    }
+
+    /// Whether `peer` has spent its window's budget, without spending any. For
+    /// a budget charged only on a failed attempt: ask here first, then
+    /// [`check`](Self::check) when the attempt fails.
+    pub fn exhausted(&self, peer: PeerKey) -> bool {
+        let peers = self.peers.lock().unwrap_or_else(|p| p.into_inner());
+        peers
+            .get(&peer)
+            .is_some_and(|s| s.tokens == 0 && s.window_start.elapsed() < self.window)
     }
 }
 

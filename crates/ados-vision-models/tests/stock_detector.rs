@@ -111,7 +111,7 @@ async fn a_downloaded_npu_detector_reaches_the_engine_with_every_field() {
     let det = c.detector.expect("a detector");
     assert_eq!(det.model_path, file.to_string_lossy());
     assert_eq!(
-        ados_config::vision::auto_backend("RK3582", Some(&det.model_path)),
+        ados_config::vision::auto_backend("RK3582", Some(&det.model_path), false),
         "rknn"
     );
     let meta = det.to_metadata();

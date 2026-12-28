@@ -41,6 +41,7 @@ const WAN: [u8; 4] = [203, 0, 113, 5];
 
 struct Harness {
     app: axum::Router,
+    state: AppState,
     pin: Arc<DashboardPin>,
     mcp: Arc<McpTokenStore>,
     _dir: tempfile::TempDir,
@@ -100,7 +101,7 @@ fn harness(paired: bool) -> Harness {
             axum::routing::post(routes::dashboard_pin::set_pin),
         )
         .route("/api/_ws/ticket", axum::routing::post(mint_ws_ticket))
-        .with_state(state);
+        .with_state(state.clone());
     let app = tcp_app(
         router,
         pairing,
@@ -112,6 +113,7 @@ fn harness(paired: bool) -> Harness {
     );
     Harness {
         app,
+        state,
         pin,
         mcp,
         _dir: dir,
@@ -142,6 +144,31 @@ async fn status_of(h: &Harness, req: Request<Body>) -> StatusCode {
 
 const SET_PIN: &str = r#"{"pin": "1234"}"#;
 const CLAIM: &str = r#"{"user_id": "operator"}"#;
+
+/// The first PIN opens an unpaired station's data and its claim, so a client of
+/// a hotspot that serves a fleet may not set it; the owner's laptop on a fresh
+/// one may.
+#[tokio::test]
+async fn a_fleets_hotspot_may_not_set_the_first_pin() {
+    use ados_protocol::pairing_posture::CallerClass;
+    let h = harness(false);
+    for (class, want) in [
+        (CallerClass::FleetHotspot, StatusCode::FORBIDDEN),
+        (CallerClass::Lifeline, StatusCode::OK),
+    ] {
+        let app = axum::Router::new()
+            .route("/set", axum::routing::post(routes::dashboard_pin::set_pin))
+            .layer(axum::Extension(class))
+            .with_state(h.state.clone());
+        let asked = request("POST", "/set", HOTSPOT, &[], SET_PIN);
+        assert_eq!(
+            app.oneshot(asked).await.unwrap().status(),
+            want,
+            "{class:?}"
+        );
+        assert_eq!(h.pin.is_set(), want == StatusCode::OK);
+    }
+}
 
 /// A tunnel terminating on this host delivers every internet request from
 /// 127.0.0.1 with a forwarding header. On an unpaired node that caller used to

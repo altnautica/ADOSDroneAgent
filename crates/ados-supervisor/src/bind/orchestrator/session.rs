@@ -145,8 +145,8 @@ impl BindOrchestrator {
     /// committed, and its peer may already run the new key, so the apply is
     /// finished from the deposited upstream key; anything earlier rolls back to
     /// the pair state the rig had. A bind before its apply never touched the
-    /// radio key, and a ground station's upstream pair, which its keygen
-    /// replaced, is put back from the copy the session saved. That copy is
+    /// radio key, and a ground station's upstream pair, if its keygen
+    /// replaced it, is put back from the copy the session saved. That copy is
     /// settled even with no sentinel to go by: a bind can die in its setup
     /// window, before the sentinel reads active, or with the rig's power,
     /// which empties `/run`.
@@ -218,6 +218,7 @@ impl BindOrchestrator {
             role,
             peer_device_id,
             pending.fleet,
+            None,
         )
         .await;
         match result {
@@ -242,12 +243,19 @@ impl BindOrchestrator {
     /// never derived on the drone, because a slot a drone picked for itself
     /// could collide with a flying peer's `channel_id`. `None` leaves whatever
     /// the config already carries.
+    ///
+    /// `rekey` makes a ground station generate a new fleet key and bind the
+    /// drone to that. Every drone paired before is cut off once the bind lands;
+    /// one that does not leaves the station on the key it had. Without it the
+    /// station hands out the key it holds and generates one only when it holds
+    /// none.
     pub async fn start_local_bind<F>(
         &self,
         role: BindRole,
         peer_device_id: Option<String>,
         source: &str,
         fleet: Option<ados_link_model::config::FleetIdentity>,
+        rekey: bool,
         cancel: F,
     ) -> Result<Value, BindStartError>
     where
@@ -326,7 +334,7 @@ impl BindOrchestrator {
             self.events.clone(),
         )));
 
-        let run = self.run_session(role, peer_device_id, fleet);
+        let run = self.run_session(role, peer_device_id, fleet, rekey);
         tokio::pin!(run);
         tokio::pin!(cancel);
         let internal_cancel = self.cancel.clone();

@@ -7,7 +7,7 @@ use super::*;
 /// future by more than a second) yields nothing: a stopped receive process
 /// must not keep asserting identities it no longer hears. Each row is
 /// re-aged against [`SYSTEM_ID_STALE_AFTER_S`] too, and the conflict flag is
-/// recomputed from the surviving rows rather than trusted from the writer.
+/// worked out from the surviving rows.
 pub fn slot_system_ids_from_sidecar(
     doc: &Value,
     now: f64,
@@ -45,12 +45,14 @@ pub fn slot_system_ids_from_sidecar(
             SlotSystemId {
                 fc_system_id: id,
                 conflict: false,
+                age: Duration::from_secs_f64((now - seen).max(0.0)),
             },
         );
     }
     let ids: Vec<u8> = out.values().map(|s| s.fc_system_id).collect();
     for entry in out.values_mut() {
-        entry.conflict = ids.iter().filter(|i| **i == entry.fc_system_id).count() > 1;
+        let users = ids.iter().filter(|id| **id == entry.fc_system_id);
+        entry.conflict = users.count() > 1;
     }
     out
 }
@@ -71,6 +73,7 @@ pub(super) fn expand_status(s: &NodeStatus) -> Value {
             m.insert(k.to_string(), v);
         }
     };
+    put("to_drone_version", json!(s.ta));
     put("uptime_seconds", json!(s.up));
     put("agent_version", json!(s.ver));
     put("board_name", json!(s.bn));

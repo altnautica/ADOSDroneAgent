@@ -98,14 +98,14 @@ async fn run_async() {
     orch.watchdog = watchdog;
 
     // The encoder command socket: the ONE cross-process entry point through
-    // which the operator's hero choice (ados-control) and the adaptive-bitrate
+    // which a requested tier (ados-control) and the adaptive-bitrate
     // ladder (ados-radio) retarget this encoder. Served before the cold start so
     // a promotion issued during startup is queued rather than refused.
     {
         let control = orch.encoder_control();
         let shutdown = shutdown.clone();
         tokio::spawn(async move {
-            crate::profile::serve(
+            crate::tier::serve(
                 control,
                 &ados_protocol::paths::video_encoder_sock(),
                 shutdown,
@@ -114,9 +114,9 @@ async fn run_async() {
         });
     }
 
-    // Hero lease expiry: an abandoned lease reverts the encoder to its base
-    // profile with no further request.
-    tokio::spawn(crate::profile::lease::run_lease_expiry(
+    // Lease expiry: an abandoned lease reverts the encoder to its base tier with
+    // no further request.
+    tokio::spawn(crate::tier::lease::run_lease_expiry(
         orch.encoder_control(),
         shutdown.clone(),
     ));

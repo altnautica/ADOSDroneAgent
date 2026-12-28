@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `POST /fleet/invite` body.",
+  "properties": {
+    "hours": {
+      "default": null,
+      "description": "How long the join file admits new drones; 24 when absent, at most 720.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "max_uses": {
+      "default": null,
+      "description": "How many new drones it admits; 24 when absent, which is also the most.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "InviteRequest",
+  "type": "object"
+}

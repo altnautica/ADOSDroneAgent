@@ -322,7 +322,8 @@ export function PairScreen() {
   // Unknown until /api/wfb/pair has answered: a failed read is never "unpaired".
   const rfKnown = rf.data != null;
   const rfPaired = rf.data?.paired ?? false;
-  const rfTone: Tone = !rfKnown ? "warn" : rfPaired ? "ok" : "muted";
+  const awaitingDrone = rf.data?.awaiting_drone === true;
+  const rfTone: Tone = !rfKnown ? "warn" : rfPaired || awaitingDrone ? "ok" : "muted";
   // "Bound" is the key state; the drone is named from the config peer or its
   // fleet slot, with the key it is bound under.
   const boundFp = shortFingerprint(rf.data?.fingerprint);
@@ -343,7 +344,13 @@ export function PairScreen() {
           <Dot tone={rfTone} />
           <span className="text-[0.85rem] text-surface-foreground">
             {t("cockpit.pair.radioState", {
-              state: !rfKnown ? DASH : rfPaired ? t("cockpit.pair.bound") : t("cockpit.pair.unpairedState"),
+              state: !rfKnown
+                ? DASH
+                : rfPaired
+                  ? t("cockpit.pair.bound")
+                  : awaitingDrone
+                    ? t("cockpit.pair.awaitingDrone")
+                    : t("cockpit.pair.unpairedState"),
             })}
           </span>
           <StaleBadge stale={rf.stale || info.stale} />
@@ -394,7 +401,7 @@ export function PairScreen() {
           </>
         ) : (
           <>
-            <EmptyNote>{t("cockpit.pair.noDrone", { peer })}</EmptyNote>
+            <EmptyNote>{awaitingDrone ? t("cockpit.pair.awaitingDroneNote") : t("cockpit.pair.noDrone", { peer })}</EmptyNote>
             {phase ? (
               <Row
                 label={t("cockpit.pair.bindSession")}

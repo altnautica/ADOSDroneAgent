@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `POST /fleet/select` body. Unknown keys are refused: a misspelt\n`device_id` would otherwise read as selecting nothing.",
+  "properties": {
+    "confirm": {
+      "default": false,
+      "description": "Select although the station's controller is flying an armed drone now.",
+      "type": "boolean"
+    },
+    "device_id": {
+      "description": "The drone to select; `null` selects none.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "SelectRequest",
+  "type": "object"
+}

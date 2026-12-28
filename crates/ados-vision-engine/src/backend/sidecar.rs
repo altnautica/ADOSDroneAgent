@@ -32,6 +32,11 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(3);
 /// `LOAD_DEADLINE_S`.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How long a health answer may take. The sidecar's first one imports the
+/// vendor runtime and can miss this; it then reads as not ready until the next
+/// observation.
+const HEALTH_TIMEOUT: Duration = Duration::from_millis(500);
+
 /// An IPC client to the Python accelerator sidecar. The sidecar owns the vendor
 /// NPU runtime (RKNN on Rockchip, HailoRT on a Pi AI HAT); this backend forwards
 /// `load_model` and `infer` requests to it and decodes the detection reply.
@@ -67,10 +72,19 @@ struct SidecarHealth {
     /// When the sidecar last answered an inference with an error; cleared by
     /// the next one that succeeds.
     refused_at: Mutex<Option<Instant>>,
+    /// What the last failed observation said; kept past a recovery, so it is
+    /// read only while the backend is not capable.
+    reason: Mutex<String>,
 }
 
+/// The reason given for a sidecar that cannot be reached: the socket error
+/// names a path and an errno, which tell an operator nothing.
+const NOT_ANSWERING: &str = "the accelerator service is not running";
+/// The reason given for a sidecar that took a request and never answered it.
+const TIMED_OUT: &str = "the accelerator did not answer in time";
+
 impl SidecarHealth {
-    /// Record the outcome of a real exchange or a connect probe.
+    /// Record the outcome of a real exchange or a health probe.
     fn record(&self, reachable: bool) {
         *self.last.lock().expect("sidecar health lock") = Some((Instant::now(), reachable));
     }
@@ -81,6 +95,11 @@ impl SidecarHealth {
             Some((at, reachable)) if at.elapsed() < SIDECAR_LIVENESS_TTL => Some(reachable),
             _ => None,
         }
+    }
+
+    /// Record why the sidecar cannot infer.
+    fn record_reason(&self, reason: impl Into<String>) {
+        *self.reason.lock().expect("sidecar health lock") = reason.into();
     }
 
     /// Record what the sidecar answered an inference with.
@@ -97,21 +116,26 @@ impl SidecarHealth {
     }
 }
 
-/// Is anything listening on the sidecar socket right now?
+/// Does the sidecar answer, and say that its vendor runtime loads and finds its
+/// device?
 ///
-/// A connect, not a `Path::exists`: a sidecar killed with SIGKILL leaves its
-/// socket inode behind, so an existence check reports the dead case as healthy,
-/// which is the exact fabrication this guards against. The connection is closed
-/// immediately; the sidecar's accept loop treats it as a client that hung up.
-#[cfg(unix)]
-fn probe_sidecar(socket_path: &str) -> bool {
-    UnixStream::connect(socket_path).is_ok()
+/// Neither a `Path::exists` nor a connect can tell: a sidecar killed with
+/// SIGKILL leaves its socket inode behind, and one on a host without the vendor
+/// runtime takes connections and can infer nothing. The error is the reason in
+/// an operator's words.
+fn probe_sidecar(socket_path: &str) -> Result<(), String> {
+    let reply = round_trip(socket_path, &health_request(), HEALTH_TIMEOUT)
+        .map_err(|e| unreachable_reason(&e).to_string())?;
+    check_ok(&reply).map_err(|e| e.to_string())
 }
 
-/// Non-unix hosts cannot reach a sidecar socket.
-#[cfg(not(unix))]
-fn probe_sidecar(_socket_path: &str) -> bool {
-    false
+/// Why an exchange that got no reply failed.
+fn unreachable_reason(e: &anyhow::Error) -> &'static str {
+    if is_timeout(e) {
+        TIMED_OUT
+    } else {
+        NOT_ANSWERING
+    }
 }
 
 impl SidecarBackend {
@@ -192,19 +216,33 @@ impl VisionBackend for SidecarBackend {
     /// says nothing about whether inference can run: the sidecar may never have
     /// started, may have died, or may have been killed with its socket inode
     /// left behind. A recent real exchange is the strongest evidence and is
-    /// used when there is one; otherwise a connect probe answers, and the
+    /// used when there is one; otherwise a health request answers, and the
     /// result is cached for [`SIDECAR_LIVENESS_TTL`] so a status poll never
-    /// turns into a connect per request.
+    /// turns into a health request each.
     ///
     /// A sidecar that answers inference with an error is not capable either:
     /// its process is up, but the runtime or the device behind it is not.
     fn is_inference_capable(&self) -> bool {
         let reachable = self.health.fresh().unwrap_or_else(|| {
-            let reachable = probe_sidecar(&self.socket_path);
-            self.health.record(reachable);
+            let probed = probe_sidecar(&self.socket_path);
+            self.health.record(probed.is_ok());
+            let reachable = probed.is_ok();
+            if let Err(reason) = probed {
+                self.health.record_reason(reason);
+            }
             reachable
         });
         reachable && !self.health.refusing()
+    }
+
+    fn unavailable_reason(&self) -> Option<String> {
+        (!self.is_inference_capable()).then(|| {
+            self.health
+                .reason
+                .lock()
+                .expect("sidecar health lock")
+                .clone()
+        })
     }
 }
 
@@ -212,15 +250,18 @@ impl SidecarModel {
     /// One round trip that also records what it learned about the sidecar.
     ///
     /// Every exchange this model makes is evidence of liveness, and it is
-    /// stronger evidence than a connect probe, so the capability the status
+    /// stronger evidence than a health probe, so the capability the status
     /// surface reads tracks real traffic: an infer that reaches the sidecar
     /// marks it reachable, and the first one that cannot marks it dead. A
     /// sidecar that took the request and never answered is up and cannot
-    /// infer, which is a refusal: a connect probe would call it well again.
+    /// infer, which is a refusal: a health probe could call it well again.
     fn exchange(&self, req: &rmpv::Value, timeout: Duration) -> Result<rmpv::Value> {
         let out = round_trip(&self.socket_path, req, timeout);
         let timed_out = out.as_ref().is_err_and(is_timeout);
         self.health.record(out.is_ok() || timed_out);
+        if let Err(e) = &out {
+            self.health.record_reason(unreachable_reason(e));
+        }
         if timed_out {
             self.health.record_answer(false);
         }
@@ -290,6 +331,10 @@ impl LoadedModel for SidecarModel {
         // this model (no vendor runtime, no device, a model it refused).
         if self.health.fresh() == Some(true) {
             self.health.record_answer(ran.is_ok());
+            // A timeout already recorded its own reason, in the exchange.
+            if let Some(e) = ran.as_ref().err().filter(|e| !is_timeout(e)) {
+                self.health.record_reason(e.root_cause().to_string());
+            }
         }
         ran
     }

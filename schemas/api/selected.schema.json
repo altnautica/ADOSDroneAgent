@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /fleet/select` answer.",
+  "properties": {
+    "device_id": {
+      "description": "The drone selected now: the one asked for, or with none asked for the\nonly drone there is. `null` with several.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "device_id"
+  ],
+  "title": "Selected",
+  "type": "object"
+}

@@ -26,13 +26,9 @@ pub(super) enum Command {
         name: String,
         enabled: bool,
     },
-    /// Reconfigure the AP. Every field is optional (the manager applies only the
-    /// supplied ones); `enabled` is the start/stop hint.
+    /// Apply the saved AP settings, with a new passphrase when one is given.
     ApConfig {
-        ssid: Option<String>,
         passphrase: Option<String>,
-        channel: Option<u32>,
-        enabled: Option<bool>,
     },
     /// Reconfigure the Ethernet IPv4 profile. `static` carries ip + gateway + dns;
     /// `dhcp` carries nothing.
@@ -97,16 +93,8 @@ pub(super) fn parse_command(line: &[u8]) -> Parsed {
             (_, None) => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_ENABLED"})),
             (None, _) => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_NAME"})),
         },
-        Ok(NetCommand::ApConfig {
-            ssid,
-            passphrase,
-            channel,
-            enabled,
-        }) => Parsed::Cmd(Command::ApConfig {
-            ssid: ssid.filter(|s| !s.is_empty()),
+        Ok(NetCommand::ApConfig { passphrase }) => Parsed::Cmd(Command::ApConfig {
             passphrase: passphrase.filter(|p| !p.is_empty()),
-            channel,
-            enabled,
         }),
         Ok(NetCommand::EthConfig {
             mode,

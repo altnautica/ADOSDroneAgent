@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::{now_unix, PeerPresence, PEER_STALE_SECS};
+use super::{now_unix, PeerPresence, HOPPING_OFF_FOR, PEER_STALE_SECS};
 
 /// One entry in the hop history ring (the `hop-supervisor.json` `history` list).
 #[derive(Debug, Clone, serde::Serialize)]
@@ -30,13 +30,21 @@ pub struct HopState {
     peer: Option<PeerPresence>,
     /// Current operating channel.
     pub channel: u8,
-    /// Home (rendezvous) channel from config — never modified at runtime.
+    /// Home (rendezvous) channel: the configured one until the ground station
+    /// moves this drone to another of its channels.
     pub home_channel: u8,
     /// When a hop was last attempted, landed or not: the hop cooldown counts
     /// from it.
     last_attempt_at: Option<Instant>,
     /// A hop is being announced or executed now.
     hopping: bool,
+    /// This drone is moving to another channel of its ground station, or back.
+    moving: bool,
+    /// When the last beacon of the peer was decoded.
+    peer_beacon_at: Option<Instant>,
+    /// When the ground station last said that it follows no hop. `None` once it
+    /// said otherwise.
+    hopping_off_at: Option<Instant>,
     /// Wall-clock unix of the last hop that landed (for `hop-supervisor.json`).
     last_hop_at_unix: Option<f64>,
     /// Hop history ring (last 32 kept on read).
@@ -74,13 +82,33 @@ impl HopState {
         self.was_linked = true;
         self.peer_last_seen = Some(mono_now());
         self.peer_last_seen_unix = Some(now_unix());
+        self.hopping_off_at = self.peer_last_seen.filter(|_| presence.hopping_off);
         self.peer = Some(presence);
+        self.peer_beacon_at = self.peer_last_seen;
         self.returned_home_this_outage = false;
+    }
+
+    /// When anything of the peer was last heard.
+    pub fn last_heard(&self) -> Option<Instant> {
+        self.peer_last_seen
     }
 
     /// The decoded peer, if one has been seen.
     pub fn peer(&self) -> Option<&PeerPresence> {
         self.peer.as_ref()
+    }
+
+    /// Whether the ground station keeps to fixed channels: it said so within
+    /// [`HOPPING_OFF_FOR`] and has not taken it back. A hop would be announced to
+    /// nobody, and the scan before it costs seconds off the air.
+    pub fn hopping_off(&self) -> bool {
+        self.hopping_off_at
+            .is_some_and(|at| since(at) < HOPPING_OFF_FOR)
+    }
+
+    /// The last beacon decoded from the peer, and when.
+    pub fn peer_beacon(&self) -> Option<(&PeerPresence, Instant)> {
+        Some((self.peer.as_ref()?, self.peer_beacon_at?))
     }
 
     /// Wall-clock unix of the last peer beacon (for the sidecar).
@@ -141,9 +169,13 @@ impl HopState {
     }
 
     /// True if a periodic hop is allowed: link established, peer not stale, the
-    /// hop cooldown over.
+    /// hop cooldown over, no channel move under way, and a station that follows.
     pub fn can_hop(&self) -> bool {
-        self.was_linked && !self.peer_is_stale() && self.cooldown_over()
+        !self.moving
+            && !self.hopping_off()
+            && self.was_linked
+            && !self.peer_is_stale()
+            && self.cooldown_over()
     }
 
     /// Should we return to the rendezvous channel? True once the peer has been
@@ -154,9 +186,11 @@ impl HopState {
     /// this side last committed, not where the radio is, and a peer that went
     /// silent may be waiting on rendezvous after a hop that half-completed. One
     /// return per outage re-asserts home on the radio itself; while off home it
-    /// keeps retrying until it lands.
+    /// keeps retrying until it lands. Never while the drone is moving, which
+    /// ends on one of the ground station's channels by itself.
     pub fn should_return_home(&self) -> bool {
-        self.was_linked
+        !self.moving
+            && self.was_linked
             && self.peer_is_stale()
             && (self.channel != self.home_channel || !self.returned_home_this_outage)
     }
@@ -180,6 +214,7 @@ impl HopState {
     pub fn record_bring_up(&mut self, channel: u8) {
         self.channel = channel;
         self.hopping = false;
+        self.moving = false;
     }
 
     /// True if a REACTIVE hop is allowed: the link was established and the hop
@@ -187,11 +222,12 @@ impl HopState {
     /// peer-freshness — a degrading link (the reactive trigger) is exactly when
     /// the peer may be going stale, and fleeing the bad channel is the point.
     pub fn reactive_allowed(&self) -> bool {
-        self.was_linked && self.cooldown_over()
+        !self.moving && !self.hopping_off() && self.was_linked && self.cooldown_over()
     }
 
     /// Start the hop cooldown without a hop: a scan found nowhere to go.
     pub fn start_cooldown(&mut self) {
+        self.hopping = false;
         self.last_attempt_at = Some(mono_now());
     }
 
@@ -202,10 +238,32 @@ impl HopState {
         self.returned_home_this_outage = true;
     }
 
-    /// A hop starts: its announce goes out next. [`record_hop`](Self::record_hop)
-    /// ends it, whatever the outcome.
-    pub fn begin_hop(&mut self) {
-        self.hopping = true;
+    /// A hop starts: the scan for its target or its announce goes out next.
+    /// [`record_hop`](Self::record_hop) or [`start_cooldown`](Self::start_cooldown)
+    /// ends it, whatever the outcome. `false` while a channel move is under way,
+    /// which owns the radio.
+    pub fn begin_hop(&mut self) -> bool {
+        self.hopping = !self.moving;
+        self.hopping
+    }
+
+    /// The drone leaves for another channel of its ground station. `false` while
+    /// a hop or another move owns the radio. [`end_move`](Self::end_move) ends it.
+    pub fn begin_move(&mut self) -> bool {
+        if self.hopping || self.moving {
+            return false;
+        }
+        self.moving = true;
+        true
+    }
+
+    /// The move is over: the drone stays on `new_home`, or is back where it was.
+    pub fn end_move(&mut self, new_home: Option<u8>) {
+        self.moving = false;
+        if let Some(channel) = new_home {
+            self.channel = channel;
+            self.home_channel = channel;
+        }
     }
 
     /// Where the supervisor is, as the status surfaces show it: `hopping`,
@@ -414,6 +472,7 @@ mod tests {
             role: "gs".into(),
             channel: 149,
             rssi_dbm: -48,
+            hopping_off: false,
         });
         assert!(s.can_hop());
         assert_eq!(s.peer().unwrap().device_id, "gs1");
@@ -461,14 +520,18 @@ mod tests {
         assert_eq!(s.phase(), "searching");
         s.on_peer_heard();
         assert_eq!(s.phase(), "locked");
-        s.begin_hop();
+        assert!(s.begin_hop());
         assert_eq!(s.phase(), "hopping");
         s.record_hop(153, "manual", false);
         assert_eq!(s.phase(), "locked");
-        // A radio group that dies mid-hop ends the hop with it.
-        s.begin_hop();
+        // A radio group that dies mid-hop ends the hop with it, and a move.
+        assert!(s.begin_hop());
         s.record_bring_up(149);
         assert_eq!(s.phase(), "locked");
+        assert!(s.begin_move());
+        s.record_bring_up(149);
+        assert!(s.begin_hop());
+        s.start_cooldown();
         tokio::time::advance(Duration::from_secs(26)).await;
         assert_eq!(s.phase(), "searching");
     }

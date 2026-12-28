@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The ground station's [`JoinReply`], which only the drone that sent the join\ncan read and only the ground station can have made.",
+  "properties": {
+    "nonce": {
+      "description": "12 bytes, as hex.",
+      "type": "string"
+    },
+    "sealed": {
+      "description": "The encrypted reply, as base64.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "nonce",
+    "sealed"
+  ],
+  "title": "SealedAnswer",
+  "type": "object"
+}

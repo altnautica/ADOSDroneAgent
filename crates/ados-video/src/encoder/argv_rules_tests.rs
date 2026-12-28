@@ -39,6 +39,27 @@ fn a_csi_camera_is_turned_and_flipped_by_rpicam_itself() {
 }
 
 #[test]
+fn a_csi_source_is_opened_by_its_index() {
+    let p = params_cfg(
+        EncoderKind::RpicamVid,
+        1280,
+        720,
+        30,
+        4000,
+        "auto",
+        0,
+        false,
+        false,
+        0,
+    );
+    for (source, index) in [("csi", "0"), ("csi:1", "1"), ("/dev/video1", "1")] {
+        let cmd = build_encoder_command(&p, source, RTSP_OUT, Some(&csi()), &rockchip()).unwrap();
+        let want = format!("--camera {index} ");
+        assert!(script(&cmd).contains(&want), "{source}: {cmd:?}");
+    }
+}
+
+#[test]
 fn a_quarter_turn_on_a_csi_camera_is_a_named_error() {
     for degrees in [90, 270] {
         let err = csi_build(degrees, false, false).unwrap_err();

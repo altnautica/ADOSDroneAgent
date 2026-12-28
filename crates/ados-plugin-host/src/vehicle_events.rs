@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
 
 use ados_protocol::flight_modes::{ArduPilotFirmware, MAV_AUTOPILOT_PX4};
-use ados_protocol::mavlink::ardupilotmega::{MavAutopilot, MavModeFlag, MavSysStatusSensor};
+use ados_protocol::mavlink::ardupilotmega::{
+    MavAutopilot, MavModeFlag, MavSysStatusSensor, MavType, HEARTBEAT_DATA,
+};
 use ados_protocol::mavlink::{parse_any, MavMessage};
 use rmpv::Value;
 use tokio::sync::broadcast;
@@ -46,15 +48,19 @@ pub struct VehicleEventDeriver {
     fence_breached: Option<bool>,
 }
 
+/// Whether a HEARTBEAT is the autopilot's own: not one of a gimbal, a camera or
+/// a ground station.
+fn is_vehicle(hb: &HEARTBEAT_DATA) -> bool {
+    hb.autopilot != MavAutopilot::MAV_AUTOPILOT_INVALID && hb.mavtype != MavType::MAV_TYPE_GCS
+}
+
 impl VehicleEventDeriver {
     /// The `(topic, payload)` pairs `msg` implies, in publish order.
     pub fn observe(&mut self, msg: &MavMessage) -> Vec<(&'static str, Value)> {
         let mut out = Vec::new();
         match msg {
             MavMessage::HEARTBEAT(hb) => {
-                // Gimbals, cameras and ground stations heartbeat too; only the
-                // autopilot's heartbeat speaks for the vehicle.
-                if hb.autopilot == MavAutopilot::MAV_AUTOPILOT_INVALID {
+                if !is_vehicle(hb) {
                     return out;
                 }
                 let armed = hb
@@ -247,7 +253,7 @@ pub fn spawn_vehicle_events(
                     continue;
                 };
                 if let MavMessage::HEARTBEAT(hb) = &msg {
-                    if hb.autopilot != MavAutopilot::MAV_AUTOPILOT_INVALID {
+                    if is_vehicle(hb) {
                         identity.set(header.system_id, header.component_id);
                         armed.observe(
                             hb.base_mode
@@ -272,9 +278,7 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ados_protocol::mavlink::ardupilotmega::{
-        MavType, FENCE_STATUS_DATA, HEARTBEAT_DATA, SYS_STATUS_DATA,
-    };
+    use ados_protocol::mavlink::ardupilotmega::{FENCE_STATUS_DATA, SYS_STATUS_DATA};
     use ados_protocol::mavlink::Message;
 
     fn heartbeat(armed: bool, custom_mode: u32) -> MavMessage {

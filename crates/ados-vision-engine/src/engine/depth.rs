@@ -193,9 +193,12 @@ impl VisionEngine {
             ));
             return Ok(None);
         };
+        let rgb = self.to_rgb24(frame, desc.width, desc.height, desc.format);
+        let (frame, format) = rgb
+            .as_ref()
+            .map_or((frame, desc.format), |r| (r.pixels(), FrameFormat::Rgb24));
         let t0 = Instant::now();
-        let result =
-            run_blocking(|| loaded.infer_dense(frame, desc.width, desc.height, desc.format));
+        let result = run_blocking(|| loaded.infer_dense(frame, desc.width, desc.height, format));
         drop(permit);
         let latency_ms = t0.elapsed().as_secs_f32() * 1000.0;
         let map = match result {

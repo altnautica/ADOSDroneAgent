@@ -16,6 +16,7 @@ fn unpaired_serves_first_boot_reach_only() {
     assert_eq!(state.current(), Pairing::Unpaired);
     assert!(state.authorize("/v1/query", CallerClass::OnBox, None));
     assert!(state.authorize("/v1/query", CallerClass::Lifeline, None));
+    assert!(!state.authorize("/v1/query", CallerClass::FleetHotspot, None));
     // The history of an unclaimed node is not served to the wider LAN
     // (the agent's HTTP edge wants a PIN session there) or to anything
     // remote, key or not.

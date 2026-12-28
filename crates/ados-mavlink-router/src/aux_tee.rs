@@ -58,6 +58,7 @@
 //! actually shed.
 
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -66,7 +67,7 @@ mod lane;
 mod shaper;
 mod tee;
 
-pub use shaper::frame_priority;
+pub use shaper::{admit, frame_priority};
 pub use tee::run;
 
 /// Sustained ceiling on what the tee may put on the aux lane, in payload bytes
@@ -143,9 +144,16 @@ pub const CRITICAL_MESSAGE_IDS: &[u32] = &[
 pub enum Priority {
     /// Kept while any budget remains.
     Critical,
-    /// Shed first: may only draw tokens above the reserve line.
+    /// Shed early: may only draw tokens above the reserve line.
     Bulk,
+    /// Shed first: may only draw tokens from the upper half of what bulk may,
+    /// so it stops as soon as telemetry needs the lane.
+    Overlay,
 }
+
+/// The lane's one byte budget, shared by the tee and every other periodic
+/// sender on the lane so that together they stay under the ceiling.
+pub type SharedShaper = Arc<Mutex<RateShaper>>;
 
 /// The tee's throughput bounds.
 #[derive(Debug, Clone, Copy, PartialEq)]

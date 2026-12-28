@@ -91,7 +91,10 @@ def _wfb_section(theme: _ansi.Theme) -> list[str]:
         if fingerprint:
             lines.append(_ansi.kv(theme, "fingerprint", str(fingerprint)))
     else:
-        lines.append(f"  {_ansi.dot(theme, 'pending')} {theme.dim('not bound')}")
+        if body.get("awaiting_drone"):
+            lines.append(f"  {_ansi.dot(theme, 'ok')} {theme.ok('ready, no drone yet')}")
+        else:
+            lines.append(f"  {_ansi.dot(theme, 'pending')} {theme.dim('not bound')}")
         lines.append(
             f"  {theme.dim('bind with:')}  {theme.accent('ados pair --role drone')}"
             f"  {theme.dim('or')}  {theme.accent('ados pair --role gs')}"

@@ -21,6 +21,8 @@ pub const ALL: &[(&str, Scenario)] = &[
     ("ground_misses_ok", ground_misses_ok),
     ("ground_rebinds_alone", ground_rebinds_alone),
     ("unissued_drone", crate::unissued::unissued_drone),
+    ("rekey", rekey),
+    ("kept_key", kept_key),
 ];
 
 /// A fault-free run binds or, with no peer, aborts.
@@ -50,7 +52,7 @@ fn clean(seed: u64) -> (Run, &'static [Outcome]) {
 }
 
 /// A lossy, laggy air link with outages, failing bind units and tunnels that
-/// never come up.
+/// never come up, while the ground station replaces its key.
 fn lossy(seed: u64) -> (Run, &'static [Outcome]) {
     let mut r = Rng::new(seed ^ 0x0001_055E);
     let outages = (0..(r.next_u64() % 4))
@@ -76,6 +78,7 @@ fn lossy(seed: u64) -> (Run, &'static [Outcome]) {
         first_bind_s: [(0.0, 20.0), (0.0, 20.0)],
         attempts: [4, 4],
         reconcile: true,
+        rekey: true,
         ..Plan::default()
     };
     (simulate(seed, faults, plan), RECONCILED)
@@ -93,9 +96,8 @@ fn no_peer(seed: u64) -> (Run, &'static [Outcome]) {
     (simulate(seed, Faults::clean(), plan), &[Outcome::Aborted])
 }
 
-/// The paired ground station opens bind windows while its drone runs normally
-/// and never opens one (the re-arm latch on a station whose drone sent nothing
-/// to decode for the confirm hold): every attempt mints a fresh keypair and
+/// The paired ground station is asked for a new fleet key while its drone runs
+/// normally and never opens a window: every attempt mints a fresh keypair and
 /// times out in the key transfer. The station must come out on the pair it
 /// had, its shared key file included, or it keeps decoding its drone's video
 /// while every hop and presence frame between them fails authentication.
@@ -104,13 +106,14 @@ fn ground_rebinds_alone(seed: u64) -> (Run, &'static [Outcome]) {
         gs_present: true,
         first_bind_s: [(0.0, 0.0), (0.0, 5.0)],
         attempts: [0, 2],
+        rekey: true,
         ..Plan::default()
     };
     (simulate(seed, Faults::clean(), plan), &[Outcome::Aborted])
 }
 
 /// One rig's supervisor is killed mid-bind and restarted by systemd; the
-/// operators keep trying. On a clean link, so the only fault is the kill: a
+/// operators keep trying, the ground station's for a new key. On a clean link, so the only fault is the kill: a
 /// kill past the killed rig's peer-evidence gate must not leave a split (the
 /// restart finishes the apply), an earlier one may and is reconciled.
 fn restart(seed: u64) -> (Run, &'static [Outcome]) {
@@ -121,12 +124,14 @@ fn restart(seed: u64) -> (Run, &'static [Outcome]) {
         attempts: [4, 4],
         kill: Some((rig, (1.0, 12.0))),
         reconcile: true,
+        rekey: true,
         ..Plan::default()
     };
     (simulate(seed, Faults::clean(), plan), RECONCILED)
 }
 
-/// The operator cancels one rig's bind mid-way and does not retry.
+/// The operator cancels one rig's bind mid-way and does not retry. The ground
+/// station's bind replaces its key.
 fn cancel(seed: u64) -> (Run, &'static [Outcome]) {
     let rig = if seed.is_multiple_of(2) { DRONE } else { GS };
     let plan = Plan {
@@ -135,6 +140,7 @@ fn cancel(seed: u64) -> (Run, &'static [Outcome]) {
         attempts: [1, 1],
         cancel: Some((rig, (1.0, 12.0))),
         reconcile: true,
+        rekey: true,
         ..Plan::default()
     };
     (simulate(seed, Faults::clean(), plan), RECONCILED)
@@ -171,6 +177,49 @@ fn slow_systemd(seed: u64) -> (Run, &'static [Outcome]) {
     (simulate(seed, faults, plan), ANY)
 }
 
+/// A clean bind with a new fleet key asked for: both rigs end on it.
+fn rekey(seed: u64) -> (Run, &'static [Outcome]) {
+    let plan = Plan {
+        gs_present: true,
+        first_bind_s: [(0.0, 5.0), (0.0, 5.0)],
+        attempts: [3, 3],
+        rekey: true,
+        reconcile: true,
+        ..Plan::default()
+    };
+    (simulate(seed, Faults::clean(), plan), &[Outcome::Bound])
+}
+
+/// The station hands out the key it holds while the bind is cut short: a bad
+/// air link, a supervisor killed or an operator cancelling, by turns. The
+/// station's key never changes, so no fault can leave the two rigs on
+/// different pairs: the drone either has the station's or none.
+fn kept_key(seed: u64) -> (Run, &'static [Outcome]) {
+    let mut r = Rng::new(seed ^ 0x0000_F1EE);
+    let rig = if r.next_u64().is_multiple_of(2) {
+        DRONE
+    } else {
+        GS
+    };
+    let mut plan = Plan {
+        gs_present: true,
+        first_bind_s: [(0.0, 5.0), (0.0, 5.0)],
+        attempts: [2, 2],
+        ..Plan::default()
+    };
+    let mut faults = Faults::clean();
+    match seed % 3 {
+        0 => {
+            faults.loss = r.range(0.02, 0.35);
+            faults.bind_unit_fail = 0.2;
+            faults.iface_never = 0.1;
+        }
+        1 => plan.kill = Some((rig, (1.0, 12.0))),
+        _ => plan.cancel = Some((rig, (1.0, 12.0))),
+    }
+    (simulate(seed, faults, plan), ANY)
+}
+
 /// The ground station dies between sending the drone its key and reading the
 /// drone's `OK`: the drone commits, the station restarts on the key of its
 /// earlier pairing, which once carried a link. Auto-pair must reconcile it
@@ -183,6 +232,7 @@ fn ground_misses_ok(seed: u64) -> (Run, &'static [Outcome]) {
         attempts: [1, 1],
         kill_ground_awaiting_ok: true,
         reconcile: true,
+        rekey: true,
         ..Plan::default()
     };
     let mut run = simulate(seed, Faults::clean(), plan);

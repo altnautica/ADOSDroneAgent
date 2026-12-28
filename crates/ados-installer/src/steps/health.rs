@@ -69,8 +69,9 @@ use ados_term::exec;
 pub fn expected_profile_units(
     profile: &str,
     host: ados_protocol::host_kind::HostKind,
+    hotspot: bool,
 ) -> Vec<&'static str> {
-    crate::steps::systemd::health_units(profile, host)
+    crate::steps::systemd::health_units(profile, host, hotspot)
 }
 
 /// True when `systemctl is-enabled <unit>` reports a state that means "will be
@@ -342,7 +343,7 @@ impl Step for Health {
         }
 
         // 3. profile units enabled.
-        for unit in expected_profile_units(&ctx.profile, ctx.host) {
+        for unit in expected_profile_units(&ctx.profile, ctx.host, ctx.hotspot) {
             if !unit_enabled(unit) {
                 misses.push(format!("unit-enabled:{unit}"));
             }
@@ -428,8 +429,10 @@ impl Step for Health {
             ctx.failures.record("mediamtx-missing", false);
             tracing::warn!("mediamtx not present; video streaming degraded");
         }
-        // 10. The video pipeline streams, and no agent unit is failed.
+        // 10. The video pipeline streams, the hotspot the install was told to
+        // run is up, and no agent unit is failed.
         runtime::check_video(ctx);
+        runtime::check_hotspot(ctx);
         runtime::sweep_failed_units(ctx);
 
         if misses.is_empty() {

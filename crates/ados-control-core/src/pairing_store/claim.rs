@@ -74,6 +74,13 @@ pub fn claim(path: &Path, user_id: &str, now: f64) -> Result<ClaimOutcome, Claim
     Ok(ClaimOutcome { api_key })
 }
 
+/// Pair the node with `owner_id` on `api_key`, a key the node minted and that
+/// owner holds already: a ground station the node registered itself with. The
+/// caller holds [`lock_writers`] and has read the document it replaces.
+pub fn pair_with(path: &Path, owner_id: &str, api_key: &str, now: f64) -> Result<(), ClaimError> {
+    write_claimed(path, owner_id, api_key, now)
+}
+
 /// Atomically write the paired object.
 pub(super) fn write_claimed(
     path: &Path,

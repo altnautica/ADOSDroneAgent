@@ -81,7 +81,7 @@ fn neighbor_row(slot: u8, n: &Neighbor, device_id: Option<&String>, now: Instant
         guided: b.guided(),
         emergency: b.emergency(),
         gps_ok: b.gps_ok(),
-        hero: b.hero(),
+        full_video: b.full_video(),
         mode_precedence: b.precedence(),
         behaviour: b.behaviour,
         table_hash: Some(b.table_hash).filter(|h| *h != 0),

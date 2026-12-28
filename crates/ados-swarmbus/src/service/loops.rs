@@ -54,7 +54,7 @@ pub(super) async fn transmit_loop(
         clock.clock().sleep(beacon_delay(random_word())).await;
         // A snapshot whose ARRIVAL is older than the window is not this node's
         // state at all: the beacon carries only the slot. A live snapshot whose FC
-        // POSITION FIX is older than the window keeps its armed, mode, hero,
+        // POSITION FIX is older than the window keeps its armed, mode, full-video,
         // emergency and precedence readings but radiates no position, velocity or
         // GPS_OK, because every receiving drone dead-reckons those FORWARD from
         // the moment the beacon arrives: a frozen fix would read across the fleet

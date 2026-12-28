@@ -33,6 +33,10 @@ async fn dispatch_bad_json_and_bad_op_and_bad_role() {
     let bad_role = dispatch(br#"{"op":"start_bind","role":"bogus"}"#, &orch, &no_roles()).await;
     assert_eq!(bad_role["ok"], false);
     assert_eq!(bad_role["error"], "E_BAD_ROLE");
+    // A drone holds no fleet key to replace.
+    let rekey = br#"{"op":"start_bind","role":"drone","rekey":true}"#;
+    let refused = dispatch(rekey, &orch, &no_roles()).await;
+    assert_eq!(refused["error"], "E_REKEY_GS_ONLY");
 }
 
 #[tokio::test]

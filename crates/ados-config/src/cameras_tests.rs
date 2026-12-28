@@ -31,10 +31,13 @@ fn the_simulated_rig_declares_two_captured_cameras() {
 
 #[test]
 fn a_zero_exposure_is_refused() {
-    assert!(
-        capture_cameras_from("cameras:\n  - { id: a, capture: true, exposure_us: 0 }\n").is_empty()
+    assert!(capture_cameras_from(
+        "cameras:\n  - { id: a, source: /dev/video0, capture: true, exposure_us: 0 }\n"
+    )
+    .is_empty());
+    let ok = capture_cameras_from(
+        "cameras:\n  - { id: a, source: /dev/video0, capture: true, exposure_us: 1 }\n",
     );
-    let ok = capture_cameras_from("cameras:\n  - { id: a, capture: true, exposure_us: 1 }\n");
     assert_eq!(ok[0].exposure_us, Some(1));
 }
 
@@ -57,7 +60,7 @@ fn the_simulated_rig_block_parses_with_index_trigger_channels() {
 
 #[test]
 fn only_enabled_captured_entries_are_returned_and_channels_keep_list_order() {
-    let text = "cameras:\n  - id: main\n    source: /dev/video0\n  - id: nav\n    source: /dev/video2\n    capture: true\n    format: gray8\n    exposure_us: 4000\n    gain: 2.0\n    trigger: fc\n  - id: off\n    capture: true\n    enabled: false\n  - id: pinned\n    capture: true\n    trigger_channel: 5\n    format: bayer\n";
+    let text = "cameras:\n  - id: main\n    source: /dev/video0\n  - id: nav\n    source: /dev/video2\n    capture: true\n    format: gray8\n    exposure_us: 4000\n    gain: 2.0\n    trigger: fc\n  - id: off\n    capture: true\n    enabled: false\n  - id: pinned\n    source: /dev/video4\n    capture: true\n    trigger_channel: 5\n    format: bayer\n";
     let cams = capture_cameras_from(text);
     let ids: Vec<&str> = cams.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["nav", "pinned"]);
@@ -68,7 +71,8 @@ fn only_enabled_captured_entries_are_returned_and_channels_keep_list_order() {
     assert_eq!(cams[0].trigger, CameraTrigger::Fc);
     assert_eq!(cams[1].trigger_channel, Some(5));
     assert_eq!(cams[1].format, CaptureFormat::BayerRggb8);
-    assert_eq!(cams[1].source, "csi");
+    // An entry that names no source is the ribbon camera.
+    assert_eq!(check_entry(&yaml("id: main")).unwrap().source, "csi");
 }
 
 #[test]

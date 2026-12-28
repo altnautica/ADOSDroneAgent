@@ -1,0 +1,14 @@
+Survey data from wlan1
+	frequency:			2412 MHz
+Survey data from wlan1
+	frequency:			5180 MHz [in use]
+	noise:				-92 dBm
+	channel active time:		1284310 ms
+	channel busy time:		402118 ms
+	channel receive time:		311204 ms
+	channel transmit time:		60122 ms
+Survey data from wlan1
+	frequency:			5200 MHz
+	noise:				-90 dBm
+	channel active time:		204 ms
+	channel busy time:		199 ms

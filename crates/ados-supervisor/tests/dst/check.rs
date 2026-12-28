@@ -5,25 +5,29 @@
 //! the normal radio unit runs, the bind unit is stopped, the bind sentinel
 //! reads inactive, no socat is left, and a ground station's shared key file
 //! (`/etc/drone.key`) is the drone half of the keypair its radio key belongs
-//! to. At the end: the bind is either bound on both rigs (the drone runs the
-//! key the ground station generated for it, the ground station its half of
-//! the same keypair, the drone holds the slot it was issued, auto-pair
-//! disarmed on both) or aborted on both (keys and pair config exactly as
-//! before), and a rig's last bind reports `paired` exactly when its key
-//! changed.
+//! to. At the end: the bind is either bound on both rigs (the drone took its
+//! half of the ground station's keypair, holds the slot it was issued, and
+//! auto-pair is disarmed on both) or aborted on both (keys and pair config
+//! exactly as before), and a rig's last bind reports `paired` exactly when its
+//! key changed. The ground station's key changes only in a bind that asked for
+//! a new one: any other keeps it byte for byte, and with it the drone paired
+//! before.
 
 use std::time::Duration;
 
-use ados_link_model::config::FleetIdentity;
+use ados_link_model::config::{FleetIdentity, WfbConfig};
 use ados_supervisor::bind::{BindRole, UPSTREAM_DRONE_KEY};
 use serde_norway::{Mapping, Value};
 
 use crate::world::{key_origin, lock, Rig, Shared, World, DRONE, GS};
 
+/// The drone the ground station was paired with before the run.
+pub const EARLIER_DRONE: &str = "earlier-drone-01";
+
 /// How the run ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// Both rigs bound to one keypair.
+    /// The drone took its half of the ground station's keypair.
     Bound,
     /// Neither rig changed.
     Aborted,
@@ -58,6 +62,11 @@ fn wfb<'a>(r: &'a Rig, key: &str) -> Option<&'a Value> {
 /// Whether auto-pair is still armed on the rig.
 pub fn armed(r: &Rig) -> bool {
     wfb(r, "auto_pair_enabled").and_then(Value::as_bool) == Some(true)
+}
+
+/// Whether nothing disarmed auto-pair (a missing flag reads as armed).
+pub fn armed_or_unset(r: &Rig) -> bool {
+    wfb(r, "auto_pair_enabled").and_then(Value::as_bool) != Some(false)
 }
 
 /// The radio-at-rest invariant on one rig, as a list of breaks.
@@ -130,12 +139,13 @@ pub async fn monitor(w: Shared) {
     }
 }
 
-/// How the pair stands against `before`: both rigs on new keys, neither, or one.
+/// How the pair stands against `before`: the drone on its half of the ground
+/// station's keypair, both rigs on the keys they had, or anything else.
 pub fn classify(g: &World, before: &Snapshot) -> Outcome {
     let changed = [DRONE, GS].map(|i| g.rigs[i].key().map(<[u8]>::to_vec) != before.keys[i]);
     match changed {
         [false, false] => Outcome::Aborted,
-        [true, true] => Outcome::Bound,
+        [true, _] if g.keys_match() => Outcome::Bound,
         _ => Outcome::Split,
     }
 }
@@ -163,18 +173,22 @@ fn pair_fields(config: &Mapping) -> Mapping {
     c
 }
 
-/// Whether the radio service would bring this rig's link up: its `video.wfb`
-/// block read as the radio's config, then the radio's own fleet-identity
-/// rule. `Err` names the refusal.
-fn radio_accepts(r: &Rig) -> Result<(), String> {
+/// A rig's `video.wfb` block read as the radio's config.
+pub fn radio_config(r: &Rig) -> Result<WfbConfig, String> {
     let wfb = r
         .config
         .get("video")
         .and_then(|v| v.get("wfb"))
         .cloned()
         .unwrap_or(Value::Mapping(Mapping::new()));
-    let cfg: ados_link_model::config::WfbConfig =
-        serde_norway::from_value(wfb).map_err(|e| format!("video.wfb does not parse: {e}"))?;
+    serde_norway::from_value(wfb).map_err(|e| format!("video.wfb does not parse: {e}"))
+}
+
+/// Whether the radio service would bring this rig's link up: its `video.wfb`
+/// block read as the radio's config, then the radio's own fleet-identity
+/// rule. `Err` names the refusal.
+fn radio_accepts(r: &Rig) -> Result<(), String> {
+    let cfg = radio_config(r)?;
     let ground = r.role == ados_supervisor::bind::BindRole::Gs;
     match ados_link_model::config::fleet_identity_error(cfg.fleet_id, cfg.fleet_slot, ground) {
         None => Ok(()),
@@ -208,10 +222,12 @@ pub fn finish(
             // key now differs from the key it held when that bind started (a
             // key landing after a failed report is the status lie). A rig
             // whose last attempt never reported (its supervisor was killed, or
-            // it never bound) is judged by its enrolment below.
+            // it never bound) is judged by its enrolment below. A ground station
+            // that was not asked for a new key keeps the one it had either way.
             if let Some(state) = r.last_state.as_deref() {
                 let took = r.key() != r.last_bind_key.as_deref();
-                if (state == "paired") != took {
+                let takes = r.role == BindRole::Drone || r.last_bind_rekey;
+                if (state == "paired" && takes) != took {
                     breaks.push(format!(
                         "{}: last bind reports {state} but its key {}",
                         r.name,
@@ -219,8 +235,20 @@ pub fn finish(
                     ));
                 }
             }
-            if !changed[i] && pair_fields(&r.config) != pair_fields(&before.config[i]) {
+            // A station handing out the key it holds records each bind that
+            // landed on its side, so it is held only to the drone it names.
+            let hands_out_its_key = i == GS && !r.last_bind_rekey;
+            if !changed[i]
+                && !hands_out_its_key
+                && pair_fields(&r.config) != pair_fields(&before.config[i])
+            {
                 breaks.push(format!("{}: pair config changed without a new key", r.name));
+            }
+            if i == GS && !changed[i] {
+                let peer = wfb(r, "paired_with_device_id").and_then(Value::as_str);
+                if peer != Some(EARLIER_DRONE) {
+                    breaks.push(format!("{}: kept its key but records {peer:?}", r.name));
+                }
             }
             // Whatever addressing a rig holds is the one it was issued.
             let want = (

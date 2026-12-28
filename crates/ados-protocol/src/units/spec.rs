@@ -98,6 +98,10 @@ pub struct UnitSpec {
     /// drops these rows, and the installer tears them down when a host that ran
     /// the appliance set becomes personal.
     pub appliance_only: bool,
+    /// Needed to host the drones' hotspot. A personal computer whose install was
+    /// asked for one ([`crate::host_kind::parse_hotspot`]) runs these rows
+    /// although they are `appliance_only`.
+    pub hotspot: bool,
 }
 
 impl UnitSpec {
@@ -105,6 +109,12 @@ impl UnitSpec {
     pub fn stem(&self) -> &'static str {
         let name = self.name;
         name.strip_suffix(".service").unwrap_or(name)
+    }
+
+    /// Whether this is a template: only instances of it (`name@<id>.service`) run,
+    /// so it is never enabled, started or restarted by its own name.
+    pub fn is_template(&self) -> bool {
+        self.stem().ends_with('@')
     }
 
     /// Whether the unit applies to `profile` (underscore form).
@@ -145,6 +155,7 @@ pub(super) const BASE: UnitSpec = UnitSpec {
     self_terminating: false,
     teardown: false,
     appliance_only: false,
+    hotspot: false,
 };
 
 /// A boot oneshot the installer enables everywhere. Nothing to restart.

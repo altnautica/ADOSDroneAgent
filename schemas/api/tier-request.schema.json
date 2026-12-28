@@ -1,0 +1,53 @@
+{
+  "$defs": {
+    "VideoTier": {
+      "description": "How much video a drone sends, from least to most.",
+      "oneOf": [
+        {
+          "const": "thumb",
+          "description": "Proof of life over the long-range radio: 320x180, 1 fps, 50 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "A congested or long-range link: 640x360, 10 fps, 600 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "grid",
+          "description": "The video wall: 848x480, 15 fps, 800 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "main",
+          "description": "In focus: 1280x720, 30 fps, 4000 kbps.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `POST /fleet/tier` body. Unknown keys are refused: a misspelt `tier`\nwould otherwise read as handing the drone back.",
+  "properties": {
+    "device_id": {
+      "type": "string"
+    },
+    "tier": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoTier"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`thumb`, `low` or `grid`; `null` hands the drone back to the quality\ncontroller."
+    }
+  },
+  "required": [
+    "device_id"
+  ],
+  "title": "TierRequest",
+  "type": "object"
+}

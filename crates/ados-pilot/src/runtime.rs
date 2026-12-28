@@ -110,6 +110,7 @@ impl Daemon {
         let shared = Shared {
             core: req_tx,
             publish: publish.clone(),
+            device_id: ados_protocol::identity::device_id(None).into(),
             setup,
         };
         let sock = run_dir.join(ados_protocol::paths::PILOT_SOCK);
@@ -276,7 +277,9 @@ impl Core {
                 }
                 _ = sim_beat.tick(), if on_sim => {}
                 f = self.frames.recv() => match f {
-                    Ok((sys, comp, msg)) => self.pilot.on_fc(sys, comp, &msg, now()),
+                    Ok((sys, comp, msg)) => {
+                        self.pilot.on_fc(sys, comp, &msg, now());
+                    }
                     Err(broadcast::error::RecvError::Lagged(n)) => tracing::warn!(skipped = n, "pilot_fc_frames_lagged"),
                     Err(broadcast::error::RecvError::Closed) => return,
                 },

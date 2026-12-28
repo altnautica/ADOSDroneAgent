@@ -9,7 +9,7 @@
 //!
 //! ## Why the deadline follows the stream rate
 //!
-//! A drone on the radio link boots its encoder on the 1 fps thumbnail profile.
+//! A drone on the radio link boots its encoder on the 1 fps `thumb` tier.
 //! A stock `ffmpeg -i rtsp://…` cannot hand back a frame of such a stream inside
 //! a fixed 5 s: it probes about five seconds of stream before it opens the
 //! input, and its frame-threaded H.264 decoder holds one frame per thread before
@@ -18,7 +18,7 @@
 //! itself: the wait for the next frame after PLAY, plus one more frame period,
 //! because the demuxer's parser closes an access unit only when the next one
 //! begins. The deadline is therefore sized from the live encoder rate the video
-//! profile sidecar publishes (`snapshot_deadline`), never below the floor a
+//! tier sidecar publishes (`snapshot_deadline`), never below the floor a
 //! full-rate stream is held to.
 //!
 //! When no frame can be had (no publisher on `main`, `ffmpeg` missing or failing,
@@ -28,7 +28,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use ados_link_model::encoder::EncoderState;
+use ados_link_model::encoder::{EncoderState, VideoTier};
 use ados_proc::{Cmd, Outcome};
 use ados_protocol::sidecar::read_fresh_from;
 use ados_video::mediamtx::DEFAULT_RTSP_PORT;
@@ -52,8 +52,8 @@ const GRAB_OVERHEAD: Duration = Duration::from_secs(3);
 /// frame after PLAY, one for the parser to close it, and one of margin.
 const FRAME_PERIODS_PER_GRAB: u32 = 3;
 
-/// The rate assumed when the encoder has not published one: the slowest profile
-/// the encoder runs (the 1 fps thumbnail), so an unknown rate never shortens the
+/// The rate assumed when the encoder has not published one: the slowest tier
+/// the encoder runs (1 fps), so an unknown rate never shortens the
 /// deadline below what the live stream needs.
 const SLOWEST_STREAM_FPS: u32 = 1;
 
@@ -64,16 +64,21 @@ const FFMPEG: &str = "ffmpeg";
 /// E_NO_FRAME`.
 pub async fn get_video_snapshot() -> Response {
     let url = format!("rtsp://127.0.0.1:{DEFAULT_RTSP_PORT}/main");
-    let fps = live_stream_fps(&ados_protocol::paths::video_profile_json());
+    let fps = live_stream_fps(&ados_protocol::paths::video_tier_json());
     capture_snapshot(Path::new(FFMPEG), &url, fps, snapshot_deadline(fps)).await
 }
 
-/// The encoder's live frame rate from the video profile sidecar, or the slowest
-/// profile's rate when the sidecar is absent, unreadable or reports zero.
+/// The live frame rate of the media path `main` from the video tier sidecar, or
+/// the slowest tier's rate when the sidecar is absent, unreadable or reports
+/// zero. On a dual-encode drone below `main` the sidecar describes the second
+/// output, while `main` runs at its own tier's rate.
 fn live_stream_fps(sidecar: &Path) -> u32 {
-    read_fresh_from::<EncoderState>(sidecar, "video-profile", SystemTime::now())
+    read_fresh_from::<EncoderState>(sidecar, "video-tier", SystemTime::now())
         .fresh()
-        .map(|state| state.fps)
+        .map(|state| match state.tier {
+            tier if state.dual && tier != VideoTier::Main => VideoTier::Main.settings().fps,
+            _ => state.fps,
+        })
         .filter(|fps| *fps > 0)
         .unwrap_or(SLOWEST_STREAM_FPS)
 }
@@ -262,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_one_fps_stream_is_given_time_for_three_frame_periods() {
-        // A grab of the 1 fps thumbnail stream measured about 3 s with the
+        // A grab of the 1 fps `thumb` stream measured about 3 s with the
         // probe-free flags: a fixed 5 s held it with no margin on a loaded board.
         assert_eq!(snapshot_deadline(1), Duration::from_secs(6));
         assert!(snapshot_deadline(1) > SNAPSHOT_FLOOR);
@@ -294,20 +299,22 @@ mod tests {
     }
 
     #[test]
-    fn the_stream_rate_comes_from_the_profile_sidecar_and_defaults_to_the_slowest() {
+    fn the_stream_rate_comes_from_the_tier_sidecar_and_defaults_to_the_slowest() {
         let dir = tempfile::tempdir().unwrap();
-        let sidecar = dir.path().join("video-profile.json");
-        let write = |fps: u32| {
+        let sidecar = dir.path().join("video-tier.json");
+        let write_as = |fps: u32, dual: bool| {
             std::fs::write(
                 &sidecar,
                 json!({
-                    "profile": "thumbnail", "ceiling_kbps": null, "width": 320,
-                    "height": 180, "fps": fps, "bitrate_kbps": 50,
+                    "tier": "thumb", "base_tier": "thumb", "dual": dual,
+                    "ceiling_kbps": null, "width": 320, "height": 180, "fps": fps,
+                    "bitrate_kbps": 50,
                 })
                 .to_string(),
             )
             .unwrap();
         };
+        let write = |fps: u32| write_as(fps, false);
         assert_eq!(live_stream_fps(&sidecar), SLOWEST_STREAM_FPS);
         write(30);
         assert_eq!(live_stream_fps(&sidecar), 30);
@@ -315,6 +322,9 @@ mod tests {
         assert_eq!(live_stream_fps(&sidecar), 1);
         write(0);
         assert_eq!(live_stream_fps(&sidecar), SLOWEST_STREAM_FPS);
+        // With two encodes `main` keeps its own rate while the tier is low.
+        write_as(1, true);
+        assert_eq!(live_stream_fps(&sidecar), 30);
         std::fs::write(&sidecar, "not json").unwrap();
         assert_eq!(live_stream_fps(&sidecar), SLOWEST_STREAM_FPS);
     }

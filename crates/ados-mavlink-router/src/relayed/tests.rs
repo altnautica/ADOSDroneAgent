@@ -1,6 +1,7 @@
 use super::*;
 use ados_protocol::mavlink::ardupilotmega::{
-    MavAutopilot, MavModeFlag, MavState, MavType, ATTITUDE_DATA, HEARTBEAT_DATA,
+    MavAutopilot, MavLandedState, MavModeFlag, MavState, MavType, ATTITUDE_DATA,
+    EXTENDED_SYS_STATE_DATA, HEARTBEAT_DATA, SYS_STATUS_DATA,
 };
 use ados_protocol::mavlink::{serialize_v2, MavHeader, MavMessage};
 
@@ -73,8 +74,8 @@ fn a_relayed_attitude_frame_becomes_readable_vehicle_state() {
     let mut v = RelayedVehicles::default();
     let now = Instant::now();
 
-    assert!(v.apply_frame(&heartbeat_frame(1), TS, now));
-    assert!(v.apply_frame(&attitude_frame(1, 0.25, -0.1), TS, now));
+    assert!(v.apply_frame(1, &heartbeat_frame(1), TS, now));
+    assert!(v.apply_frame(1, &attitude_frame(1, 0.25, -0.1), TS, now));
 
     let wire = v.to_wire(now).expect("a relayed vehicle has a snapshot");
     assert_eq!(wire["source"], "relayed");
@@ -98,10 +99,10 @@ fn only_the_vehicle_feeds_the_relayed_reading() {
     // vehicle to belong to.
     let mut v = RelayedVehicles::default();
     let now = Instant::now();
-    assert!(!v.apply_frame(&attitude_frame(1, 0.25, -0.1), TS, now));
-    assert!(v.apply_frame(&heartbeat_frame(7), TS, now));
-    assert!(!v.apply_frame(&gcs_heartbeat_frame(), TS, now));
-    assert!(!v.apply_frame(&attitude_frame(3, 0.9, 0.9), TS, now));
+    assert!(!v.apply_frame(1, &attitude_frame(1, 0.25, -0.1), TS, now));
+    assert!(v.apply_frame(1, &heartbeat_frame(7), TS, now));
+    assert!(!v.apply_frame(1, &gcs_heartbeat_frame(), TS, now));
+    assert!(!v.apply_frame(1, &attitude_frame(3, 0.9, 0.9), TS, now));
 
     let wire = v.to_wire(now).unwrap();
     assert_eq!(wire["system_id"], 7);
@@ -125,8 +126,8 @@ fn the_wire_shape_matches_what_the_control_surface_reads() {
     // this test is the thing that fails instead.
     let mut v = RelayedVehicles::default();
     let now = Instant::now();
-    v.apply_frame(&heartbeat_frame(1), TS, now);
-    v.apply_frame(&attitude_frame(1, 0.25, -0.1), TS, now);
+    v.apply_frame(1, &heartbeat_frame(1), TS, now);
+    v.apply_frame(1, &attitude_frame(1, 0.25, -0.1), TS, now);
     let wire = v.to_wire(now).unwrap();
     let obj = wire.as_object().unwrap();
 
@@ -140,6 +141,7 @@ fn the_wire_shape_matches_what_the_control_surface_reads() {
     for key in [
         "age_s",
         "stale_after_s",
+        "slot",
         "system_id",
         "frames_decoded",
         "frames_undecodable",
@@ -166,7 +168,7 @@ fn a_node_that_has_never_relayed_a_vehicle_has_no_snapshot_at_all() {
 fn a_quiet_lane_goes_stale_rather_than_holding_its_last_reading() {
     let mut v = RelayedVehicles::default();
     let start = Instant::now();
-    v.apply_frame(&heartbeat_frame(1), TS, start);
+    v.apply_frame(1, &heartbeat_frame(1), TS, start);
 
     let soon = v.to_wire(start + Duration::from_millis(500)).unwrap();
     assert_eq!(soon["fresh"], true);
@@ -182,7 +184,7 @@ fn a_quiet_lane_goes_stale_rather_than_holding_its_last_reading() {
 fn a_heartbeat_carries_mode_and_arming_through() {
     let mut v = RelayedVehicles::default();
     let now = Instant::now();
-    v.apply_frame(&heartbeat_frame(7), TS, now);
+    v.apply_frame(1, &heartbeat_frame(7), TS, now);
 
     let wire = v.to_wire(now).unwrap();
     assert_eq!(wire["system_id"], 7);
@@ -201,7 +203,7 @@ fn a_message_this_projection_does_not_read_is_skipped_not_counted_as_broken() {
     let mut frame = heartbeat_frame(1);
     frame[7] = 22;
 
-    assert!(!v.apply_frame(&frame, TS, now));
+    assert!(!v.apply_frame(1, &frame, TS, now));
     assert_eq!(v.frames_undecodable(), 0);
     assert!(v.to_wire(now).is_none());
 }
@@ -213,13 +215,13 @@ fn a_corrupt_frame_of_a_read_id_is_counted_as_undecodable() {
     let now = Instant::now();
     let full = attitude_frame(1, 0.1, 0.1);
     let truncated = &full[..full.len() - 3];
-    assert!(v.apply_frame(&heartbeat_frame(1), TS, now));
+    assert!(v.apply_frame(1, &heartbeat_frame(1), TS, now));
 
-    assert!(!v.apply_frame(truncated, TS, now));
+    assert!(!v.apply_frame(1, truncated, TS, now));
     assert_eq!(v.frames_undecodable(), 1);
     assert_eq!(v.to_wire(now).unwrap()["frames_decoded"], 1);
     // One bad frame does not latch the lane shut.
-    assert!(v.apply_frame(&full, TS, now));
+    assert!(v.apply_frame(1, &full, TS, now));
     assert_eq!(v.to_wire(now).unwrap()["frames_decoded"], 2);
 }
 
@@ -227,8 +229,8 @@ fn a_corrupt_frame_of_a_read_id_is_counted_as_undecodable() {
 fn garbage_never_reaches_the_parser() {
     let mut v = RelayedVehicles::default();
     let now = Instant::now();
-    assert!(!v.apply_frame(b"not a frame", TS, now));
-    assert!(!v.apply_frame(&[], TS, now));
+    assert!(!v.apply_frame(1, b"not a frame", TS, now));
+    assert!(!v.apply_frame(1, &[], TS, now));
     assert_eq!(v.frames_undecodable(), 0);
 }
 
@@ -236,10 +238,10 @@ fn garbage_never_reaches_the_parser() {
 fn two_drones_keep_their_own_readings_and_the_shown_one_stays() {
     let mut v = RelayedVehicles::default();
     let start = Instant::now();
-    v.apply_frame(&vehicle_heartbeat(1, false), TS, start);
-    v.apply_frame(&vehicle_heartbeat(2, true), TS, start);
-    v.apply_frame(&attitude_frame(1, 0.25, 0.0), TS, start);
-    v.apply_frame(&attitude_frame(2, 0.9, 0.0), TS, start);
+    v.apply_frame(1, &vehicle_heartbeat(1, false), TS, start);
+    v.apply_frame(2, &vehicle_heartbeat(2, true), TS, start);
+    v.apply_frame(1, &attitude_frame(1, 0.25, 0.0), TS, start);
+    v.apply_frame(2, &attitude_frame(2, 0.9, 0.0), TS, start);
 
     let wire = v.to_wire(start).unwrap();
     assert_eq!(wire["system_id"], 1);
@@ -252,11 +254,30 @@ fn two_drones_keep_their_own_readings_and_the_shown_one_stays() {
     assert_eq!(others[0]["fresh"], true);
     assert_eq!(others[0]["vehicle"]["armed"], true);
     assert_eq!(others[0]["vehicle"]["last_heartbeat"], TS);
+    // Not heard yet, and said so.
+    assert_eq!(others[0]["vehicle"]["landed_state"], Value::Null);
+    assert_eq!(others[0]["vehicle"]["battery"]["remaining"], Value::Null);
+    for msg in [
+        MavMessage::EXTENDED_SYS_STATE(EXTENDED_SYS_STATE_DATA {
+            landed_state: MavLandedState::MAV_LANDED_STATE_LANDING,
+            ..Default::default()
+        }),
+        MavMessage::SYS_STATUS(SYS_STATUS_DATA {
+            battery_remaining: 64,
+            ..Default::default()
+        }),
+    ] {
+        v.apply_frame(2, &serialize_v2(header(2), &msg).unwrap(), TS, start);
+    }
+    let vehicle = &v.to_wire(start).unwrap()["others"][0]["vehicle"];
+    assert_eq!(vehicle["landed_state"], "landing");
+    assert_eq!(vehicle["battery"]["remaining"], 64);
+    assert_eq!(vehicle["mode"], "STABILIZE");
 
     // Drone 1 goes quiet: the one still heard is shown, and the quiet one
     // stays listed as such rather than being forgotten.
     let later = start + RELAYED_STALE_AFTER;
-    v.apply_frame(&vehicle_heartbeat(2, true), TS, later);
+    v.apply_frame(2, &vehicle_heartbeat(2, true), TS, later);
     let wire = v.to_wire(later).unwrap();
     assert_eq!(wire["system_id"], 2);
     assert_eq!(wire["fresh"], true);
@@ -272,7 +293,7 @@ fn the_armed_interlock_sees_every_relayed_drone() {
     use ados_protocol::armed::judgement::VehicleArmed;
     let mut v = RelayedVehicles::default();
     let now = Instant::now();
-    v.apply_frame(&vehicle_heartbeat(1, false), TS, now);
+    v.apply_frame(1, &vehicle_heartbeat(1, false), TS, now);
     let snapshot = |v: &RelayedVehicles| {
         Some((
             now,
@@ -280,6 +301,27 @@ fn the_armed_interlock_sees_every_relayed_drone() {
         ))
     };
     assert!(!VehicleArmed::default().link_carries_armed(true, snapshot(&v), now));
-    v.apply_frame(&vehicle_heartbeat(2, true), TS, now);
+    v.apply_frame(2, &vehicle_heartbeat(2, true), TS, now);
     assert!(VehicleArmed::default().link_carries_armed(true, snapshot(&v), now));
+}
+
+#[test]
+fn two_drones_on_one_system_id_are_two_vehicles() {
+    use ados_protocol::armed::judgement::VehicleArmed;
+    let mut v = RelayedVehicles::default();
+    let now = Instant::now();
+    v.apply_frame(1, &vehicle_heartbeat(1, true), TS, now);
+    v.apply_frame(2, &vehicle_heartbeat(1, false), TS, now);
+    let wire = v.to_wire(now).unwrap();
+    let other = &wire["others"][0];
+    assert_eq!((&wire["slot"], &wire["system_id"]), (&json!(1), &json!(1)));
+    assert_eq!(
+        (&other["slot"], &other["system_id"]),
+        (&json!(2), &json!(1))
+    );
+    assert_eq!(wire["vehicle"]["armed"], true);
+    assert_eq!(other["vehicle"]["armed"], false);
+    // The one on the ground does not clear the one in the air.
+    let snapshot = Some((now, json!({ "armed": false, "relayed_vehicle": wire })));
+    assert!(VehicleArmed::default().link_carries_armed(true, snapshot, now));
 }

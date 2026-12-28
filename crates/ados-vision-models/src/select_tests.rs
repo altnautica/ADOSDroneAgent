@@ -8,7 +8,7 @@ fn env(dir: &Path, soc: &str) -> ModelEnv {
     let board = json!({"name": "board", "soc": soc, "npu_tops": 6.0});
     ModelEnv {
         models_dir: dir.to_path_buf(),
-        ..ModelEnv::for_board(&dir.join("absent.yaml"), &board, dir)
+        ..ModelEnv::for_board(&dir.join("absent.yaml"), &board, dir, false)
     }
 }
 
@@ -66,6 +66,28 @@ fn a_registry_id_means_the_installed_variant_this_board_runs() {
     // The board's variant is not installed: nothing here runs on it.
     std::fs::remove_file(d.join("big.onnx")).unwrap();
     assert_eq!(resolve(&env(d, "BCM2712"), &registry(), "person_big"), None);
+}
+
+#[test]
+fn a_board_with_a_hailo_attached_takes_the_hef_with_its_classes() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut models = registry();
+    models[0]
+        .variants
+        .push(json!({"runtime": "hailo", "head": "yolo8",
+        "input_size": "640x640", "classes": ["person", "car"], "filename": "big.hef"}));
+    touch(d, &["big.onnx", "big.hef"]);
+    let bare = env(d, "BCM2712");
+    let hat = ModelEnv {
+        has_hailo: true,
+        ..bare.clone()
+    };
+    let choice = resolve(&hat, &models, "person_big").unwrap();
+    assert_eq!(choice.runtime.as_deref(), Some("hailo"));
+    assert_eq!(choice.labels, ["person", "car"]);
+    let choice = resolve(&bare, &models, "person_big").unwrap();
+    assert_eq!(choice.runtime.as_deref(), Some("onnx"));
 }
 
 #[test]

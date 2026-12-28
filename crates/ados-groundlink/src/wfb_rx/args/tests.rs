@@ -55,13 +55,14 @@ fn every_wfb_rx_command_line_is_one_the_vendored_program_takes() {
     let aggregate = RxCommand::parse(&crate::receiver::aggregate_args(
         5800,
         key,
-        link,
+        (2, link),
         EPOCH_FLOOR,
     ));
     assert_eq!(aggregate.interfaces, Vec::<String>::new());
     assert_eq!(aggregate.value('a'), Some("5800"));
     assert_eq!(aggregate.value('c'), Some("127.0.0.1"));
-    assert_eq!(aggregate.value('u'), Some("5600"));
+    let port = video_rx_port(2).to_string();
+    assert_eq!(aggregate.value('u'), Some(port.as_str()));
     assert_eq!(aggregate.value('i'), Some("258"));
     assert_eq!(aggregate.value('e'), Some("1800000000"));
 }
@@ -124,6 +125,7 @@ fn every_receiver_listens_on_each_rx_adapter_in_order_and_skips_mesh_and_tx_only
         },
         role,
         antenna: None,
+        group: None,
     };
     let cfg = RadioAdaptersConfig {
         adapters: vec![
@@ -131,6 +133,7 @@ fn every_receiver_listens_on_each_rx_adapter_in_order_and_skips_mesh_and_tx_only
             entry("1-1.2", AdapterRole::Tx),
             entry("1-1.5", AdapterRole::Mesh),
         ],
+        ..Default::default()
     };
     let adapters: Vec<_> = (1..=5).map(detected).collect();
     let plan = AdapterPlan::new(resolve_roles(&adapters, &cfg, false)).unwrap();
@@ -145,7 +148,13 @@ fn every_receiver_listens_on_each_rx_adapter_in_order_and_skips_mesh_and_tx_only
         assert_eq!(&args[after_stats..], ["wlan1", "wlan3", "wlan4"]);
     }
     // The transmitters run on the tx adapter alone.
-    let tx = gs_tx_control_args(plan.tx().ifname(), key, 1, link_id(1, SLOT_GROUND));
+    let tx = gs_tx_control_args(
+        plan.tx().ifname(),
+        key,
+        1,
+        link_id(1, SLOT_GROUND),
+        TX_CONTROL_PORT,
+    );
     assert_eq!(tx.last().unwrap(), "wlan2");
 
     // Automatic roles with the mesh on: the last adapter is held back.
@@ -333,7 +342,13 @@ fn gs_rx_control_decodes_to_the_slot_control_port() {
 
 #[test]
 fn gs_tx_control_uses_5810_and_light_fec() {
-    let a = gs_tx_control_args("wlan1", Path::new("/k"), 3, link_id(1, SLOT_GROUND));
+    let a = gs_tx_control_args(
+        "wlan1",
+        Path::new("/k"),
+        3,
+        link_id(1, SLOT_GROUND),
+        TX_CONTROL_PORT,
+    );
     assert_eq!(arg_after(&a, "-u"), "5810");
     assert_eq!(arg_after(&a, "-k"), "1"); // light FEC k=1
     assert_eq!(arg_after(&a, "-M"), "3"); // mcs passed through
@@ -348,7 +363,7 @@ fn the_ground_uplink_and_a_drone_downlink_never_share_a_channel_id() {
     // session — the failure that presents as unexplained link loss.
     let ground = link_id(1, SLOT_GROUND);
     let ctrl = arg_after(
-        &gs_tx_control_args("wlan1", Path::new("/k"), 1, ground),
+        &gs_tx_control_args("wlan1", Path::new("/k"), 1, ground, TX_CONTROL_PORT),
         "-i",
     );
     let aux = arg_after(
@@ -404,7 +419,7 @@ fn every_receive_builder_emits_the_link_id_after_the_radio_port() {
         ),
         (
             "tx_control",
-            gs_tx_control_args("wlan1", key, 1, ground),
+            gs_tx_control_args("wlan1", key, 1, ground, TX_CONTROL_PORT),
             ground,
         ),
     ];

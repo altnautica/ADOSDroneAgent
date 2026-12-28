@@ -11,8 +11,9 @@
 //!   the supervisor down (`cycle_supervisor`);
 //! - `start_units`: kicked by the `start` step with `--no-block`;
 //! - `health_units`: required deployed (enabled or static) by the health gate.
-//!   Each is either enable-linked by the systemd step or brought up by the
-//!   supervisor's start, so completeness never demands a unit nothing starts.
+//!   Each is enable-linked by the systemd step, brought up by the supervisor's
+//!   start, or started by the network daemon (the hotspot's units), so
+//!   completeness never demands a unit nothing starts.
 
 pub(crate) use ados_protocol::units::{
     health_units, other_profile_units, profile_enable_units, start_units, universal_units,
@@ -34,15 +35,43 @@ pub(super) const RETIRED_UDEV_RULES: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ados_protocol::host_kind::HostKind;
 
     /// The lists as every shipped board runs them. A personal computer's lists
     /// have their own cases below; an edit that changes an appliance install
     /// shows up here.
-    const HOST: ados_protocol::host_kind::HostKind = ados_protocol::host_kind::HostKind::Appliance;
+    const HOST: HostKind = HostKind::Appliance;
+
+    const PROFILES: [&str; 5] = ["drone", "ground_station", "workstation", "compute", "visor"];
+
+    /// The units of the hotspot: the network daemon and the two it starts.
+    const HOTSPOT_UNITS: [&str; 3] = [
+        "ados-hostapd@.service",
+        "ados-dnsmasq-gs.service",
+        "ados-uplink-router.service",
+    ];
 
     fn sorted(mut v: Vec<&'static str>) -> Vec<&'static str> {
         v.sort_unstable();
         v
+    }
+
+    // The lists of a host that was not told to run a hotspot, which is what
+    // most cases are about.
+    fn universal_units(host: HostKind) -> Vec<&'static str> {
+        super::universal_units(host, false)
+    }
+    fn profile_enable_units(profile: &str, host: HostKind) -> Vec<&'static str> {
+        super::profile_enable_units(profile, host, false)
+    }
+    fn other_profile_units(profile: &str, host: HostKind) -> Vec<&'static str> {
+        super::other_profile_units(profile, host, false)
+    }
+    fn start_units(profile: &str, host: HostKind) -> Vec<&'static str> {
+        super::start_units(profile, host, false)
+    }
+    fn health_units(profile: &str, host: HostKind) -> Vec<&'static str> {
+        super::health_units(profile, host, false)
     }
 
     /// The lists as they were hand-written before the unit table, so a table
@@ -87,7 +116,7 @@ mod tests {
             "ados-mediamtx-gs.service",
             "ados-oled.service",
             "ados-oled-i2c.service",
-            "ados-hostapd.service",
+            "ados-hostapd@.service",
             "ados-dnsmasq-gs.service",
             "ados-setup-captive.service",
             "ados-kiosk.service",
@@ -114,7 +143,8 @@ mod tests {
         }
 
         // The start set: the control front and plugin host everywhere, plus
-        // the ground-station set minus the I2C panel (enabled, never kicked).
+        // the ground-station set minus the I2C panel (enabled, never kicked)
+        // and the hotspot's units, which the network daemon starts.
         assert_eq!(
             start_units("drone", HOST),
             ["ados-control.service", "ados-plugin-host.service"]
@@ -126,8 +156,6 @@ mod tests {
             "ados-mesh-pairing.service",
             "ados-mediamtx-gs.service",
             "ados-oled.service",
-            "ados-hostapd.service",
-            "ados-dnsmasq-gs.service",
             "ados-setup-captive.service",
             "ados-kiosk.service",
             "ados-input.service",
@@ -145,7 +173,6 @@ mod tests {
                 "ados-wfb-rx.service",
                 "ados-mesh-pairing.service",
                 "ados-mediamtx-gs.service",
-                "ados-hostapd.service",
                 "ados-dnsmasq-gs.service",
                 "ados-setup-captive.service",
             ]
@@ -180,8 +207,6 @@ mod tests {
                 "ados-control.service",
                 "ados-plugin-host.service",
                 "ados-oled.service",
-                "ados-hostapd.service",
-                "ados-dnsmasq-gs.service",
                 "ados-input.service",
                 "ados-pic.service",
                 "ados-uplink-router.service",
@@ -189,11 +214,7 @@ mod tests {
         );
         assert_eq!(
             health_units("visor", HOST),
-            [
-                "ados-supervisor.service",
-                "ados-hostapd.service",
-                "ados-dnsmasq-gs.service",
-            ]
+            ["ados-supervisor.service", "ados-dnsmasq-gs.service",]
         );
     }
 
@@ -215,24 +236,25 @@ mod tests {
     #[test]
     fn every_started_or_expected_unit_comes_back_after_a_reboot() {
         // A unit started or health-checked must come back after a reboot:
-        // through its enable link, or the supervisor's start of the rows the
-        // install brings up on this profile.
-        for host in [
-            ados_protocol::host_kind::HostKind::Appliance,
-            ados_protocol::host_kind::HostKind::Personal,
-        ] {
-            for profile in ["drone", "ground_station", "workstation", "compute", "visor"] {
-                let mut enabled = universal_units(host);
-                enabled.extend(profile_enable_units(profile, host));
-                for unit in start_units(profile, host)
+        // through its enable link, the supervisor's start of the rows the
+        // install brings up on this profile, or the network daemon's start of
+        // the hotspot's.
+        for host in [HostKind::Appliance, HostKind::Personal] {
+            for (profile, hotspot) in PROFILES.iter().flat_map(|p| [(*p, false), (*p, true)]) {
+                let mut enabled = super::universal_units(host, hotspot);
+                enabled.extend(super::profile_enable_units(profile, host, hotspot));
+                let started = super::start_units(profile, host, hotspot);
+                for unit in started
                     .iter()
-                    .chain(&health_units(profile, host))
+                    .chain(&super::health_units(profile, host, hotspot))
                 {
                     let by_supervisor = ados_protocol::units::find(unit).is_some_and(|u| {
                         u.category.is_some() && u.install != ados_protocol::units::Install::None
                     });
+                    let by_net_daemon = HOTSPOT_UNITS.contains(unit)
+                        && started.contains(&"ados-uplink-router.service");
                     assert!(
-                        enabled.contains(unit) || by_supervisor,
+                        enabled.contains(unit) || by_supervisor || by_net_daemon,
                         "{unit} on {profile} on {host}"
                     );
                 }
@@ -257,7 +279,6 @@ mod tests {
     /// port's mode away from them.
     #[test]
     fn a_personal_ground_station_enables_only_the_link_services() {
-        use ados_protocol::host_kind::HostKind;
         let personal = HostKind::Personal;
         assert_eq!(
             profile_enable_units("ground_station", personal),
@@ -288,15 +309,58 @@ mod tests {
         }
     }
 
+    /// A personal computer told to run the hotspot gains the hotspot's units and
+    /// nothing else: its console, display and USB port stay its owner's.
+    #[test]
+    fn a_personal_hotspot_adds_only_the_hotspot_units() {
+        let personal = HostKind::Personal;
+        let gained = |with: Vec<&'static str>, without: Vec<&'static str>| -> Vec<&'static str> {
+            assert!(without.iter().all(|u| with.contains(u)));
+            with.into_iter().filter(|u| !without.contains(u)).collect()
+        };
+        let gs = "ground_station";
+        assert_eq!(
+            gained(
+                super::start_units(gs, personal, true),
+                start_units(gs, personal)
+            ),
+            ["ados-uplink-router.service"]
+        );
+        assert_eq!(
+            gained(
+                super::health_units(gs, personal, true),
+                health_units(gs, personal)
+            ),
+            ["ados-dnsmasq-gs.service"]
+        );
+        assert_eq!(
+            super::profile_enable_units(gs, personal, true),
+            profile_enable_units(gs, personal)
+        );
+        // They are no longer torn down, and everything else still is.
+        let torn = super::other_profile_units(gs, personal, true);
+        for unit in HOTSPOT_UNITS {
+            assert!(!torn.contains(&unit), "{unit}");
+            assert!(other_profile_units(gs, personal).contains(&unit), "{unit}");
+        }
+        assert!(torn.contains(&"ados-kiosk.service"));
+        // An appliance's lists do not depend on the choice.
+        for profile in PROFILES {
+            assert_eq!(
+                super::start_units(profile, HOST, true),
+                start_units(profile, HOST)
+            );
+        }
+    }
+
     /// A host that ran the appliance set and is now somebody's computer stops
     /// and disables every appliance-only unit it was carrying, rather than
     /// merely leaving them out of the new lists.
     #[test]
     fn a_host_flip_to_personal_tears_the_appliance_units_down() {
-        use ados_protocol::host_kind::HostKind;
         let torn = other_profile_units("ground_station", HostKind::Personal);
         for unit in [
-            "ados-hostapd.service",
+            "ados-hostapd@.service",
             "ados-dnsmasq-gs.service",
             "ados-kiosk.service",
             "ados-oled.service",
@@ -319,16 +383,11 @@ mod tests {
         // The same list on a drone covers the ground-station set it was never
         // running too, as before.
         let drone = other_profile_units("drone", HostKind::Personal);
-        assert!(drone.contains(&"ados-hostapd.service"));
+        assert!(drone.contains(&"ados-hostapd@.service"));
         // An appliance tears down nothing extra.
-        assert_eq!(
-            ados_protocol::units::appliance_teardown_units("ground_station", HostKind::Appliance),
-            Vec::<&str>::new()
-        );
-        assert!(ados_protocol::units::appliance_teardown_units(
-            "ground_station",
-            HostKind::Personal
-        )
-        .contains(&"ados-hostapd.service"));
+        let teardown =
+            |host| ados_protocol::units::appliance_teardown_units("ground_station", host, false);
+        assert_eq!(teardown(HostKind::Appliance), Vec::<&str>::new());
+        assert!(teardown(HostKind::Personal).contains(&"ados-hostapd@.service"));
     }
 }

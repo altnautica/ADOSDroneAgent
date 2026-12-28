@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /fleet/focus` body.",
+  "properties": {
+    "device_id": {
+      "type": "string"
+    },
+    "holder": {
+      "description": "Who is watching: 1-64 characters of `[A-Za-z0-9._:-]`.",
+      "type": "string"
+    },
+    "ttl_s": {
+      "description": "How long the focus lasts without a renewal, 5-120.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "device_id",
+    "holder",
+    "ttl_s"
+  ],
+  "title": "FocusRequest",
+  "type": "object"
+}

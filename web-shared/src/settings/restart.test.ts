@@ -12,7 +12,8 @@ const schema = flattenConfigSchema(
 
 describe("restart marks", () => {
   it("names the service a setting waits for", () => {
-    expect(restartNote(schema, "video.camera.fps")).toBe("Applies after the video service restarts");
+    // The vision engine captures a ribbon camera at the same settings.
+    expect(restartNote(schema, "video.camera.fps")).toBe("Applies after the video and vision services restart");
     // A drone's and a ground station's radio services are one radio.
     expect(restartNote(schema, "video.wfb.band")).toBe("Applies after the radio service restarts");
     expect(restartNote(schema, "control.mode")).toBe("Applies after the MAVLink and pilot services restart");

@@ -43,17 +43,17 @@
 //! drone that is rebooting, powered off, or out of range when its slot is
 //! issued, and leaves it silently wrong until someone notices. This states the
 //! desired slot repeatedly and cheaply, and goes idle the moment the fleet
-//! agrees — the same shape as the hero reconciler next door, for the same
-//! reason.
+//! agrees.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ados_groundlink::FleetSlot;
+use ados_link_model::relay_offer::{self, SecretStanding};
 use ados_protocol::aux_rpc::RpcMethod;
-use ados_protocol::aux_rpc_proxy::AuxRpcProxy;
-use ados_protocol::relay_ticket::{RelayTicketIssuer, RequestBinding};
+use ados_protocol::aux_rpc_proxy::{AuxRpcProxy, RpcResponseOwned};
+use ados_protocol::relay_ticket::{RelayTicketError, RelayTicketIssuer, RequestBinding};
 use serde_json::json;
 
 pub mod uplinks;
@@ -64,8 +64,7 @@ pub use reconcile::{run_slot_reconciler, SlotReconciler};
 
 /// How often the ground station restates the fleet's slot assignments.
 ///
-/// Slower than the hero reconciler: a slot changes only at pair time, whereas
-/// video attention follows the operator. This exists to catch a drone that was
+/// Slow, because a slot changes only at pair time. This exists to catch a drone that was
 /// unreachable when its slot was issued, which is a per-boot event, not a
 /// per-second one.
 pub const SLOT_RECONCILE_INTERVAL: Duration = Duration::from_secs(30);
@@ -181,7 +180,7 @@ pub async fn deliver(
         ticket: ticket.into_bytes(),
         body: body.into_bytes(),
     };
-    match call_on_lanes(lanes, request).await? {
+    match call_on_lanes(lanes, request).await?.status {
         status if (200..300).contains(&status) => Ok(()),
         status => Err(format!("drone answered HTTP {status}")),
     }
@@ -208,10 +207,40 @@ fn secret_outcome(status: u16) -> Result<SecretOutcome, String> {
     }
 }
 
+/// What a drone says when asked, with a ticket, whether it holds its secret.
+#[derive(Debug, PartialEq, Eq)]
+enum Asked {
+    /// It checked the ticket: it holds this station's secret.
+    Held,
+    /// It holds none, and names the key to seal one to.
+    None { key: String },
+    /// It holds another secret, so the ticket did not verify.
+    Conflict,
+}
+
+/// Read the answer to [`ask_secret`]. A ticket refused for its times says
+/// nothing about the secret; the next tick asks again.
+fn asked(answer: &RpcResponseOwned) -> Result<Asked, String> {
+    if answer.status == 200 {
+        let standing: SecretStanding = serde_json::from_slice(&answer.body)
+            .map_err(|_| "the drone's answer makes no sense".to_string())?;
+        return Ok(if standing.held {
+            Asked::Held
+        } else {
+            Asked::None { key: standing.key }
+        });
+    }
+    let refusal: serde_json::Value = serde_json::from_slice(&answer.body).unwrap_or_default();
+    if answer.status == 401 && refusal["reason"] == RelayTicketError::BadSignature.reason() {
+        return Ok(Asked::Conflict);
+    }
+    Err(format!("drone answered HTTP {}", answer.status))
+}
+
 /// Mint a relay ticket for one request to `device_id`, from the secret `slots`
 /// holds for it, bound to the request's method, path (with query) and body.
 ///
-/// Every ground-station-to-drone call except the secret delivery itself goes
+/// Every ground-station-to-drone call except the secret offer itself goes
 /// out with one: the drone refuses any relayed request that does not carry a
 /// ticket bound to it. `slots` is the registry snapshot the caller is already
 /// working from, so a fan-out across the fleet reads the registry once rather
@@ -304,30 +333,48 @@ fn now_unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Offer one drone the relay secret its ground station issued it, on every
-/// lane in `lanes` at once (see [`uplinks`]).
+/// Make sure one drone holds the relay secret its ground station issued it, on
+/// every lane in `lanes` at once (see [`uplinks`]).
 ///
-/// Sent WITHOUT a ticket, necessarily: the drone cannot verify one until it
-/// holds the secret this call is delivering. That is the trust-on-first-use
-/// window the scheme states plainly, and it is bounded by the drone's own
-/// first-write-wins rule -- a drone that already holds a secret answers 409 and
-/// keeps what it has.
+/// The drone is asked first, with a ticket made from the secret. One that holds
+/// it says so, and nothing secret goes on the air: that is every drone after a
+/// restart of this service. Only one that holds none is offered it, sealed to the
+/// key it names, since the whole fleet hears the offer
+/// ([`ados_link_model::relay_offer`]). The offer has no ticket, necessarily: the
+/// drone cannot verify one until it holds the secret. It is bounded by the
+/// drone's own first-write-wins rule.
 pub async fn deliver_secret(
     lanes: Vec<Arc<AuxRpcProxy>>,
+    slots: &[FleetSlot],
     delivery: &SecretDelivery,
 ) -> Result<SecretOutcome, String> {
-    let body = json!({ "secret": delivery.secret }).to_string();
-    let request = LaneRequest {
-        device_id: delivery.device_id.clone(),
-        method: RpcMethod::Post,
+    let device_id = delivery.device_id.as_str();
+    let request = |method, ticket: Vec<u8>, body: Vec<u8>| LaneRequest {
+        device_id: device_id.to_string(),
+        method,
         path: DRONE_RELAY_SECRET_PATH,
         content_type: b"",
-        ticket: Vec::new(),
-        body: body.into_bytes(),
+        ticket,
+        body,
     };
-    // 200 covers both "accepted" and "already held" -- the drone treats a
-    // restatement as a no-op, and so does this; 409 is a settled conflict.
-    secret_outcome(call_on_lanes(lanes, request).await?)
+    let ticket = mint_ticket(
+        slots,
+        device_id,
+        RpcMethod::Get,
+        DRONE_RELAY_SECRET_PATH,
+        b"",
+    )
+    .ok_or("no relay secret on file for this drone")?;
+    let ask = request(RpcMethod::Get, ticket.into_bytes(), Vec::new());
+    let key = match asked(&call_on_lanes(lanes.clone(), ask).await?)? {
+        Asked::Held => return Ok(SecretOutcome::Held),
+        Asked::Conflict => return Ok(SecretOutcome::Conflict),
+        Asked::None { key } => key,
+    };
+    let sealed = relay_offer::seal(&key, device_id, &delivery.secret).map_err(|e| e.to_string())?;
+    let body = serde_json::to_vec(&sealed).map_err(|e| e.to_string())?;
+    let offer = request(RpcMethod::Post, Vec::new(), body);
+    secret_outcome(call_on_lanes(lanes, offer).await?.status)
 }
 
 /// This ground station's own fleet id, as its radio reads it from
@@ -353,130 +400,8 @@ pub(crate) fn registered_slots() -> Vec<FleetSlot> {
         .collect()
 }
 
-/// A ground station's relay lane with one drone on the far end that runs the
-/// drone's REAL relay authorization (`ados_mavlink_router::aux_rpc_handler::
-/// authorize`) before answering. Shared by every test of a relayed caller, so
-/// a caller that forgets its ticket fails the way it would against an
-/// aircraft instead of passing against a stub that answers anything.
 #[cfg(any(test, feature = "test-util"))]
-pub mod test_drone {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use ados_protocol::aux_egress::AuxEgress;
-    use ados_protocol::aux_mux::{self, AuxChannel};
-    use ados_protocol::aux_rpc::{self, RpcMethod};
-    use ados_protocol::aux_rpc_proxy::AuxRpcProxy;
-    use tokio::net::UdpSocket;
-
-    /// A 32-byte relay secret, hex, as the ground station issues one.
-    pub const SECRET: &str = "5f1c0e2a9b7d4c3e8a6f0b1d2c3e4f5a6b7c8d9e0f1a2b3c4d5e6f708192a3b4";
-
-    /// One request the drone received and how it answered it.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct Seen {
-        pub method: RpcMethod,
-        pub path: Vec<u8>,
-        pub body: Vec<u8>,
-        pub status: u16,
-    }
-
-    /// The ground station's end of the lane, and what the drone saw.
-    pub struct TestDrone {
-        pub proxy: Arc<AuxRpcProxy>,
-        pub seen: Arc<parking_lot::Mutex<Vec<Seen>>>,
-    }
-
-    /// Start a drone called `device_id` holding `held` as its relay secret.
-    /// It answers 200 to every request `authorize` admits and 401 to the rest.
-    pub async fn spawn(device_id: &'static str, held: Option<&'static str>) -> TestDrone {
-        let radio = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let port = radio.local_addr().unwrap().port();
-        let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        sock.connect(("127.0.0.1", port)).await.unwrap();
-        let proxy = Arc::new(AuxRpcProxy::with_timeout(
-            AuxEgress::connected_for_test(sock),
-            Duration::from_secs(2),
-        ));
-        let seen = Arc::new(parking_lot::Mutex::new(Vec::new()));
-
-        let ground = Arc::clone(&proxy);
-        let log = Arc::clone(&seen);
-        tokio::spawn(async move {
-            let mut buf = [0u8; 2048];
-            let mut reassembler = aux_rpc::RequestReassembler::new();
-            while let Ok((n, _)) = radio.recv_from(&mut buf).await {
-                let Ok((AuxChannel::Request, payload)) = aux_mux::decode(&buf[..n]) else {
-                    continue;
-                };
-                let Ok(fragment) = aux_rpc::decode_request_fragment(payload) else {
-                    continue;
-                };
-                if fragment.target != device_id.as_bytes() {
-                    continue;
-                }
-                let aux_rpc::ReassemblyOutcome::Complete(request) =
-                    reassembler.push(&fragment, std::time::Instant::now())
-                else {
-                    continue;
-                };
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_secs() as i64;
-                let status = match ados_mavlink_router::aux_rpc_handler::authorize(
-                    held, &request, device_id, now,
-                ) {
-                    Ok(_) => 200,
-                    Err(_) => 401,
-                };
-                log.lock().push(Seen {
-                    method: request.method,
-                    path: request.path.clone(),
-                    body: request.body.clone(),
-                    status,
-                });
-                let symbols = aux_rpc::split_response(&[]).unwrap();
-                let total = symbols.symbols.len() as u16;
-                for (index, symbol) in symbols.symbols.iter().enumerate() {
-                    let fragment = aux_rpc::encode_response_fragment(
-                        device_id.as_bytes(),
-                        request.id,
-                        status,
-                        index as u16,
-                        total,
-                        symbols.oti,
-                        symbol,
-                    )
-                    .unwrap();
-                    ground
-                        .dispatch_response(&aux_rpc::decode_response(&fragment).unwrap())
-                        .await;
-                }
-            }
-        });
-        TestDrone { proxy, seen }
-    }
-
-    /// An uplink no drone answers on: a drone on another fleet's ground
-    /// `link_id` never hears it. Short call timeout; nothing reads the far
-    /// end, which stays bound so a send never fails outright.
-    pub async fn unheard_lane() -> Arc<AuxRpcProxy> {
-        let far_end = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let port = far_end.local_addr().unwrap().port();
-        let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        sock.connect(("127.0.0.1", port)).await.unwrap();
-        tokio::spawn(async move {
-            // Held, never read, for the life of the runtime.
-            let _far_end = far_end;
-            std::future::pending::<()>().await;
-        });
-        Arc::new(AuxRpcProxy::with_timeout(
-            AuxEgress::connected_for_test(sock),
-            Duration::from_millis(300),
-        ))
-    }
-}
+pub mod test_drone;
 
 #[cfg(test)]
 mod tests;

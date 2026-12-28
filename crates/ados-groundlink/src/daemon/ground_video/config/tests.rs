@@ -10,13 +10,10 @@ fn unpaired() -> Credentials {
 }
 
 #[test]
-fn the_ground_path_waits_for_a_publisher_that_only_this_box_may_be() {
+fn no_path_is_there_of_itself_and_only_this_box_may_publish() {
     let yaml = render(&["192.168.1.50".to_string()], false, &unpaired());
     let doc: Value = serde_norway::from_str(&yaml).unwrap();
-    assert_eq!(
-        doc["paths"],
-        serde_norway::from_str::<Value>("main:\n  source: publisher\n").unwrap()
-    );
+    assert_eq!(doc["paths"], serde_norway::from_str::<Value>("{}").unwrap());
     // The ingest publishes over RTSP on TCP, from loopback, with no credential.
     assert_eq!(
         doc["rtspTransports"],
@@ -74,8 +71,4 @@ fn a_loopback_ground_config_binds_and_advertises_only_loopback() {
     );
     // The pass-through LAN IP is not advertised, whatever was detected.
     assert!(!yaml.contains("192.168.1.50"));
-    assert_eq!(
-        doc["paths"]["main"]["source"],
-        Value::String("publisher".into())
-    );
 }

@@ -130,7 +130,7 @@ fn a_stale_snapshot_is_not_broadcast_as_this_nodes_state() {
 /// publishing on its unconditional cadence, so every snapshot looks fresh.
 /// Only the producer-reported fix age distinguishes it. A frozen fix is
 /// withheld, because every receiving drone dead-reckons the position and
-/// velocity in the beacon FORWARD. The armed, guided, hero, emergency and
+/// velocity in the beacon FORWARD. The armed, guided, full-video, emergency and
 /// precedence readings are live, and zeroing them broadcast an armed drone in
 /// hard separation as a disarmed one on `hold`.
 #[test]
@@ -143,7 +143,7 @@ fn a_frozen_fix_under_a_live_producer_withholds_only_the_position() {
         "position": {"lat": 12.34, "lon": 56.78, "alt_msl": 940.0, "alt_rel": 40.0},
         "velocity": {"vx": 8.0, "vy": 0.0, "vz": 0.0},
         "gps": {"fix_type": 3},
-        "video_profile": "hero",
+        "video_tier": "main",
         "swarm_emergency": true,
         "swarm_precedence": "hard-separation",
     });
@@ -165,7 +165,7 @@ fn a_frozen_fix_under_a_live_producer_withholds_only_the_position() {
     assert_ne!(good.lat, 0, "a live fix is broadcast");
     assert_ne!(good.vx_cms, 0);
     assert!(good.gps_ok());
-    assert!(good.armed() && good.guided() && good.hero() && good.emergency());
+    assert!(good.armed() && good.guided() && good.full_video() && good.emergency());
 
     let frozen = with_fix_age(OWN_STATE_STALE.as_millis() as u64 + 500);
     let suppressed = own_beacon(Some(&frozen), now, 4, 0);
@@ -182,7 +182,7 @@ fn a_frozen_fix_under_a_live_producer_withholds_only_the_position() {
     );
     assert!(suppressed.armed(), "still armed");
     assert!(suppressed.guided(), "still in its mode");
-    assert!(suppressed.hero(), "still the hero");
+    assert!(suppressed.full_video(), "still sending full video");
     assert!(suppressed.emergency(), "still in override");
     assert_eq!(suppressed.precedence(), ModePrecedence::HardSeparation);
     assert_eq!(suppressed.slot, 4, "the node is still on the bus");

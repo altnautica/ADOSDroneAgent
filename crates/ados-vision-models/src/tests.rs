@@ -22,6 +22,7 @@ fn env_in(dir: &Path) -> ModelEnv {
         cache_max_mb: 500,
         backend: "auto".into(),
         npu_tops: 0.0,
+        has_hailo: false,
         board: None,
         board_hint: None,
         auth_path: dir.join("auth.json"),
@@ -59,7 +60,7 @@ fn the_runtime_order_picks_the_variant_before_the_tops() {
         {"runtime": "rknn", "min_tops": 2, "filename": "small.rknn"},
         {"runtime": "rknn", "min_tops": 6, "filename": "big.rknn"},
     ]));
-    let npu = available_runtimes("auto", Some("rk3588")).unwrap();
+    let npu = available_runtimes("auto", Some("rk3588"), false).unwrap();
     let pick = select_variant(&m, Some(&npu), None, 6.0).unwrap();
     assert_eq!(
         pick["filename"], "big.rknn",
@@ -70,7 +71,7 @@ fn the_runtime_order_picks_the_variant_before_the_tops() {
         pick["filename"], "small.rknn",
         "none fits: the least demanding"
     );
-    let cpu = available_runtimes("auto", None).unwrap();
+    let cpu = available_runtimes("auto", None, false).unwrap();
     assert_eq!(
         select_variant(&m, Some(&cpu), None, 0.0).unwrap()["filename"],
         "a.onnx"
@@ -86,7 +87,7 @@ fn an_rknn_variant_loads_only_on_its_platform() {
     ]));
     let platform = ados_config::vision::rknn_platform("Radxa ROCK 5C Lite (RK3582)");
     assert_eq!(platform, Some("rk3588"));
-    let rt = available_runtimes("auto", platform).unwrap();
+    let rt = available_runtimes("auto", platform, false).unwrap();
     assert_eq!(
         select_variant(&m, Some(&rt), platform, 0.0).unwrap()["filename"],
         "b.rknn"
@@ -150,10 +151,11 @@ fn the_installed_list_merges_the_catalog_and_names_registry_tasks() {
             json!({"id": "depth", "filename": "depth.onnx", "size_bytes": 3,
                    "format": "onnx", "task": "depth", "registry_id": "midas"}),
             json!({"id": "loose", "filename": "loose.rknn", "size_bytes": 1, "format": "rknn"}),
+            json!({"id": "pod", "filename": "pod.hef", "size_bytes": 4, "format": "hef"}),
         ]
     );
     let usage = cache_usage(dir.path(), 1);
-    assert_eq!(usage.used_bytes, 10, "the model files only, .hef included");
+    assert_eq!(usage.used_bytes, 10, "the model files only");
     assert_eq!(usage.max_bytes, 1024 * 1024);
     assert!(list_installed(&dir.path().join("absent"), &registry).is_empty());
 }

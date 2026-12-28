@@ -166,8 +166,9 @@ pub struct WantedReg {
 ///   never forces the world default `00`; an empty / malformed value falls back to
 ///   `US`.
 ///
-/// The rendezvous channel resolution is unchanged (`video.wfb.rendezvous_channel`
-/// when pinned, else `video.wfb.channel`, default 149).
+/// The channel is the radio's own home: the one the ground station moved this
+/// drone to (`video.wfb.fleet_channel`), else `video.wfb.rendezvous_channel` when
+/// pinned, else `video.wfb.channel`, default 149.
 pub fn read_wanted_from(text: &str) -> WantedReg {
     #[derive(serde::Deserialize, Default)]
     struct Raw {
@@ -189,6 +190,8 @@ pub fn read_wanted_from(text: &str) -> WantedReg {
         channel: Option<u8>,
         #[serde(default)]
         rendezvous_channel: Option<u8>,
+        #[serde(default)]
+        fleet_channel: Option<u8>,
     }
     #[derive(serde::Deserialize, Default)]
     struct Net {
@@ -244,7 +247,8 @@ pub fn read_wanted_from(text: &str) -> WantedReg {
     let channel = raw
         .video
         .wfb
-        .rendezvous_channel
+        .fleet_channel
+        .or(raw.video.wfb.rendezvous_channel)
         .or(raw.video.wfb.channel)
         .unwrap_or(DEFAULT_CHANNEL);
     WantedReg { domain, channel }

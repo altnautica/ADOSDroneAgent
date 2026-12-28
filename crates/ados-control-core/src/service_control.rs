@@ -62,7 +62,8 @@ use ados_proc::run::RunOutcome;
 /// Whether the restart route may touch `unit` (an `ados-<name>` stem): the
 /// unit table's `api_restartable` column. The column refuses this process
 /// itself (the reply could never be delivered), the supervisor (it has its
-/// own route), and the boot oneshots that have nothing to restart.
+/// own route), the boot oneshots that have nothing to restart, and the hotspot's
+/// template, which the network daemon runs.
 pub fn restart_allowed(unit: &str) -> bool {
     ados_protocol::units::find(unit).is_some_and(|u| u.api_restartable)
 }

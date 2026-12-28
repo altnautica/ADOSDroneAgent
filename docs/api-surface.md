@@ -92,6 +92,7 @@ token.
 | PATCH | `/api/plugins/{plugin_id}/x/{*rest}` |  |
 | POST | `/api/plugins/{plugin_id}/x/{*rest}` |  |
 | PUT | `/api/plugins/{plugin_id}/x/{*rest}` |  |
+| GET | `/api/relay/peer-secret` |  |
 | POST | `/api/relay/peer-secret` |  |
 | GET | `/api/remote-access/tailscale` |  |
 | POST | `/api/remote-access/tailscale/connect` |  |
@@ -145,7 +146,23 @@ token.
 | GET | `/api/v1/ground-station/display` |  |
 | PUT | `/api/v1/ground-station/display` |  |
 | POST | `/api/v1/ground-station/factory-reset` | relay-forbidden |
-| POST | `/api/v1/ground-station/fleet/hero` |  |
+| WS | `/api/v1/ground-station/fleet/detections/ws` |  |
+| DELETE | `/api/v1/ground-station/fleet/focus` |  |
+| POST | `/api/v1/ground-station/fleet/focus` |  |
+| DELETE | `/api/v1/ground-station/fleet/invite` |  |
+| GET | `/api/v1/ground-station/fleet/invite` |  |
+| POST | `/api/v1/ground-station/fleet/invite` |  |
+| GET | `/api/v1/ground-station/fleet/join` |  |
+| POST | `/api/v1/ground-station/fleet/join` |  |
+| GET | `/api/v1/ground-station/fleet/members` |  |
+| DELETE | `/api/v1/ground-station/fleet/members/{device_id}` |  |
+| PUT | `/api/v1/ground-station/fleet/members/{device_id}` |  |
+| POST | `/api/v1/ground-station/fleet/members/{device_id}/move` |  |
+| POST | `/api/v1/ground-station/fleet/members/{device_id}/restart-video` |  |
+| POST | `/api/v1/ground-station/fleet/rebalance` |  |
+| DELETE | `/api/v1/ground-station/fleet/reserved/{slot}` |  |
+| POST | `/api/v1/ground-station/fleet/select` |  |
+| POST | `/api/v1/ground-station/fleet/tier` |  |
 | GET | `/api/v1/ground-station/gamepads` |  |
 | PUT | `/api/v1/ground-station/gamepads/primary` |  |
 | GET | `/api/v1/ground-station/input` |  |
@@ -217,7 +234,6 @@ token.
 | POST | `/api/v1/ground-station/wfb/invite/{id}/reject` |  |
 | DELETE | `/api/v1/ground-station/wfb/pair` | relay-forbidden |
 | POST | `/api/v1/ground-station/wfb/pair` | relay-forbidden |
-| DELETE | `/api/v1/ground-station/wfb/pair/{device_id}` | relay-forbidden |
 | GET | `/api/v1/ground-station/wfb/receiver/combined` |  |
 | GET | `/api/v1/ground-station/wfb/receiver/relays` |  |
 | GET | `/api/v1/ground-station/wfb/relay/status` |  |
@@ -239,6 +255,8 @@ token.
 | PUT | `/api/v1/network/client/join` |  |
 | GET | `/api/v1/network/client/scan` |  |
 | GET | `/api/v1/network/client/status` |  |
+| POST | `/api/v1/network/fleet-ap` |  |
+| POST | `/api/v1/network/fleet-leave` |  |
 | GET | `/api/v1/network/mac/adapters` |  |
 | POST | `/api/v1/network/mac/pin` |  |
 | DELETE | `/api/v1/network/mac/{iface}` |  |
@@ -247,6 +265,7 @@ token.
 | POST | `/api/v1/peripherals/{peripheral_id}/action` |  |
 | POST | `/api/v1/peripherals/{peripheral_id}/config` |  |
 | WS | `/api/v1/pilot/stream` | unauthenticated by design |
+| GET | `/api/v1/pilot/target` |  |
 | GET | `/api/v1/plugins/catalog` |  |
 | GET | `/api/v1/radio/adapters` |  |
 | PUT | `/api/v1/radio/adapters/role` |  |
@@ -285,14 +304,14 @@ token.
 | GET | `/api/video/config` |  |
 | POST | `/api/video/config` |  |
 | GET | `/api/video/latency` |  |
-| DELETE | `/api/video/profile` |  |
-| GET | `/api/video/profile` |  |
-| POST | `/api/video/profile` |  |
 | POST | `/api/video/record/start` |  |
 | POST | `/api/video/record/stop` |  |
 | GET | `/api/video/roster` |  |
 | PUT | `/api/video/roster` |  |
 | GET | `/api/video/snapshot` |  |
+| DELETE | `/api/video/tier` |  |
+| GET | `/api/video/tier` |  |
+| POST | `/api/video/tier` |  |
 | GET | `/api/vision/capabilities` |  |
 | POST | `/api/vision/demand` |  |
 | POST | `/api/vision/designate` |  |
@@ -309,6 +328,7 @@ token.
 | GET | `/api/wfb` |  |
 | POST | `/api/wfb/channel` |  |
 | GET | `/api/wfb/history` |  |
+| POST | `/api/wfb/move` |  |
 | GET | `/api/wfb/pair` |  |
 | PUT | `/api/wfb/pair/auto-pair` |  |
 | GET | `/api/wfb/pair/local-bind` | relay-forbidden |
@@ -321,7 +341,7 @@ token.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-294 native routes.
+314 native routes.
 
 ## Front fallback — `ados-control` on :8080, outside the route table
 

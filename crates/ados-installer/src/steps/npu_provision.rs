@@ -31,17 +31,26 @@
 //! only steps 3 and 4 run: the ONNX detector, and `vision.backend` `onnx-cuda`
 //! (ONNX Runtime's CUDA execution provider, or the CPU when the runtime library
 //! has none) or `onnx`. The fetch step installs the onnx-enabled vision build.
+//!
+//! A Raspberry Pi 5 gets two things more, before any of that: its ribbon camera
+//! is given to the vision engine ([`ribbon_camera`]), and an AI HAT its runtime
+//! and a detector compiled for it ([`hailo`]). A HAT that cannot be set up is
+//! reported in one line and the board runs its detector on the CPU.
 
 use std::path::Path;
 
 use ados_hal_probe::board_sidecar::{load_profiles, resolve, BoardFingerprint};
 use ados_hal_probe::host_facts::probe_host_facts;
+use ados_hal_probe::probe::cameras::{discover_csi, SystemHost};
 
 use crate::ctx::Ctx;
 use crate::env::CONFIG_YAML;
 use crate::graph::{Step, StepKind, StepOutcome};
 
+mod coco;
 mod detector;
+mod hailo;
+mod ribbon_camera;
 mod rknn;
 
 use detector::{enable_vision_config, provision_detector};
@@ -184,6 +193,29 @@ impl Step for NpuProvision {
             );
             return StepOutcome::Skipped;
         };
+        let config = Path::new(CONFIG_YAML);
+        // What failed on the way, in plain words; none of it stops the rest.
+        let mut degraded: Vec<String> = Vec::new();
+
+        if ribbon_camera::is_raspberry_pi_5(&identity) {
+            if ctx.profile == "drone" {
+                let cameras = discover_csi(&SystemHost);
+                match ribbon_camera::provision(config, &ados_config::profile_conf_path(), &cameras)
+                {
+                    Ok(wrote) => tracing::info!(found = cameras.len(), wrote, "ribbon camera"),
+                    Err(e) => degraded.push(e),
+                }
+            }
+            let set_up = hailo::detect(Path::new("/sys/bus/pci/devices")).and_then(|chip| {
+                chip.map(|chip| hailo::provision(config, chip, &ctx.progress))
+                    .transpose()
+            });
+            match set_up {
+                Ok(Some(())) => return outcome(ctx, degraded),
+                Ok(None) => {}
+                Err(e) => degraded.push(format!("{e}; detection runs on the CPU")),
+            }
+        }
         tracing::info!(
             board = %identity,
             accelerator = ?accel,
@@ -201,14 +233,26 @@ impl Step for NpuProvision {
             }
         }
         // 3 and 4. The detector model and the vision config.
-        match provision_vision(Path::new(CONFIG_YAML), &board, &identity, accel) {
+        match provision_vision(config, &board, &identity, accel) {
             Ok(backend) => {
                 tracing::info!(accelerator = ?accel, backend = %backend, "inference path provisioned");
-                StepOutcome::Ok
             }
-            Err(e) => StepOutcome::Failed(e),
+            Err(e) => degraded.push(e),
         }
+        outcome(ctx, degraded)
     }
+}
+
+/// The step's outcome: each thing that could not be set up is one line in the
+/// install's log.
+fn outcome(ctx: &Ctx, degraded: Vec<String>) -> StepOutcome {
+    if degraded.is_empty() {
+        return StepOutcome::Ok;
+    }
+    for line in &degraded {
+        ctx.progress.sub_log("npu_provision", line);
+    }
+    StepOutcome::Failed(degraded.join("; "))
 }
 
 #[cfg(test)]

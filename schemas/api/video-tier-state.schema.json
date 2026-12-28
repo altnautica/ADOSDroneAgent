@@ -1,0 +1,148 @@
+{
+  "$defs": {
+    "VideoTier": {
+      "description": "How much video a drone sends, from least to most.",
+      "oneOf": [
+        {
+          "const": "thumb",
+          "description": "Proof of life over the long-range radio: 320x180, 1 fps, 50 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "A congested or long-range link: 640x360, 10 fps, 600 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "grid",
+          "description": "The video wall: 848x480, 15 fps, 800 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "main",
+          "description": "In focus: 1280x720, 30 fps, 4000 kbps.",
+          "type": "string"
+        }
+      ]
+    },
+    "VideoTierLease": {
+      "description": "One live lease. Fields in sorted wire order.",
+      "properties": {
+        "expires_in_s": {
+          "description": "Seconds until the lease ends; `null` for the vision tap's lease, which\nhas no expiry.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "holder": {
+          "type": "string"
+        },
+        "radio": {
+          "description": "The claim is on what the long-range radio carries.",
+          "type": "boolean"
+        },
+        "tier": {
+          "$ref": "#/$defs/VideoTier"
+        }
+      },
+      "required": [
+        "expires_in_s",
+        "holder",
+        "radio",
+        "tier"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The applied encoder state, as `GET`, `POST` and `DELETE\n/api/video/tier` report it. Fields in sorted wire order.",
+  "properties": {
+    "base_tier": {
+      "$ref": "#/$defs/VideoTier",
+      "description": "What the drone runs with no lease live."
+    },
+    "bitrate_kbps": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ceiling_deferred": {
+      "description": "True when the adaptive clamp was accepted but deliberately not pushed to\nthe encoder (too small to be worth a respawn); `bitrate_kbps` is then\nthe rate the encoder really runs.",
+      "type": "boolean"
+    },
+    "ceiling_kbps": {
+      "description": "The adaptive ladder's clamp; `null` when unclamped.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "dual": {
+      "description": "Two encodes run side by side: `main` always, and the tier moves the\nsecond output. Set by the camera configuration, so it does not change\nwhile an encoder starts, restarts or has lost its camera.",
+      "type": "boolean"
+    },
+    "encoder_respawns": {
+      "description": "Respawns of the `main` output's encoder alone since the video service\nstarted.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fps": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "height": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "leases": {
+      "description": "The live leases.",
+      "items": {
+        "$ref": "#/$defs/VideoTierLease"
+      },
+      "type": "array"
+    },
+    "radio_tier": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoTier"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the long-range radio carries: `thumb` too when only a keyframe every\nother second of a larger stream is sent. `null` on a drone that sends no\nvideo over the radio."
+    },
+    "tier": {
+      "$ref": "#/$defs/VideoTier",
+      "description": "The effective tier: the highest live lease, else the base, and never\nbelow what an attached vision engine needs."
+    },
+    "width": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "base_tier",
+    "bitrate_kbps",
+    "ceiling_deferred",
+    "ceiling_kbps",
+    "dual",
+    "encoder_respawns",
+    "fps",
+    "height",
+    "leases",
+    "radio_tier",
+    "tier",
+    "width"
+  ],
+  "title": "VideoTierState",
+  "type": "object"
+}

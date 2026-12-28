@@ -5,9 +5,13 @@
 use ados_config::radio_backend::BackendChoice;
 use serde::{Deserialize, Serialize};
 
+use defaults::*;
+
 mod adapters;
 mod addressing;
+mod defaults;
 mod fleet;
+mod groups;
 mod link;
 mod profile;
 mod regulatory;
@@ -18,99 +22,14 @@ pub use adapters::{
 };
 pub use addressing::{apply_fleet_fields, unissued_drone_fleet, FleetIdentity};
 pub use fleet::*;
+pub use groups::{
+    aux_uplink_port, control_uplink_port, default_groups, group_count, group_number, usable_groups,
+    GroupChannel, RadioGroup, FIRST_GROUP,
+};
 pub use link::{link_preset_trio, CONTROL_MCS};
 pub use profile::{ground_station_from_config_text, profile_is_ground_station, PROFILE_CONF};
 pub use regulatory::{RegulatoryConfig, RegulatoryMode};
 pub use relay::{RelayConfig, ROLE_ENDPOINT, ROLE_RELAY};
-
-fn default_channel() -> u8 {
-    149
-}
-/// Default fleet ([`DEFAULT_FLEET_ID`]).
-fn default_fleet_id() -> u16 {
-    DEFAULT_FLEET_ID
-}
-fn default_band() -> String {
-    "u-nii-3".to_string()
-}
-// Regulatory domain applied (iw reg set) before monitor-mode bring-up.
-// Permits the home channel (149 / 5745 MHz, U-NII-3, non-DFS) at usable TX
-// power; the kernel's startup domain can otherwise forbid 5745 and cap TX
-// to the -100 dBm "not permitted" sentinel. Operators override per region.
-fn default_reg_domain() -> Option<String> {
-    Some("US".to_string())
-}
-fn default_hop_period() -> u32 {
-    60
-}
-fn default_hop_loss_threshold() -> f32 {
-    10.0
-}
-fn default_hop_rssi_threshold() -> f32 {
-    -75.0
-}
-fn default_mcs_index() -> u8 {
-    1
-}
-/// Default cap on the adaptive MCS ladder's top rung. Mirrors
-/// [`crate::mcs::DEFAULT_LADDER_MAX_MCS`]; kept as a `serde` default fn so
-/// an absent YAML key resolves the same way an absent field does in `Default`.
-fn default_adaptive_mcs_max() -> u8 {
-    crate::mcs::DEFAULT_LADDER_MAX_MCS
-}
-fn default_fec_k() -> u8 {
-    8
-}
-fn default_fec_n() -> u8 {
-    12
-}
-fn default_tx_power_dbm() -> i8 {
-    5
-}
-fn default_tx_power_max_dbm() -> i8 {
-    15
-}
-fn default_topology() -> String {
-    "host_vbus".to_string()
-}
-fn default_true() -> bool {
-    true
-}
-fn default_link_preset() -> String {
-    "conservative".to_string()
-}
-// Fail-closed regulatory gate: when the wanted domain cannot be verified the
-// radio refuses to bring up monitor mode / set a channel rather than running on
-// a band the active domain forbids (the silent power-cap class). An operator
-// with an EEPROM-locked dongle in a lab can set this false to revert to the old
-// best-effort behaviour.
-fn default_reg_gate_strict() -> bool {
-    true
-}
-// Auxiliary stream radio-ports. The data plane owns radio_id 0 (UDP 5600), the
-// control plane radio_id 1 (UDP 5803 tx / 5810 rx). The auxiliary pair takes
-// radio_id 2/3 on UDP 5602 (tx ingress) / 5603 (rx re-emit) so it can never
-// collide with the data or control planes on the shared adapter.
-fn default_aux_enable() -> bool {
-    true
-}
-// Delegated to the shared reader every consumer of the lane resolves through,
-// so the radio and the processes that feed it cannot drift apart on a default.
-fn default_aux_tx_port() -> u16 {
-    ados_config::aux_ports::DEFAULT_AUX_TX_PORT
-}
-fn default_aux_rx_port() -> u16 {
-    ados_config::aux_ports::DEFAULT_AUX_RX_PORT
-}
-// The auxiliary channel is a low-rate application pipe between nodes, so it
-// defaults to the lightest valid Reed-Solomon ratio (k=1, n=2) — the same trio
-// the control plane uses — rather than the heavier video FEC.
-fn default_aux_fec_k() -> u8 {
-    1
-}
-fn default_aux_fec_n() -> u8 {
-    2
-}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WfbConfig {
@@ -204,6 +123,11 @@ pub struct WfbConfig {
     /// channel other than the home when ever needed; never auto-written.
     #[serde(default)]
     pub rendezvous_channel: Option<u8>,
+    /// On a drone: the channel its ground station moved it to, before both of the
+    /// above. Written when it moved or joined, cleared by a radio bind, after
+    /// which it is found on its own home channel again.
+    #[serde(default)]
+    pub fleet_channel: Option<u8>,
     #[serde(default = "default_true")]
     pub auto_pair_enabled: bool,
     /// Persisted peer device-id from the last pair (the back-fill target). None
@@ -295,30 +219,6 @@ pub struct WfbConfig {
     pub relay: RelayConfig,
 }
 
-fn default_role() -> String {
-    relay::ROLE_ENDPOINT.to_owned()
-}
-
-fn default_adapter() -> String {
-    "auto".to_owned()
-}
-
-fn default_width_mhz() -> u8 {
-    20
-}
-
-fn default_hop_mode() -> String {
-    "coordinated".to_owned()
-}
-
-fn default_hop_set() -> Vec<u8> {
-    vec![149, 157, 165]
-}
-
-fn default_hop_slot_ms() -> u16 {
-    20
-}
-
 impl WfbConfig {
     /// Keyed hopping is configured.
     pub fn keyed_hop(&self) -> bool {
@@ -361,6 +261,7 @@ impl Default for WfbConfig {
             reg_gate_strict: default_reg_gate_strict(),
             dfs_allowed: false,
             rendezvous_channel: None,
+            fleet_channel: None,
             auto_pair_enabled: true,
             paired_with_device_id: None,
             paired_at: None,
@@ -447,11 +348,18 @@ impl WfbConfig {
         }
     }
 
-    /// The rendezvous (meeting) channel: the optional `rendezvous_channel` pin
-    /// when set, else the operator's home `channel`. Both rigs derive it the same
-    /// way from the same config, so a fresh drone and a fresh ground station meet
-    /// with zero search.
+    /// The rendezvous (meeting) channel: the one the ground station moved this
+    /// drone to, else the optional `rendezvous_channel` pin when set, else the
+    /// operator's home `channel`. Both rigs derive the last two the same way from
+    /// the same config, so a fresh drone and a fresh ground station meet with zero
+    /// search.
     pub fn rendezvous_channel(&self) -> u8 {
+        self.fleet_channel.unwrap_or(self.pairing_channel())
+    }
+
+    /// The channel this rig pairs on, whatever channel a ground station put it on
+    /// since.
+    pub fn pairing_channel(&self) -> u8 {
         self.rendezvous_channel.unwrap_or(self.channel)
     }
 

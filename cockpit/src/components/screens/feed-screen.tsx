@@ -54,9 +54,10 @@ import { ReachNotice } from "@/components/shell/reach-notice";
 import { RebootBanner } from "@/components/shell/reboot-banner";
 import { useExtensionStatePoll } from "@/hooks/use-extension-state-poll";
 import { useElementSize } from "@/hooks/use-element-size";
+import { useSelectedPicture } from "@/hooks/use-fleet";
+import { useFleetDetections } from "@/hooks/use-fleet-detections";
 import { useFlightTelemetryFast } from "@/hooks/use-flight-telemetry";
 import { useGimbalAvailable, useGimbalDriver } from "@/hooks/use-gimbal-rate";
-import { useGroundDetectionPoll } from "@/hooks/use-ground-detection-poll";
 import { useNavStream } from "@/hooks/use-nav-stream";
 import { usePilotInput } from "@/hooks/use-pilot-input";
 import { useRoster } from "@/hooks/use-roster";
@@ -76,7 +77,7 @@ import { mountablePanels } from "@/lib/extensions";
 import { cameraLabel, feedCameras, pickPipCamera, resolveLegVideoUrls } from "@/lib/feed-legs";
 import { labelPx, videoHasSource } from "@/lib/flight-layout";
 import { resolveActiveCameraId } from "@/lib/overlay-geometry";
-import { useFeedHeroHold } from "@/lib/stream-quality";
+import { useFeedMainTierHold } from "@/lib/stream-quality";
 import { useChromeScale } from "@/lib/ui-scale";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
@@ -141,14 +142,14 @@ export function FeedScreen() {
   useExtensionStatePoll();
   useSkillKeys();
 
-  // A companion node runs a local vision engine; a ground station receives the
-  // linked drone's detections over the relay instead. Both feed one overlay.
+  // A companion node runs a local vision engine; a ground station gathers its
+  // drones' detections instead. Both feed one overlay.
   const perceptionTier = useStatusStore((s) => s.status?.perception_tier ?? null);
   const visionEngine = useStatusStore((s) => s.status?.vision_engine ?? null);
   const localVisionCapable = hasLocalVision({ ownsCameras, perceptionTier, visionEngine, profile });
   const visionCapable = localVisionCapable || groundStation;
   useVisionDetections(localVisionCapable);
-  useGroundDetectionPoll();
+  useFleetDetections();
   const flightNavCapable = isDrone || groundStation;
   useNavStream(flightNavCapable || localVisionCapable);
   const video = useFeedStore((s) => s.video);
@@ -166,13 +167,15 @@ export function FeedScreen() {
   useGimbalDriver(gimbal);
   // The drone streams full rate while this Feed shows it, on every stream
   // quality; the kiosk display runs this same screen.
-  useFeedHeroHold();
+  useFeedMainTierHold();
+  // A ground station plays the drone its controls are on.
+  const fleetPath = useSelectedPicture(groundStation);
   // The main video lives once for the Feed's life; the grid only places it.
   const videoHost = useVideoHost();
 
   const { whepUrl, hlsUrl, reconnectKey, activeLabel, mainId, pipCamera } = useMemo(() => {
     const active = cameras.find((c) => c.id === activeCameraId) ?? cameras[0] ?? null;
-    const urls = resolveLegVideoUrls(active);
+    const urls = resolveLegVideoUrls(fleetPath ? { id: fleetPath } : active);
     return {
       ...urls,
       reconnectKey: `${active?.id ?? "primary"}:${urls.whepUrl}:${streamNonce}`,
@@ -180,7 +183,7 @@ export function FeedScreen() {
       mainId: active?.id ?? null,
       pipCamera: pickPipCamera(cameras, active?.id ?? null, pipCameraId),
     };
-  }, [cameras, activeCameraId, streamNonce, pipCameraId]);
+  }, [cameras, activeCameraId, streamNonce, pipCameraId, fleetPath]);
 
   useEffect(() => {
     setActiveStreamLabel(activeLabel);

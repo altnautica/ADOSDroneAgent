@@ -7,28 +7,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ados_link_model::control_mode::{wall_ms, ControlMode, GsInputState};
+use ados_link_model::pilot_target;
 use serde_json::Value;
-use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 
 use super::bindings::{ControlsDoc, ELRS_EMERGENCY_ACTION};
-use super::feedback::{feedback_alert, lightbar_rgb, Alert, PilotView, RumbleQueue};
+use super::feedback::{feedback_alert, lightbar_rgb, Alert, RumbleQueue};
 use super::gestures::{Context, Gestures};
+use super::link::{follow_target, relay_link, Shared};
 use super::linux::OpenPad;
 use super::pad::{pilot_axes, Driver, PadMap};
 use super::rc::{self, RcSettings, RcSwitches};
 use super::repeat::ActionRepeater;
 use super::spec::{ds4, stop_hold_ms};
-use super::status::ModeTracker;
 use super::stream::StickStream;
-use super::wire;
-
-/// What the relay link shares with the pad loop.
-#[derive(Default)]
-struct Shared {
-    view: PilotView,
-    modes: ModeTracker,
-}
 
 /// Inputs to the loop.
 pub struct RunnerConfig {
@@ -62,78 +54,24 @@ fn node_for(id: &str) -> PathBuf {
     PathBuf::from("/dev/input").join(base)
 }
 
-/// The relay link: connect, subscribe, fold `state` messages into the shared
-/// view, and write whatever the pad loop queues. Reconnects every second.
-async fn relay_link(
-    sock: PathBuf,
-    shared: Arc<Mutex<Shared>>,
-    epoch: Instant,
-    mut rx: mpsc::Receiver<Value>,
+/// Send `action` to the selected drone. With none nothing is sent, and the
+/// pad says so.
+fn fire(
+    action: &str,
+    now: u64,
+    actions: &mut ActionRepeater,
+    tx: &mpsc::Sender<Value>,
+    rumble: &mut RumbleQueue,
 ) {
-    loop {
-        let stream = match UnixStream::connect(&sock).await {
-            Ok(s) => s,
-            Err(_) => {
-                // Drain while down: a stick frame is worthless once late.
-                let deadline = tokio::time::sleep(Duration::from_secs(1));
-                tokio::pin!(deadline);
-                loop {
-                    tokio::select! {
-                        _ = &mut deadline => break,
-                        m = rx.recv() => if m.is_none() { return },
-                    }
-                }
-                continue;
-            }
-        };
-        let (mut r, mut w) = stream.into_split();
-        if wire::write_msg(&mut w, &wire::subscribe()).await.is_err() {
-            continue;
+    match actions.press(action, now) {
+        Some(frame) => {
+            tracing::info!(action, "native controller action");
+            let _ = tx.try_send(frame);
         }
-        tracing::info!("pilot relay connected");
-        shared.lock().unwrap().view.relay_up = true;
-        // Frame reads are not cancel-safe, so they run in a task of their own
-        // and never race the writes below.
-        let reader_shared = shared.clone();
-        let mut reader = tokio::spawn(async move {
-            loop {
-                match wire::read_msg(&mut r).await {
-                    Ok(Some(m)) if m["op"] == "state" => {
-                        let now = epoch.elapsed().as_millis() as u64;
-                        let mut s = reader_shared.lock().unwrap();
-                        if let Some(mode) = m["control_mode"].as_str().and_then(ControlMode::parse)
-                        {
-                            s.modes.report(mode);
-                        }
-                        s.view.state = Some((m, now));
-                    }
-                    Ok(Some(_)) => {}
-                    Ok(None) => return,
-                    Err(e) => {
-                        tracing::warn!(error = %e, "pilot relay read failed");
-                        return;
-                    }
-                }
-            }
-        });
-        loop {
-            tokio::select! {
-                m = rx.recv() => match m {
-                    Some(m) => if let Err(e) = wire::write_msg(&mut w, &m).await {
-                        tracing::warn!(error = %e, "pilot relay write failed");
-                        break;
-                    },
-                    None => {
-                        reader.abort();
-                        return;
-                    }
-                },
-                _ = &mut reader => break,
-            }
+        None => {
+            tracing::warn!(action, "native controller action not sent: no drone to fly");
+            rumble.alert(Alert::Warning, now);
         }
-        reader.abort();
-        tracing::warn!("pilot relay disconnected");
-        shared.lock().unwrap().view.relay_up = false;
     }
 }
 
@@ -142,12 +80,16 @@ pub async fn run(mut cfg: RunnerConfig) {
     let epoch = Instant::now();
     let shared = Arc::new(Mutex::new(Shared::default()));
     let (tx, rx) = mpsc::channel::<Value>(64);
+    let (aim_tx, aim_rx) = watch::channel(None);
     tokio::spawn(relay_link(
         cfg.pilot_sock.clone(),
         shared.clone(),
         epoch,
         rx,
+        aim_rx,
     ));
+    let (target_tx, mut target_rx) = watch::channel(pilot_target::select(None, None));
+    tokio::spawn(follow_target(ados_protocol::paths::run_dir(), target_tx));
 
     let spec = ds4();
     let mut doc = cfg.bindings.borrow().clone();
@@ -178,6 +120,22 @@ pub async fn run(mut cfg: RunnerConfig) {
                 sw.reset();
             }
         }
+        // The drone the pad flies. For another one the pad leaves the drone flown
+        // until now before the link moves on.
+        let target = target_rx.borrow_and_update().clone();
+        let aim = target.as_deref().ok();
+        for frame in sticks.aim(aim) {
+            let _ = tx.try_send(frame);
+        }
+        actions.aim(aim);
+        aim_tx.send_if_modified(|cur| {
+            let changed = cur.as_deref() != aim;
+            if changed {
+                *cur = aim.map(str::to_owned);
+            }
+            changed
+        });
+
         let want = cfg.primary.borrow_and_update().clone();
         if pad.as_ref().map(|(p, _)| Some(&p.id)) != Some(want.as_ref()) {
             pad = None;
@@ -213,8 +171,7 @@ pub async fn run(mut cfg: RunnerConfig) {
                         let axes = rc::rc_axes(&ch, &rc_settings);
                         let t = sw.tick(&ch, axes[2], &rc_settings, stop_hold_ms(), now);
                         for a in &t.actions {
-                            tracing::info!(action = a.name, "native rc action");
-                            let _ = tx.try_send(actions.press(a.name, now));
+                            fire(a.name, now, &mut actions, &tx, &mut rumble);
                         }
                         rc_arm_block = t.arm_block;
                         Polled::Rc(axes)
@@ -228,14 +185,16 @@ pub async fn run(mut cfg: RunnerConfig) {
             None => None,
         };
         if state.is_none() {
+            if pad.is_some() {
+                for frame in sticks.leave() {
+                    let _ = tx.try_send(frame);
+                }
+            }
             pad = None;
             rc_arm_block = None;
         }
 
-        let (view, (mode, mode_src)) = {
-            let s = shared.lock().unwrap();
-            (s.view.clone(), s.modes.effective())
-        };
+        let (view, (mode, mode_src)) = shared.lock().unwrap().seen(aim);
         let live = view.live(now).cloned();
 
         if let Some(Polled::Gamepad(st)) = &state {
@@ -247,11 +206,10 @@ pub async fn run(mut cfg: RunnerConfig) {
             };
             let out = gestures.tick(st, &ctx, now);
             for a in &out.actions {
-                tracing::info!(action = %a, "native controller action");
                 if a == ELRS_EMERGENCY_ACTION {
                     shared.lock().unwrap().modes.emergency();
                 }
-                let _ = tx.try_send(actions.press(a, now));
+                fire(a, now, &mut actions, &tx, &mut rumble);
             }
             for c in out.cues {
                 rumble.cue(c, now);
@@ -259,7 +217,7 @@ pub async fn run(mut cfg: RunnerConfig) {
         }
         // The emergency switch may have just changed the mode.
         let (mode, mode_src) = if state.is_some() {
-            shared.lock().unwrap().modes.effective()
+            shared.lock().unwrap().seen(aim).1
         } else {
             (mode, mode_src)
         };
@@ -276,7 +234,9 @@ pub async fn run(mut cfg: RunnerConfig) {
                 }
                 Polled::Rc(axes) => (*axes, 0),
             };
-            let _ = tx.try_send(sticks.frame(now, axes, buttons));
+            if let Some(frame) = sticks.frame(now, axes, buttons) {
+                let _ = tx.try_send(frame);
+            }
         } else if let Some(release) = sticks.stop() {
             let _ = tx.try_send(release);
         }
@@ -316,6 +276,8 @@ pub async fn run(mut cfg: RunnerConfig) {
             // Filled only when written: the battery read is a sysfs read.
             controller: None,
             rc_arm_block: rc_arm_block.map(str::to_string),
+            target_device: aim.map(str::to_owned),
+            target_block: target.as_ref().err().copied(),
         };
         let changed = last_sidecar.as_ref().is_none_or(|(at, prev)| {
             now.saturating_sub(*at) >= 1000
@@ -324,6 +286,8 @@ pub async fn run(mut cfg: RunnerConfig) {
                 || prev.control_mode != side.control_mode
                 || prev.controller.is_some() != pad.is_some()
                 || prev.rc_arm_block != side.rc_arm_block
+                || prev.target_device != side.target_device
+                || prev.target_block != side.target_block
         });
         if changed {
             let mut body = side;

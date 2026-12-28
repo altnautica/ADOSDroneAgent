@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One join file.",
+  "properties": {
+    "country": {
+      "description": "The two-letter country the hotspot runs under, which the drone's Wi-Fi\nhas to share to see its channels.",
+      "type": "string"
+    },
+    "expires_at": {
+      "description": "When the token stops admitting new drones, in unix seconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "gs_addr": {
+      "description": "The ground station's address on its own hotspot.",
+      "format": "ipv4",
+      "type": "string"
+    },
+    "gs_device_id": {
+      "description": "The ground station's device id.",
+      "type": "string"
+    },
+    "gs_key": {
+      "description": "The public key the join is sealed to, as lowercase hex.",
+      "type": "string"
+    },
+    "max_uses": {
+      "description": "How many new drones the token admits.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "psk": {
+      "description": "The hotspot's WPA2 passphrase.",
+      "type": "string"
+    },
+    "ssid": {
+      "description": "The hotspot's network name.",
+      "type": "string"
+    },
+    "token": {
+      "description": "The token the join request presents, as lowercase hex.",
+      "type": "string"
+    },
+    "v": {
+      "description": "[`JOIN_FILE_VERSION`].",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "v",
+    "ssid",
+    "psk",
+    "country",
+    "gs_device_id",
+    "gs_addr",
+    "gs_key",
+    "token",
+    "expires_at",
+    "max_uses"
+  ],
+  "title": "JoinFile",
+  "type": "object"
+}

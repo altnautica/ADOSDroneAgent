@@ -9,11 +9,13 @@
 pub mod auto_pair;
 pub mod aux_status;
 pub mod bind;
+pub mod box_identity;
 pub mod config;
 #[cfg(unix)]
 #[cfg(unix)]
 pub mod daemon;
 pub mod fc_state;
+pub mod fleet_join;
 pub mod hardware;
 pub mod hotplug;
 pub mod janitor;

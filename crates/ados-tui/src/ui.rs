@@ -14,6 +14,7 @@ use crate::keymap;
 
 pub mod chrome;
 pub mod extensions;
+pub mod fleet;
 pub mod ground;
 pub mod link;
 pub mod logs;

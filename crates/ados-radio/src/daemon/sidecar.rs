@@ -298,7 +298,7 @@ pub(crate) fn build_stats_value(
         // Adaptive bitrate / FEC / MCS controller. `recommended_bitrate_kbps` is
         // the encoder ceiling the controller chose; `encoder_bitrate_kbps` is what
         // `ados-video` reports actually running (the rung applied as a ceiling
-        // under the hero/thumbnail profile, i.e. `min(profile, ceiling)`), so the
+        // under the video tier, i.e. `min(tier, ceiling)`), so the
         // panel can tell intent from reality. `null` there means `ados-video`
         // published no state — an unreachable encoder, NOT an unclamped one.
         // `link_preset` is the operator-facing preset that seeded the MCS/FEC

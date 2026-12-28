@@ -32,9 +32,10 @@ use crate::encoder::{EncoderEnv, EncoderKind};
 use crate::health::{PipelineState, StartError};
 use crate::mediamtx::MediamtxManager;
 use crate::process::ManagedProcess;
-use crate::profile::EncoderControl;
-use crate::wfb_tee::ProgressTracker;
-use ados_link_model::encoder::{EncoderSettings, VideoProfile};
+use crate::tier::EncoderControl;
+use crate::wfb_tee::progress::ProgressTracker;
+use crate::wfb_tee::RadioFeed;
+use ados_link_model::encoder::{EncoderSettings, EncoderState, VideoTier, GRID_PATH};
 use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -44,6 +45,7 @@ mod health_checks;
 mod input_stage;
 mod ladders;
 mod settings;
+pub(crate) mod tiers;
 
 /// How long the pipeline must stream healthily on the forced software encoder
 /// before the hardware path is re-armed for the next encoder start.
@@ -114,7 +116,9 @@ pub struct VideoOrchestrator {
     /// added to the mediamtx config so mediamtx serves each at `:8889/<id>/whep`
     /// independently — one dead secondary source cannot wedge the primary or a
     /// sibling (per-path isolation is mediamtx's, not the orchestrator's). An
-    /// empty `cameras` list resolves to a single `main` leg (back-compat).
+    /// empty `cameras` list resolves to a single `main` leg (back-compat). A
+    /// dual-encode drone's second output is one more secondary leg, `grid`, so it
+    /// gets their isolation, supervision, liveness and listing.
     pub(crate) legs: Vec<ResolvedLeg>,
 
     /// Per-leg inbound-byte watchdog state (last counter value + when it last
@@ -139,6 +143,11 @@ pub struct VideoOrchestrator {
     /// swept for, or reported unhealthy. Re-derived from the built argv on every
     /// (re)start, never from config.
     pub(crate) encoder_emits_wfb_rtp: bool,
+    /// What [`Self::wfb_tee`] was started on.
+    pub(crate) wfb_tee_feed: RadioFeed,
+    /// Whether this node's `ffmpeg` can pass on keyframes alone; `None` until a
+    /// tap was asked to.
+    pub(crate) tap_can_thin: Option<bool>,
     pub(crate) sei_tap: Option<ManagedProcess>,
     /// The vision frame tap leg: the bound socket plus the decoder it runs
     /// while a vision engine is attached (see [`crate::tap_lazy`]). Spawned
@@ -194,9 +203,10 @@ pub struct VideoOrchestrator {
     pub(crate) restart_count: u32,
     pub(crate) wfb_tee_restart_count: u32,
     pub(crate) vision_tap_restart_count: u32,
-    /// Encoder-ONLY respawns since this service started: every time an
-    /// attention switch or an adaptive-bitrate change actually re-spawned the
-    /// encoder child. Published on the attention sidecar as `encoder_respawns`.
+    /// Respawns of the primary encoder alone since this service started: every
+    /// time a tier change or an adaptive-bitrate change actually re-spawned it.
+    /// The second output of a dual-encode drone is not counted. Published on the
+    /// tier sidecar as `encoder_respawns`.
     ///
     /// Each respawn is a fresh SPS/PPS, a decoder reset and a visible black
     /// frame, so a rig where the adaptive ladder is oscillating shows up here as
@@ -228,7 +238,7 @@ pub struct VideoOrchestrator {
     pub(crate) last_discovery_at: Option<Instant>,
 
     /// Serializes teardown+respawn across the cold start, the health-check
-    /// restart and the attention-switch respawn. A runtime camera change is not
+    /// restart and the tier-change respawn. A runtime camera change is not
     /// a distinct operation: a fresh `/dev/video*` node fires SIGUSR1 →
     /// `camera_plugged` → the retry path, which re-runs the same locked
     /// teardown+respawn, so there is no separate switch lock.
@@ -262,20 +272,23 @@ pub struct VideoOrchestrator {
     /// `/run/ados/video-streams.json` contract path. Set only in tests.
     pub(crate) video_streams_path: Option<std::path::PathBuf>,
 
-    /// The HERO profile's settings, captured from the `video.camera` block
-    /// before any attention switch mutates [`Self::camera_cfg`]. Every profile
-    /// resolution reads this, never the possibly-already-switched live values,
-    /// so switching hero → thumbnail → hero returns to the configured values
-    /// rather than latching whatever the last switch left behind.
-    pub(crate) hero_base: EncoderSettings,
+    /// The `main` tier's settings, captured from the primary camera's config
+    /// before any tier change mutates [`Self::camera_cfg`]. Every resolution
+    /// reads this, never the possibly-already-switched live values, so going
+    /// from `main` to `thumb` and back returns to the configured values rather
+    /// than latching whatever the last change left behind.
+    pub(crate) main_settings: EncoderSettings,
     /// The shared handle the encoder command socket requests through and this
-    /// orchestrator acknowledges on. The ONE entry point for both the operator's
-    /// hero choice and the adaptive ladder's bitrate clamp.
+    /// orchestrator acknowledges on. The ONE entry point for both a requested
+    /// tier and the adaptive ladder's bitrate clamp.
     pub(crate) encoder_control: Arc<EncoderControl>,
+    /// Where the drone's fleet membership is recorded (tests point it at a temp
+    /// file).
+    pub(crate) membership_path: std::path::PathBuf,
 
-    /// Override for the attention-state sidecar path. `None` ⇒ the canonical
-    /// `/run/ados/video-profile.json`. Set only in tests.
-    pub(crate) video_profile_path: Option<std::path::PathBuf>,
+    /// Override for the tier sidecar path. `None` ⇒ the canonical
+    /// `/run/ados/video-tier.json`. Set only in tests.
+    pub(crate) video_tier_path: Option<std::path::PathBuf>,
 }
 
 impl VideoOrchestrator {
@@ -302,19 +315,42 @@ impl VideoOrchestrator {
         // edit of the primary was saved and then ignored in favour of the
         // legacy `video.camera` block.
         let camera_cfg = config.primary_camera_config(camera_cfg);
-        let legs = config.resolve_legs(&camera_cfg);
+        let mut legs = config.resolve_legs(&camera_cfg);
 
-        // Attention profile, resolved before the first encoder command is
-        // built. The primary camera's settings ARE the hero profile, so capture
-        // them now; the boot profile then overwrites the live capture settings
-        // so a fleet node cold-starts at 320x180/1 fps instead of grabbing 48%
-        // of the shared channel's airtime before the ground station can demote
-        // it.
+        // The boot tier, resolved before the first encoder command is built. The
+        // primary camera's settings ARE the `main` tier, so capture them now; the
+        // boot tier then overwrites the live settings of the output that carries
+        // it, so a node on a shared channel cold-starts at 640x360/10 fps instead
+        // of taking 48% of the channel's airtime until it is told otherwise.
         let mut camera_cfg = camera_cfg;
-        let hero_base = crate::profile::base_settings(VideoProfile::Hero, &camera_cfg);
-        let boot = crate::profile::boot_profile(&config.mode);
-        let boot_settings = crate::profile::base_settings(boot, &camera_cfg);
-        apply_settings_to(&mut camera_cfg, boot_settings);
+        let main_settings = crate::tier::main_settings(&camera_cfg);
+        let membership_path = std::path::PathBuf::from(ados_protocol::fleet_join::MEMBERSHIP_FILE);
+        let hotspot = crate::tier::Hotspot::read(&membership_path);
+        let boot = crate::tier::boot_tier(&config.mode, hotspot);
+        let boot_settings = crate::tier::resolve(boot, None, main_settings);
+        let second_settings = boot.min(VideoTier::Grid).settings();
+        let second = legs
+            .iter()
+            .find(|l| l.is_primary)
+            .and_then(|l| l.second_output(second_settings));
+        let dual = second.is_some();
+        if let Some(second) = second {
+            // The path belongs to the second output; a camera declared under the
+            // same id would publish over it.
+            legs.retain(|l| {
+                let taken = !l.is_primary && l.id == GRID_PATH;
+                if taken {
+                    tracing::error!(
+                        id = GRID_PATH,
+                        "camera_id_reserved: this camera is not served; give it another id"
+                    );
+                }
+                !taken
+            });
+            legs.push(second);
+        } else {
+            tiers::apply_settings_to(&mut camera_cfg, boot_settings);
+        }
 
         // Resolved before the struct literal so the borrow of `config` ends
         // before it is moved in.
@@ -340,6 +376,8 @@ impl VideoOrchestrator {
             secondary_encoders: Vec::new(),
             wfb_tee: None,
             encoder_emits_wfb_rtp: false,
+            wfb_tee_feed: RadioFeed::whole(crate::mediamtx::MAIN_PATH),
+            tap_can_thin: None,
             sei_tap: None,
             vision_tap: None,
             framebus_feeds: crate::framebus_input::Feeds::default(),
@@ -379,9 +417,12 @@ impl VideoOrchestrator {
             camera_state_path: None,
             presence_sources: crate::camera_presence::PresenceSources::system(),
             video_streams_path: None,
-            hero_base,
-            encoder_control: EncoderControl::new(boot, boot_settings),
-            video_profile_path: None,
+            main_settings,
+            encoder_control: EncoderControl::new(
+                EncoderState::new(boot, None, boot_settings).with_dual(dual),
+            ),
+            membership_path,
+            video_tier_path: None,
         }
     }
 
@@ -415,48 +456,6 @@ fn liveness_on_flat(is_network_pull: bool) -> Option<bool> {
 /// stall. Only an unchanged counter is flat.
 fn leg_counter_moved(previous: u64, current: u64) -> bool {
     current != previous
-}
-
-/// Write resolved attention settings into the live capture config the encoder
-/// command builder reads. Only the four encode knobs move; source and codec are
-/// the operator's and never touched by an attention switch.
-pub(crate) fn apply_settings_to(cfg: &mut CameraConfig, s: EncoderSettings) {
-    cfg.width = s.width;
-    cfg.height = s.height;
-    cfg.fps = s.fps;
-    cfg.bitrate_kbps = s.bitrate_kbps;
-}
-
-/// How far a ceiling-only change has to move the bitrate, as a percentage of
-/// what the encoder is currently running, before it is worth a respawn.
-///
-/// Below this the change is held: an encoder respawn costs a fresh SPS/PPS, a
-/// decoder reset and a ~1-2 s visible gap, and the radio's own FEC ladder —
-/// which retunes through the `wfb_tx` management socket at no video cost —
-/// absorbs a sub-threshold overshoot. At or above it the clamp is real enough
-/// that continuing to transmit the higher rate would put surplus bits into the
-/// FEC block, where they do not become quality, they become queue depth and
-/// then loss.
-pub const CEILING_DEFER_PERCENT: u32 = 25;
-
-/// Whether a desired-vs-live difference is a ceiling-only change small enough
-/// to hold on the encoder (see [`CEILING_DEFER_PERCENT`]).
-///
-/// A profile switch is NEVER deferrable: a hero ⇄ thumbnail change moves
-/// geometry and frame rate, is the operator's explicit request, and cannot be
-/// expressed as a rate nudge. Only the bitrate may be held.
-pub fn ceiling_change_is_deferrable(live: EncoderSettings, target: EncoderSettings) -> bool {
-    if live.width != target.width || live.height != target.height || live.fps != target.fps {
-        return false;
-    }
-    if target.bitrate_kbps == live.bitrate_kbps || live.bitrate_kbps == 0 {
-        return false;
-    }
-    // Integer comparison of |delta| / live < percent / 100, cross-multiplied so
-    // there is no rounding step to argue about at the boundary: a change of
-    // exactly the threshold applies.
-    live.bitrate_kbps.abs_diff(target.bitrate_kbps) * 100
-        < live.bitrate_kbps * CEILING_DEFER_PERCENT
 }
 
 #[cfg(test)]

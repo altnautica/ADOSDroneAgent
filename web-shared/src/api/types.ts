@@ -70,6 +70,8 @@ export interface FcSnapshot {
   fc_baud: number | null;
   connected: boolean;
   last_heartbeat: string | null;
+  /** How far the autopilot is with the system id of its fleet slot. */
+  system_id_note?: string | null;
 }
 
 /** The node's identity in the snapshot. */
@@ -207,8 +209,6 @@ export interface WfbStatus {
   /** Frames heard and frames that failed to decrypt, per second. */
   packets_all?: number | null;
   decrypt_errors?: number | null;
-  /** Packets a ground station's receiver passed on to its video pipeline. */
-  fanout_forwarded?: number | null;
   rx_silent_seconds?: number | null;
   adapter_chipset?: string | null;
   adapter_injection_ok?: boolean | null;

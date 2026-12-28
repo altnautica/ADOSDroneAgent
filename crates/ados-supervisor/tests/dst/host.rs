@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use ados_link_model::config::{apply_fleet_fields, FleetIdentity};
 use ados_protocol::logd::emitter::EventEmitter;
-use ados_supervisor::bind::keys::apply_pair_fields;
+use ados_supervisor::bind::keys::{apply_pair_fields, RecordedPair};
 use ados_supervisor::bind::orchestrator::{BindHost, InjectionPrepOutcome, SocatFailure};
 use ados_supervisor::bind::{BindRole, TUNNEL_POLL_INTERVAL, UPSTREAM_DRONE_KEY, UPSTREAM_GS_KEY};
 use ados_supervisor::process_manager::ProcessManager;
@@ -194,6 +194,21 @@ impl BindHost for SimHost {
         }
     }
 
+    fn recorded_pair(&self) -> RecordedPair {
+        let w = lock(&self.w);
+        let r = &w.rigs[self.rig];
+        let cfg = crate::check::radio_config(r).unwrap_or_default();
+        RecordedPair {
+            fleet_channel: cfg.fleet_channel,
+            home_channel: cfg.rendezvous_channel(),
+            peer_device_id: cfg.paired_with_device_id,
+            fleet: FleetIdentity {
+                fleet_id: cfg.fleet_id,
+                fleet_slot: cfg.fleet_slot,
+            },
+        }
+    }
+
     fn persist_pair_state(
         &self,
         role: BindRole,
@@ -201,6 +216,7 @@ impl BindHost for SimHost {
         paired_at: Option<&str>,
         auto_pair_enabled: Option<bool>,
         fleet: Option<FleetIdentity>,
+        fleet_channel: Option<u8>,
     ) -> bool {
         if !self.alive() {
             return false;
@@ -214,6 +230,7 @@ impl BindHost for SimHost {
             paired_at,
             auto_pair_enabled,
             fleet,
+            fleet_channel,
         );
         let name = rig.name;
         g.log(format!("{name} persists the pair state"));

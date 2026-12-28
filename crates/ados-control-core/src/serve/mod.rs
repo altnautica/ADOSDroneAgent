@@ -68,6 +68,7 @@ mod edge;
 mod edge_util;
 mod listener;
 pub mod proxy_protocol;
+mod station;
 mod ws_ticket;
 
 #[cfg(test)]
@@ -76,6 +77,7 @@ use edge::{tcp_edge, EdgeAuth};
 pub use listener::{bind_proxy_protocol, bind_tcp, serve_proxy_protocol, serve_tcp, BindScope};
 #[cfg(unix)]
 pub use listener::{bind_unix, serve_unix};
+use station::{station_edge, StationEdge};
 pub use ws_ticket::MEDIA_SESSION_QUERY_KEY;
 use ws_ticket::*;
 
@@ -366,10 +368,15 @@ fn reject_response(status: StatusCode, field: BodyField, message: &str) -> Respo
 /// outer router that carries [`tcp_edge`]. A layer on a router runs after that
 /// router has matched a route, so the edge has to sit outside the router it
 /// guards for its canonical request target to be the one that is routed.
+/// [`station_edge`] sits outside that one: it turns the ground station's ticket
+/// into the credential `tcp_edge` reads, and proves every answer, a refusal
+/// included.
 fn edge_router(router: Router, edge: EdgeAuth) -> Router {
+    let station = StationEdge::new(Arc::clone(&edge.pairing));
     Router::new()
         .fallback_service(router)
         .layer(middleware::from_fn_with_state(edge, tcp_edge))
+        .layer(middleware::from_fn_with_state(station, station_edge))
 }
 
 /// Build the LAN-edge app: the same Router wrapped with the rate-limit + auth
@@ -390,6 +397,7 @@ pub fn tcp_app(
     let edge = EdgeAuth {
         pairing,
         rate: Arc::new(RateLimiter::default_control()),
+        proven_rate: Arc::new(RateLimiter::default_proven()),
         proxied,
         dashboard_pin,
         mcp_tokens,

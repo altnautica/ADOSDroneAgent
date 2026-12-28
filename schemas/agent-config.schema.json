@@ -192,6 +192,7 @@
       "type": "object"
     },
     "CameraConfig": {
+      "description": "The primary camera. ``width`` / ``height`` / ``fps`` / ``bitrate_kbps`` are\nthe ``main`` video tier; the lower tiers (``grid``, ``low``, ``thumb``) are\nfixed and need no setting.",
       "properties": {
         "bitrate_kbps": {
           "default": 4000,
@@ -246,7 +247,8 @@
           "type": "integer",
           "x-reboot": true,
           "x-restart": [
-            "ados-video"
+            "ados-video",
+            "ados-vision"
           ]
         },
         "height": {
@@ -257,7 +259,8 @@
           "type": "integer",
           "x-reboot": true,
           "x-restart": [
-            "ados-video"
+            "ados-video",
+            "ados-vision"
           ]
         },
         "hflip": {
@@ -266,7 +269,8 @@
           "type": "boolean",
           "x-reboot": true,
           "x-restart": [
-            "ados-video"
+            "ados-video",
+            "ados-vision"
           ]
         },
         "keyframe_interval": {
@@ -301,7 +305,8 @@
           "type": "integer",
           "x-reboot": true,
           "x-restart": [
-            "ados-video"
+            "ados-video",
+            "ados-vision"
           ]
         },
         "source": {
@@ -310,17 +315,9 @@
           "type": "string",
           "x-reboot": true,
           "x-restart": [
-            "ados-video"
+            "ados-video",
+            "ados-vision"
           ]
-        },
-        "thumbnail": {
-          "$ref": "#/$defs/CameraThumbnailProfile",
-          "default": {
-            "bitrate_kbps": 50,
-            "fps": 1,
-            "height": 180,
-            "width": 320
-          }
         },
         "vflip": {
           "default": false,
@@ -328,7 +325,8 @@
           "type": "boolean",
           "x-reboot": true,
           "x-restart": [
-            "ados-video"
+            "ados-video",
+            "ados-vision"
           ]
         },
         "width": {
@@ -339,7 +337,8 @@
           "type": "integer",
           "x-reboot": true,
           "x-restart": [
-            "ados-video"
+            "ados-video",
+            "ados-vision"
           ]
         }
       },
@@ -347,7 +346,7 @@
       "type": "object"
     },
     "CameraLeg": {
-      "description": "One entry of the top-level ``cameras`` list \u2014 one physical camera. The\nvideo pipeline serves each as its own mediamtx path (and\n``:8889/<id>/whep``); an absent list falls back to the single\n``video.camera`` block. The primary leg is always served at the fixed\n``main`` path; secondary legs keep their ids.\n\n``id`` is the leg's immutable logical identity; ``source`` is its current\nlocator; ``match`` re-pins ``source`` \u2192 ``id`` across a device rename.\n``role`` is the rig role (``front_left``, ``front_right``, ``left``,\n``right``, ``down``, ``up``, ``back``, ``nav``, ``texture``, ``primary``) or\na stream label; ``primary`` (else the first leg) is the transport primary\n(the fixed ``main`` path / WFB / cloud). ``purpose`` is the consumer plane a\nplugin binds to. The management fields (``name`` / ``orientation`` /\n``purpose`` / ``enabled`` / ``owner`` / ``fov_deg`` / ``mount_pitch_deg`` /\n``calibration`` / ``match``) are metadata surfaced through the camera\nroster; the encode + radio pipeline reads none of them.\n\n``capture: true`` hands the camera to the vision engine, the only process\nthat then opens ``source`` (a V4L2 device or an ``rtsp://`` URL); the video\npipeline encodes its frames off the frame bus instead. Mirrors the Rust\n``CameraLeg`` (video) and ``CaptureCamera`` (vision).",
+      "description": "One entry of the top-level ``cameras`` list \u2014 one physical camera. The\nvideo pipeline serves each as its own mediamtx path (and\n``:8889/<id>/whep``); an absent list falls back to the single\n``video.camera`` block. The primary leg is always served at the fixed\n``main`` path; secondary legs keep their ids.\n\n``id`` is the leg's immutable logical identity; ``source`` is its current\nlocator; ``match`` re-pins ``source`` \u2192 ``id`` across a device rename.\n``role`` is the rig role (``front_left``, ``front_right``, ``left``,\n``right``, ``down``, ``up``, ``back``, ``nav``, ``texture``, ``primary``) or\na stream label; ``primary`` (else the first leg) is the transport primary\n(the fixed ``main`` path / WFB / cloud). ``purpose`` is the consumer plane a\nplugin binds to. The management fields (``name`` / ``orientation`` /\n``purpose`` / ``enabled`` / ``owner`` / ``fov_deg`` / ``mount_pitch_deg`` /\n``calibration`` / ``match``) are metadata surfaced through the camera\nroster; the encode + radio pipeline reads none of them.\n\n``capture: true`` hands the camera to the vision engine, the only process\nthat then opens ``source`` (a V4L2 device, an ``rtsp://`` URL, or a\nRaspberry Pi ribbon camera as ``csi`` / ``csi:<n>``); the video\npipeline encodes its frames off the frame bus instead, or opens the camera\nitself on a node where the engine does not run or cannot take it. A captured\nribbon camera listed as the primary takes every picture setting it leaves\nout from ``video.camera``. Mirrors the Rust\n``CameraLeg`` (video) and ``CaptureCamera`` (vision).",
       "properties": {
         "bitrate_kbps": {
           "default": 4000,
@@ -655,57 +654,6 @@
         }
       },
       "title": "CameraMatch",
-      "type": "object"
-    },
-    "CameraThumbnailProfile": {
-      "description": "The non-hero encoder profile \u2014 what a drone streams while some OTHER\ndrone holds the operator's attention.\n\nADOS runs a whole fleet on ONE 20 MHz channel, so video is allocated by\nattention: exactly one drone is the \"hero\" and encodes at the full\n``CameraConfig`` settings (1280x720 / 30 fps / 4000 kbps); every other\nregistered drone drops to this profile. Both ride the existing p0 pipeline\nand the existing ``wfb_tx`` \u2014 switching restarts only the encoder, it adds\nno radio port, no second encoder process and no ground-side receiver.\n\nThe measured airtime arithmetic these numbers exist to satisfy (bench:\nch149, 20 MHz, MCS 1, 13.0 Mbps PHY):\n\n* 1 hero  = 4.165 Mbps payload x 1.5 FEC = 6.25 Mbps on air = **48%**\n* 1 control-only drone (telemetry + aux) = **2.4%**\n* 1 thumbnail's video = **~0.4%**\n\nSo 1 hero + 23 thumbnails = 48 + 23*0.4 + 23*2.4 = **~112% at MCS 1** \u2014\nstill over the channel. Committed fleet size at MCS 1 alone is **8**\n(1 hero + 7 thumbnails = ~68%). Reaching 24 requires the adaptive-MCS\nladder: at MCS 3 (26.0 Mbps) the same 24-drone fleet lands at ~56%.\nDo not read \"24 drones\" as a supported MCS-1 configuration.\n\nMirrors the Rust ``CameraProfile`` in ``ados-video/src/config.rs``.",
-      "properties": {
-        "bitrate_kbps": {
-          "default": 50,
-          "maximum": 4294967295,
-          "minimum": 0,
-          "title": "Bitrate Kbps",
-          "type": "integer",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-video"
-          ]
-        },
-        "fps": {
-          "default": 1,
-          "maximum": 4294967295,
-          "minimum": 0,
-          "title": "Fps",
-          "type": "integer",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-video"
-          ]
-        },
-        "height": {
-          "default": 180,
-          "maximum": 4294967295,
-          "minimum": 0,
-          "title": "Height",
-          "type": "integer",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-video"
-          ]
-        },
-        "width": {
-          "default": 320,
-          "maximum": 4294967295,
-          "minimum": 0,
-          "title": "Width",
-          "type": "integer",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-video"
-          ]
-        }
-      },
-      "title": "CameraThumbnailProfile",
       "type": "object"
     },
     "ClockConfig": {
@@ -1051,6 +999,63 @@
         }
       },
       "title": "FcSensorsConfig",
+      "type": "object"
+    },
+    "FleetConfig": {
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/FleetPolicyConfig",
+          "default": {
+            "busy_high_pct": 70,
+            "busy_low_pct": 50,
+            "grid_tier": "grid",
+            "max_focus": 4
+          }
+        }
+      },
+      "title": "FleetConfig",
+      "type": "object"
+    },
+    "FleetPolicyConfig": {
+      "description": "The rules the ground station's video quality controller follows.\n\nEvery drone streams at ``grid_tier``. A drone someone is focused on is\nalso watched at full quality, up to ``max_focus`` drones at once. A hotspot\nwhose channel stays busier than ``busy_high_pct`` lowers the drones on it\nthat nobody is focused on, one tier at a time, and raises them again once\nit stays quieter than ``busy_low_pct``. Read on every pass, so a change\napplies at once.",
+      "properties": {
+        "busy_high_pct": {
+          "default": 70,
+          "description": "Percent of time the hotspot's channel is busy.",
+          "maximum": 100,
+          "minimum": 2,
+          "title": "Lower quality above this airtime",
+          "type": "integer"
+        },
+        "busy_low_pct": {
+          "default": 50,
+          "description": "Percent of time the hotspot's channel is busy.",
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Raise quality below this airtime",
+          "type": "integer"
+        },
+        "grid_tier": {
+          "default": "grid",
+          "description": "What every drone streams while nobody is focused on it.",
+          "enum": [
+            "thumb",
+            "low",
+            "grid"
+          ],
+          "title": "Video wall quality",
+          "type": "string"
+        },
+        "max_focus": {
+          "default": 4,
+          "description": "One more takes the place of the drone focused longest.",
+          "maximum": 24,
+          "minimum": 1,
+          "title": "Drones in focus at once",
+          "type": "integer"
+        }
+      },
+      "title": "FleetPolicyConfig",
       "type": "object"
     },
     "FlowMountConfig": {
@@ -1434,52 +1439,112 @@
     },
     "HotspotConfig": {
       "properties": {
-        "channel": {
-          "default": 6,
-          "maximum": 196,
-          "minimum": 1,
-          "title": "Channel",
-          "type": "integer",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-uplink-router"
-          ]
-        },
         "enabled": {
           "default": false,
           "title": "Enabled",
           "type": "boolean"
         },
-        "interface": {
-          "default": "",
-          "title": "Interface",
-          "type": "string",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-uplink-router"
-          ]
-        },
         "password": {
           "default": "",
           "title": "Password",
           "type": "string",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-uplink-router"
-          ],
           "x-secret": true
+        },
+        "radios": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HotspotRadioConfig"
+          },
+          "title": "Hotspot radios",
+          "type": "array"
         },
         "ssid": {
           "default": "ADOS-{device_id}",
           "title": "Ssid",
-          "type": "string",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-uplink-router"
-          ]
+          "type": "string"
         }
       },
       "title": "HotspotConfig",
+      "type": "object"
+    },
+    "HotspotRadioConfig": {
+      "description": "One radio of the hotspot. Every radio uses the hotspot's name and\npassphrase, so a client moves between them on its own.",
+      "properties": {
+        "channel": {
+          "description": "1 to 13, 36 to 48, or 149 to 165.",
+          "enum": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            36,
+            40,
+            44,
+            48,
+            149,
+            153,
+            157,
+            161,
+            165
+          ],
+          "title": "Channel",
+          "type": "integer"
+        },
+        "id": {
+          "description": "1 to 8 lowercase letters and digits, different on every radio.",
+          "pattern": "^[a-z0-9]{1,8}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "match": {
+          "default": "",
+          "description": "The adapter's MAC address or the USB port it is plugged into (1-1.2). Empty takes the next free adapter.",
+          "title": "Wi-Fi adapter",
+          "type": "string"
+        },
+        "max_stations": {
+          "default": 15,
+          "description": "One more is turned away and joins another radio.",
+          "maximum": 128,
+          "minimum": 1,
+          "title": "Most clients",
+          "type": "integer"
+        },
+        "standard": {
+          "default": "ac",
+          "enum": [
+            "n",
+            "ac",
+            "ax"
+          ],
+          "title": "Wi-Fi standard",
+          "type": "string"
+        },
+        "width_mhz": {
+          "default": 80,
+          "enum": [
+            20,
+            40,
+            80
+          ],
+          "title": "Channel width (MHz)",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "channel"
+      ],
+      "title": "HotspotRadioConfig",
       "type": "object"
     },
     "JanitorCapsConfig": {
@@ -2425,10 +2490,9 @@
         "hotspot": {
           "$ref": "#/$defs/HotspotConfig",
           "default": {
-            "channel": 6,
             "enabled": false,
-            "interface": "",
             "password": "",
+            "radios": [],
             "ssid": "ADOS-{device_id}"
           }
         },
@@ -2868,7 +2932,7 @@
       "type": "object"
     },
     "RadioAdapterEntry": {
-      "description": "One WFB adapter role assignment (``radio.adapters[]``).\n\n``role`` is ``rxtx`` (receives and carries the transmit lanes), ``rx``\n(receives only), ``tx`` (transmits only), ``mesh`` (left out of WFB for\nthe mesh carrier), ``survey`` (measures channel activity for the hop target\non the userspace radio driver) or ``idle`` (left untouched). ``antenna`` is a free-form label surfaced per adapter.",
+      "description": "One WFB adapter role assignment (``radio.adapters[]``).\n\n``role`` is ``rxtx`` (receives and carries the transmit lanes), ``rx``\n(receives only), ``tx`` (transmits only), ``mesh`` (left out of WFB for\nthe mesh carrier), ``survey`` (measures channel activity for the hop target\non the userspace radio driver) or ``idle`` (left untouched). ``antenna`` is\na free-form label surfaced per adapter. ``group`` puts the adapter on one\nradio group (``radio.groups[].id``); ``None`` pairs it automatically.",
       "properties": {
         "antenna": {
           "anyOf": [
@@ -2881,6 +2945,24 @@
           ],
           "default": null,
           "title": "Antenna"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "enum": [
+                "g1",
+                "g2",
+                "g3",
+                "g4"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
         },
         "match": {
           "$ref": "#/$defs/RadioAdapterMatch",
@@ -2970,6 +3052,18 @@
             "tx_power_dbm": null
           }
         },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/RadioGroup"
+          },
+          "title": "Groups",
+          "type": "array",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
+        },
         "tunnel": {
           "$ref": "#/$defs/TunnelConfig",
           "default": {
@@ -2980,6 +3074,49 @@
         }
       },
       "title": "RadioConfig",
+      "type": "object"
+    },
+    "RadioGroup": {
+      "description": "One radio group of a ground station (``radio.groups[]``): a WFB channel\nand the adapters tuned to it. ``channel: null`` puts ``g1`` on the station's\nown channel, ``video.wfb.channel``; every other group needs one.",
+      "properties": {
+        "channel": {
+          "anyOf": [
+            {
+              "enum": [
+                36,
+                40,
+                44,
+                48,
+                149,
+                153,
+                157,
+                161,
+                165
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channel"
+        },
+        "id": {
+          "enum": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "RadioGroup",
       "type": "object"
     },
     "RangefinderMountConfig": {
@@ -3785,12 +3922,6 @@
             "passthrough": false,
             "rotation": 0,
             "source": "csi",
-            "thumbnail": {
-              "bitrate_kbps": 50,
-              "fps": 1,
-              "height": 180,
-              "width": 320
-            },
             "vflip": false,
             "width": 1280
           }
@@ -3878,6 +4009,7 @@
             "dfs_allowed": false,
             "fec_k": 8,
             "fec_n": 12,
+            "fleet_channel": null,
             "fleet_id": 1,
             "fleet_slot": 0,
             "hop_loss_threshold_percent": 10.0,
@@ -4906,6 +5038,20 @@
             "ados-wfb-rx"
           ]
         },
+        "fleet_channel": {
+          "anyOf": [
+            {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fleet Channel"
+        },
         "fleet_id": {
           "default": 1,
           "maximum": 65535,
@@ -5366,6 +5512,17 @@
         "mdns_enabled": true
       }
     },
+    "fleet": {
+      "$ref": "#/$defs/FleetConfig",
+      "default": {
+        "policy": {
+          "busy_high_pct": 70,
+          "busy_low_pct": 50,
+          "grid_tier": "grid",
+          "max_focus": 4
+        }
+      }
+    },
     "gnss": {
       "$ref": "#/$defs/GnssConfig"
     },
@@ -5504,10 +5661,9 @@
       "$ref": "#/$defs/NetworkConfig",
       "default": {
         "hotspot": {
-          "channel": 6,
           "enabled": false,
-          "interface": "",
           "password": "",
+          "radios": [],
           "ssid": "ADOS-{device_id}"
         },
         "mac_pin": {
@@ -5589,6 +5745,24 @@
           "relay_role": "none",
           "tx_power_dbm": null
         },
+        "groups": [
+          {
+            "channel": null,
+            "id": "g1"
+          },
+          {
+            "channel": 153,
+            "id": "g2"
+          },
+          {
+            "channel": 161,
+            "id": "g3"
+          },
+          {
+            "channel": 165,
+            "id": "g4"
+          }
+        ],
         "tunnel": {
           "command_enabled": false,
           "enabled": false,
@@ -5727,12 +5901,6 @@
           "passthrough": false,
           "rotation": 0,
           "source": "csi",
-          "thumbnail": {
-            "bitrate_kbps": 50,
-            "fps": 1,
-            "height": 180,
-            "width": 320
-          },
           "vflip": false,
           "width": 1280
         },
@@ -5785,6 +5953,7 @@
           "dfs_allowed": false,
           "fec_k": 8,
           "fec_n": 12,
+          "fleet_channel": null,
           "fleet_id": 1,
           "fleet_slot": 0,
           "hop_loss_threshold_percent": 10.0,

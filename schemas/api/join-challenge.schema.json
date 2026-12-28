@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What the ground station answers a `GET` of [`super::JOIN_ROUTE`] with: the\nvalue the caller's next join has to be sealed under. It is good for one join\nfrom the address that asked, for a few seconds.",
+  "properties": {
+    "challenge": {
+      "type": "string"
+    },
+    "v": {
+      "description": "[`super::JOIN_FILE_VERSION`].",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "v",
+    "challenge"
+  ],
+  "title": "JoinChallenge",
+  "type": "object"
+}

@@ -29,6 +29,7 @@ per-domain files alongside this barrel:
   :class:`SwarmSeparationConfig`, :class:`SwarmTasksConfig`,
   :class:`UiConfig`
 * ``ground_station.py`` — ground-station-profile-only models
+* ``fleet.py`` — :class:`FleetConfig`, :class:`FleetPolicyConfig`
 * ``root.py`` — :class:`ADOSConfig` (top-level)
 * ``_migrators.py`` — pure in-memory legacy normalisers + ``_deep_merge``
 * ``_lock.py`` — the reader/writer flock shared with the native writers
@@ -56,6 +57,7 @@ from .api import ApiConfig
 from .battery import BatteryConfig
 from .clock import ClockConfig, ClockSimConfig
 from .cloud import CloudflareTunnelConfig, RemoteAccessConfig
+from .fleet import FleetConfig, FleetPolicyConfig
 from .gnss import (
     GnssBaseConfig,
     GnssConfig,
@@ -74,6 +76,7 @@ from .host import HostConfig
 from .mavlink import EndpointConfig, MavlinkConfig
 from .network import (
     HotspotConfig,
+    HotspotRadioConfig,
     NetworkConfig,
     RegulatoryConfig,
 )
@@ -139,6 +142,7 @@ __all__ = [
     "VideoConfig",
     # network
     "HotspotConfig",
+    "HotspotRadioConfig",
     "NetworkConfig",
     "RegulatoryConfig",
     # radio
@@ -176,6 +180,9 @@ __all__ = [
     "MeshConfig",
     "WfbReceiverConfig",
     "WfbRelayConfig",
+    # fleet
+    "FleetConfig",
+    "FleetPolicyConfig",
     # host
     "HostConfig",
 ]

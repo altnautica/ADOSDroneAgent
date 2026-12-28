@@ -18,14 +18,34 @@
 //! time it reads it, so a burst from the source is spaced back out instead of
 //! reaching the viewer bunched. Frames that never reach the pipe are counted
 //! ([`FeedStats`]) and published in the pipeline sidecar.
+//!
+//! A pipe has one reader. The second encode of a dual-encode drone therefore
+//! names a reader of its own, `framebus://<camera_id>/grid`, and gets its own
+//! feed and pipe (`framebus-<camera_id>.grid.fifo`): one encoder stopping,
+//! restarting or falling behind never costs the other a frame.
 
 use std::path::PathBuf;
 
+use ados_link_model::encoder::GRID_PATH;
 use ados_protocol::framebus::FrameFormat;
 
-/// Run-dir file name of the named pipe a framebus leg's encoder reads.
-pub fn fifo_path(camera_id: &str) -> PathBuf {
-    ados_protocol::paths::run_dir().join(format!("framebus-{camera_id}.fifo"))
+/// The source of a second encoder reading the same camera as `source`.
+pub fn second_reader(source: &str) -> String {
+    format!("{source}/{GRID_PATH}")
+}
+
+/// Split a feed id, `<camera_id>` or `<camera_id>/<reader>`.
+pub fn split_feed(feed: &str) -> (&str, Option<&str>) {
+    match feed.split_once('/') {
+        Some((camera, reader)) => (camera, Some(reader)),
+        None => (feed, None),
+    }
+}
+
+/// Run-dir file name of the named pipe the encoder reading `feed` opens.
+pub fn fifo_path(feed: &str) -> PathBuf {
+    let stem = feed.replace('/', ".");
+    ados_protocol::paths::run_dir().join(format!("framebus-{stem}.fifo"))
 }
 
 /// The vision engine's frame-descriptor broadcast socket.
@@ -50,6 +70,10 @@ pub fn gst_raw_format(format: FrameFormat) -> &'static str {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct FeedStats {
     pub camera_id: String,
+    /// The media path fed when it is not the camera's own: `grid` for the second
+    /// encode of a dual-encode drone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     /// Frames written whole to the encoder's pipe.
     pub frames_written: u64,
     /// Frames of this camera that never reached the pipe, counted from the
@@ -73,7 +97,7 @@ mod pace;
 #[cfg(target_os = "linux")]
 pub use feed::{FeedSpec, FramebusFeed};
 
-/// The feeds a node runs: one per captured camera an encoder reads.
+/// The feeds a node runs, by feed id: one per encoder reading the frame bus.
 #[derive(Default)]
 pub struct Feeds {
     #[cfg(target_os = "linux")]
@@ -81,7 +105,7 @@ pub struct Feeds {
 }
 
 impl Feeds {
-    /// Run exactly one feed per `(camera_id, raw input)` in `want`. A feed whose
+    /// Run exactly one feed per `(feed id, raw input)` in `want`. A feed whose
     /// geometry changed is restarted; a feed no longer wanted stops.
     pub fn reconcile(&mut self, want: &[(String, crate::encoder::RawInput)]) {
         #[cfg(target_os = "linux")]
@@ -101,11 +125,11 @@ impl Feeds {
                 let spec = FeedSpec::new(id, raw.format, raw.width, raw.height, raw.fps);
                 match FramebusFeed::spawn(spec) {
                     Ok(feed) => {
-                        tracing::info!(camera = %id, "framebus_feed_started");
+                        tracing::info!(feed = %id, "framebus_feed_started");
                         self.running.insert(id.clone(), feed);
                     }
                     Err(e) => {
-                        tracing::warn!(camera = %id, error = %e, "framebus_feed_start_failed")
+                        tracing::warn!(feed = %id, error = %e, "framebus_feed_start_failed")
                     }
                 }
             }
@@ -116,17 +140,17 @@ impl Feeds {
         }
     }
 
-    /// Give the encoder about to read `camera_id`'s pipe a fresh one (see
-    /// [`FramebusFeed::renew`]). A camera with no feed is a no-op.
-    pub fn renew(&self, camera_id: &str) {
+    /// Give the encoder about to read `feed_id`'s pipe a fresh one (see
+    /// [`FramebusFeed::renew`]). An id with no feed is a no-op.
+    pub fn renew(&self, feed_id: &str) {
         #[cfg(target_os = "linux")]
-        if let Some(feed) = self.running.get(camera_id) {
+        if let Some(feed) = self.running.get(feed_id) {
             if let Err(e) = feed.renew() {
-                tracing::warn!(camera = %camera_id, error = %e, "framebus_fifo_renew_failed");
+                tracing::warn!(feed = %feed_id, error = %e, "framebus_fifo_renew_failed");
             }
         }
         #[cfg(not(target_os = "linux"))]
-        let _ = camera_id;
+        let _ = feed_id;
     }
 
     /// Move every feed onto a fresh pipe before the encoders reading them are
@@ -140,12 +164,13 @@ impl Feeds {
         }
     }
 
-    /// Every running feed's counters, ordered by camera id.
+    /// Every running feed's counters, ordered by camera id, the camera's own
+    /// path first.
     pub fn stats(&self) -> Vec<FeedStats> {
         #[cfg(target_os = "linux")]
         {
             let mut out: Vec<FeedStats> = self.running.values().map(FramebusFeed::stats).collect();
-            out.sort_by(|a, b| a.camera_id.cmp(&b.camera_id));
+            out.sort_by(|a, b| (&a.camera_id, &a.output).cmp(&(&b.camera_id, &b.output)));
             out
         }
         #[cfg(not(target_os = "linux"))]

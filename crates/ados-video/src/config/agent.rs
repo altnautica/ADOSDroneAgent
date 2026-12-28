@@ -117,12 +117,23 @@ impl AgentVideoConfig {
         ados_config::write_config_status("video", cfg_err.as_deref());
         // `agent.profile` is canonical; `video.profile` is an optional override.
         let profile = raw.video.profile.or(raw.agent.profile);
+        let mut cameras = super::legs::legs_from(&text);
+        // No vision engine on this node, so nothing would ever publish a
+        // captured camera's frames: the pipeline opens those cameras itself.
+        if cameras.iter().any(|c| c.capture)
+            && !ados_config::vision::engine_runs(path, &ados_config::profile_conf_path())
+        {
+            tracing::info!("captured_cameras_opened_directly: no vision engine on this node");
+            for camera in &mut cameras {
+                camera.capture = false;
+            }
+        }
         AgentVideoConfig {
             mode: raw.video.mode,
             profile,
             wfb: raw.video.wfb,
             vision: raw.video.vision,
-            cameras: super::legs::legs_from(&text),
+            cameras,
             recording: raw.video.recording,
             clock_feed: ados_time::plugin_feed(&ados_config::simulation::read_gate_from(&text))
                 .map(|_| ados_time::relay_socket(&ados_protocol::paths::run_dir())),
@@ -170,7 +181,7 @@ impl AgentVideoConfig {
                 vflip: camera.vflip,
                 encoder: camera.encoder.clone(),
                 keyframe_interval: camera.keyframe_interval,
-                framebus_format: None,
+                framebus_input: None,
             }];
         };
         self.cameras
@@ -179,6 +190,7 @@ impl AgentVideoConfig {
             .filter(|(i, c)| *i == primary_idx || c.enabled)
             .map(|(i, c)| {
                 let is_primary = i == primary_idx;
+                let (rotation, hflip, vflip) = c.encoder_orientation();
                 let is_network_pull = !is_primary && c.network_source().is_some();
                 // Keep the leg's DECLARED role (e.g. "eo") so the GCS label map
                 // resolves; a primary named "main" still reads as "EO Zoom". Fall
@@ -206,12 +218,17 @@ impl AgentVideoConfig {
                     height: c.height,
                     fps: c.fps,
                     bitrate_kbps: c.bitrate_kbps,
-                    rotation: c.rotation,
-                    hflip: c.hflip,
-                    vflip: c.vflip,
+                    rotation,
+                    hflip,
+                    vflip,
                     encoder: c.encoder.clone(),
                     keyframe_interval: c.keyframe_interval,
-                    framebus_format: c.capture.then(|| c.format.frame_format()),
+                    framebus_input: c.capture.then(|| crate::encoder::RawInput {
+                        format: c.format.frame_format(),
+                        width: c.width,
+                        height: c.height,
+                        fps: c.fps,
+                    }),
                 }
             })
             .collect()
@@ -254,12 +271,12 @@ pub(crate) fn primary_leg_index(cameras: &[CameraLeg]) -> Option<usize> {
 /// for a captured leg) and encode-plane
 /// keys (codec, geometry, fps, bitrate, orientation, encoder override,
 /// keyframe interval) replace the block's, so an edit to the primary leg
-/// reaches the primary encoder. The block's `thumbnail` profile stays: the
-/// non-hero attention profile is a node setting, not a per-leg one.
+/// reaches the primary encoder.
 pub(super) fn primary_camera_from(cameras: &[CameraLeg], camera: CameraConfig) -> CameraConfig {
     let Some(leg) = primary_leg_index(cameras).map(|i| &cameras[i]) else {
         return camera;
     };
+    let (rotation, hflip, vflip) = leg.encoder_orientation();
     CameraConfig {
         source: leg.pipeline_source(),
         codec: leg.codec.clone(),
@@ -267,10 +284,9 @@ pub(super) fn primary_camera_from(cameras: &[CameraLeg], camera: CameraConfig) -
         height: leg.height,
         fps: leg.fps,
         bitrate_kbps: leg.bitrate_kbps,
-        thumbnail: camera.thumbnail,
-        rotation: leg.rotation,
-        hflip: leg.hflip,
-        vflip: leg.vflip,
+        rotation,
+        hflip,
+        vflip,
         encoder: leg.encoder.clone(),
         keyframe_interval: leg.keyframe_interval,
         passthrough: camera.passthrough,

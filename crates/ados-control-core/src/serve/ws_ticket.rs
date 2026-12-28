@@ -28,6 +28,19 @@ pub(super) fn native_ws_ticket_admits(
         .is_ok()
 }
 
+/// Whether a WebSocket upgrade aimed at a linked drone offers a ticket. This
+/// node cannot check it here: the drone minted it under its own key.
+pub(super) fn offers_drone_ticket(
+    method: &http::Method,
+    headers: &http::HeaderMap,
+    path: &str,
+) -> bool {
+    method == http::Method::GET
+        && crate::mcp::relay_proxy_inner_path(path).is_some()
+        && crate::proxy::is_websocket_upgrade(headers)
+        && offered_ticket(headers).is_some()
+}
+
 /// The ticket a WebSocket handshake offers: the entry after the
 /// `ados-ws-ticket` marker in its `Sec-WebSocket-Protocol` list (comma-joined
 /// within one header and/or split across several; a ticket has no comma).
@@ -90,25 +103,6 @@ pub(crate) fn session_token_from_query(query: Option<&str>) -> Option<String> {
         if k != MEDIA_SESSION_QUERY_KEY || v.is_empty() {
             return None;
         }
-        percent_decode_once(v)
+        ados_protocol::ws_ticket::percent_decode_once(v)
     })
-}
-
-/// Decode `%XX` escapes once. `None` on a malformed escape or non-UTF-8 result.
-pub(super) fn percent_decode_once(value: &str) -> Option<String> {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = (*bytes.get(i + 1)? as char).to_digit(16)?;
-            let lo = (*bytes.get(i + 2)? as char).to_digit(16)?;
-            out.push((hi * 16 + lo) as u8);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }

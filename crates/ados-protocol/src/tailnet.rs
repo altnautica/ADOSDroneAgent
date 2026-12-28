@@ -165,7 +165,7 @@ mod tests {
         let arrival = Arrival {
             peer: Some(ip(peer)),
             local: Some(ip(local)),
-            on_lifeline_link: false,
+            lifeline_link: None,
         };
         classify_caller(&arrival, |_| None, own)
     }
@@ -225,7 +225,7 @@ mod tests {
         let arrival = Arrival {
             peer: Some(ip("100.127.255.254")),
             local: Some(own[0]),
-            on_lifeline_link: false,
+            lifeline_link: None,
         };
         let forwarded = |h: &str| (h == "x-forwarded-for").then_some(&b"203.0.113.7"[..]);
         assert_eq!(

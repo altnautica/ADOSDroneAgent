@@ -94,6 +94,11 @@ export function RfLinkCard() {
                   : t("cockpit.pair.off")}
             </span>
           </div>
+        ) : rf.data?.awaiting_drone ? (
+          <div className="flex flex-col items-start gap-1">
+            <Badge variant="success">{t("cockpit.pair.awaitingDrone")}</Badge>
+            <p className="text-xs text-muted-foreground">{t("cockpit.pair.awaitingDroneNote")}</p>
+          </div>
         ) : (
           <Badge variant="neutral">{t("cockpit.pair.noDrone", { peer })}</Badge>
         )}

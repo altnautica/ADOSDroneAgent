@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /fleet/rebalance` answer. Fields in sorted wire order.",
+  "properties": {
+    "moved": {
+      "description": "The drones that are moving.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "skipped_armed": {
+      "description": "The drones that would have moved but are armed.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "moved",
+    "skipped_armed"
+  ],
+  "title": "RebalanceResult",
+  "type": "object"
+}

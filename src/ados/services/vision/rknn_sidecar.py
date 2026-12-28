@@ -148,6 +148,18 @@ class RknnBackend:
             log.info("rknn_model_unloaded", model=req.model_id)
         return proto.ok_response(unloaded=model is not None)
 
+    def health(self) -> dict[str, Any]:
+        try:
+            self._import_runtime()
+        except RuntimeError as exc:
+            return proto.error_response(str(exc))
+        return proto.ok_response()
+
+    def close(self) -> None:
+        for model_id, model in self._models.items():
+            proto.release_runtime(model.runtime, log, model=model_id)
+        self._models.clear()
+
     def infer(self, req: proto.InferRequest) -> dict[str, Any]:
         model = self._models.get(req.model_id)
         if model is None:

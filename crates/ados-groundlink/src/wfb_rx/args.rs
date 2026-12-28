@@ -17,8 +17,8 @@ pub const DEFAULT_REG_DOMAIN: &str = "US";
 /// Per-slot loopback egress port for a drone's video (`wfb_rx -p 0`). The
 /// ground station runs one receiver per registered fleet slot, so each needs
 /// its own egress: N H.264 streams cannot share one UDP port — they would
-/// interleave into an undecodable mux. The fan-out reads the served
-/// slot's port.
+/// interleave into an undecodable mux. The ground media plane reads each
+/// of them. The port is the slot's own in every radio group.
 pub const fn video_rx_port(slot: u8) -> u16 {
     ados_link_model::config::VIDEO_RX_PORT_BASE + slot as u16
 }
@@ -37,16 +37,18 @@ pub const fn control_rx_port(slot: u8) -> u16 {
     ados_link_model::config::CONTROL_RX_PORT_BASE + slot as u16
 }
 
-/// GS tx-control loopback ingress (HopAck/Presence out over the air). NOT
-/// per-slot: the ground station runs exactly one control transmitter keyed to
-/// its own slot 0, which every drone in the fleet receives, so a fleet-wide
-/// control frame is one transmission rather than N.
+/// GS tx-control loopback ingress (HopAck/Presence out over the air) of a
+/// station with one radio group, and of the first of several (the others' are
+/// [`ados_link_model::config::control_uplink_port`]'s). NOT per-slot: a group
+/// runs exactly one control transmitter keyed to the ground's own slot 0, which
+/// every drone on its channel receives, so a control frame for all of them is
+/// one transmission rather than N.
 pub const TX_CONTROL_PORT: u16 = 5810;
 /// GS aux-uplink loopback ingress: whatever is written here is radiated on radio_id 3,
 /// the ground→drone half of the aux pair. It matches the drone's `aux_tx_port` default
 /// (the two rigs never share a host, so the same number on both sides is the symmetric
 /// choice, not a collision). NOT per-slot, for the same reason as [`TX_CONTROL_PORT`]:
-/// one uplink transmitter serves the whole fleet. Deliberately outside the per-slot
+/// one uplink transmitter serves every drone on its channel. Deliberately outside the per-slot
 /// receive span so the uplink ingress can never be fed by a downlink egress.
 pub const AUX_TX_PORT: u16 = 5602;
 // Kept as the DEFAULT only. `gs_aux_tx_args` takes the resolved value, because
@@ -162,8 +164,9 @@ pub fn gs_aux_rx_args(
 /// silently dropped.
 ///
 /// `link_id` is the ground station's own (`link_id(fleet_id, SLOT_GROUND)`).
-/// There is exactly ONE of these regardless of fleet size: every drone's aux
-/// receiver keys to slot 0, so a fleet-wide uplink is one transmission, not N.
+/// There is exactly ONE of these per radio group regardless of fleet size: every
+/// drone's aux receiver keys to slot 0, so an uplink for every drone on the
+/// channel is one transmission, not N.
 ///
 /// `aux_tx_port` is the operator-configured ingress, NOT a constant. It used to
 /// be the literal [`AUX_TX_PORT`] while the three processes that write into
@@ -223,19 +226,26 @@ pub fn gs_rx_control_args(
     )
 }
 
-/// GS tx-control `wfb_tx` args: radio_id 1, loopback ingress 5810, light FEC.
+/// GS tx-control `wfb_tx` args: radio_id 1, loopback ingress `control_port`
+/// ([`TX_CONTROL_PORT`] with one radio group), light FEC.
 ///
 /// `link_id` is the ground station's own. Like the aux uplink there is exactly
-/// ONE of these: a HopAck / PresenceBeacon reaches the whole fleet in one
-/// transmission.
-pub fn gs_tx_control_args(iface: &str, rx_key: &Path, mcs_index: u8, link_id: u32) -> Vec<String> {
+/// ONE of these per group: a HopAck / PresenceBeacon reaches every drone on the
+/// channel in one transmission.
+pub fn gs_tx_control_args(
+    iface: &str,
+    rx_key: &Path,
+    mcs_index: u8,
+    link_id: u32,
+    control_port: u16,
+) -> Vec<String> {
     vec![
         "-p".into(),
         "1".into(),
         "-i".into(),
         link_id.to_string(),
         "-u".into(),
-        TX_CONTROL_PORT.to_string(),
+        control_port.to_string(),
         "-K".into(),
         rx_key.to_string_lossy().into_owned(),
         "-k".into(),

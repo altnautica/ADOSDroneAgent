@@ -202,23 +202,12 @@ fn two_linked_slots_on_one_system_id_are_published_as_a_conflict() {
     cache.observe_system_id_at(3, 3, t0 + 1.0);
 
     let doc = cache.sidecar_payload(t0 + 2.0);
-    assert_eq!(doc["conflicting_system_ids"], json!([1]));
     let ids = slot_system_ids_from_sidecar(&doc, t0 + 2.0, 20.0);
-    assert_eq!(
-        ids.get(&1),
-        Some(&SlotSystemId {
-            fc_system_id: 1,
-            conflict: true
-        })
-    );
-    assert!(ids[&2].conflict);
-    assert_eq!(
-        ids.get(&3),
-        Some(&SlotSystemId {
-            fc_system_id: 3,
-            conflict: false
-        })
-    );
+    let seen: Vec<_> = ids
+        .iter()
+        .map(|(slot, s)| (*slot, s.fc_system_id, s.conflict))
+        .collect();
+    assert_eq!(seen, [(1, 1, true), (2, 1, true), (3, 3, false)]);
 }
 
 #[test]
@@ -229,7 +218,6 @@ fn a_slot_that_went_quiet_stops_holding_its_system_id() {
     let later = t0 + SYSTEM_ID_STALE_AFTER_S + 1.0;
     // A different aircraft now on id 1 is not in conflict with a silent slot.
     assert!(cache.observe_system_id_at(2, 1, later).is_empty());
-    assert!(cache.conflicting_system_ids(later).is_empty());
 
     // The reader re-ages rows too: a document read after its rows went
     // stale reports no identity rather than a frozen one.

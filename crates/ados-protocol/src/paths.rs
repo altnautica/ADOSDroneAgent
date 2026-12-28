@@ -124,6 +124,12 @@ pub const TUNNEL_CONFIG_JSON: &str = "tunnel-config.json";
 pub const TUNNEL_CONFIG_MAX_AGE_MS: u64 = 30000;
 pub const RELAYED_STATUS_JSON: &str = "relayed-status.json";
 pub const RELAYED_STATUS_MAX_AGE_MS: u64 = 20000;
+pub const FLEET_JOIN_JSON: &str = "fleet-join.json";
+pub const FLEET_JOIN_MAX_AGE_MS: u64 = 15000;
+pub const RADIO_GROUPS_JSON: &str = "radio-groups.json";
+pub const RADIO_GROUPS_MAX_AGE_MS: u64 = 5000;
+pub const FLEET_MEMBERS_JSON: &str = "fleet-members.json";
+pub const FLEET_MEMBERS_MAX_AGE_MS: u64 = 5000;
 pub const LINKED_PEERS_JSON: &str = "linked-peers.json";
 pub const MESH_STATE_JSON: &str = "mesh-state.json";
 pub const MESH_STATE_MAX_AGE_MS: u64 = 10000;
@@ -131,13 +137,12 @@ pub const WFB_RELAY_JSON: &str = "wfb-relay.json";
 pub const WFB_RELAY_MAX_AGE_MS: u64 = 10000;
 pub const WFB_RECEIVER_JSON: &str = "wfb-receiver.json";
 pub const WFB_RECEIVER_MAX_AGE_MS: u64 = 10000;
-pub const FLEET_HERO_JSON: &str = "fleet-hero.json";
 pub const CAMERA_STATE_JSON: &str = "camera-state.json";
 pub const CAMERA_STATE_MAX_AGE_MS: u64 = 300000;
 pub const CAMERAS_DISCOVERED_JSON: &str = "cameras-discovered.json";
 pub const VIDEO_STREAMS_JSON: &str = "video-streams.json";
 pub const VIDEO_STREAMS_MAX_AGE_MS: u64 = 20000;
-pub const VIDEO_PROFILE_JSON: &str = "video-profile.json";
+pub const VIDEO_TIER_JSON: &str = "video-tier.json";
 pub const CAMERA_USB_RECOVERY_JSON: &str = "camera-usb-recovery.json";
 pub const CAMERA_USB_RECOVERY_MAX_AGE_MS: u64 = 60000;
 pub const JANITOR_JSON: &str = "janitor.json";
@@ -175,6 +180,7 @@ pub const VISION_STATUS_JSON: &str = "vision-status.json";
 pub const VISION_STATUS_MAX_AGE_MS: u64 = 10000;
 pub const MISSION_MIRROR_JSON: &str = "mission-mirror.json";
 pub const PEER_BACKFILL_JSON: &str = "peer-backfill.json";
+pub const RADIO_HOME_JSON: &str = "radio-home.json";
 pub const GROUND_PRESENCE_LISTENER_JSON: &str = "ground-presence-listener.json";
 pub const RADIO_FLEET_APPLY_JSON: &str = "radio-fleet-apply.json";
 pub const GS_INPUT_STATE_JSON: &str = "gs-input-state.json";
@@ -186,6 +192,7 @@ pub const PROFILE_DETECT_JSON: &str = "profile-detect.json";
 
 // Socket file names.
 pub const AUX_RPC_RESPONSES_SOCK: &str = "aux-rpc-responses.sock";
+pub const FLEET_DETECTIONS_SOCK: &str = "fleet-detections.sock";
 pub const BUTTONS_SOCK: &str = "buttons.sock";
 pub const CAMERA_POSE_SOCK: &str = "camera-pose.sock";
 pub const CRSF_CMD_SOCK: &str = "crsf-cmd.sock";
@@ -251,15 +258,17 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "lora-beacons", path: "/run/ados/lora-beacons.json", max_age_ms: Some(10000), writer: "ados-lora" },
     SidecarPath { id: "tunnel-config", path: "/run/ados/tunnel-config.json", max_age_ms: Some(30000), writer: "ados-config-tunnel" },
     SidecarPath { id: "relayed-status", path: "/run/ados/relayed-status.json", max_age_ms: Some(20000), writer: "ados-groundlink" },
+    SidecarPath { id: "fleet-join", path: "/run/ados/fleet-join.json", max_age_ms: Some(15000), writer: "ados-supervisor" },
+    SidecarPath { id: "radio-groups", path: "/run/ados/radio-groups.json", max_age_ms: Some(5000), writer: "ados-groundlink" },
+    SidecarPath { id: "fleet-members", path: "/run/ados/fleet-members.json", max_age_ms: Some(5000), writer: "ados-control" },
     SidecarPath { id: "linked-peers", path: "/run/ados/linked-peers.json", max_age_ms: None, writer: "ados-groundlink" },
     SidecarPath { id: "mesh-state", path: "/run/ados/mesh-state.json", max_age_ms: Some(10000), writer: "ados-groundlink" },
     SidecarPath { id: "wfb-relay", path: "/run/ados/wfb-relay.json", max_age_ms: Some(10000), writer: "ados-groundlink" },
     SidecarPath { id: "wfb-receiver", path: "/run/ados/wfb-receiver.json", max_age_ms: Some(10000), writer: "ados-groundlink" },
-    SidecarPath { id: "fleet-hero", path: "/run/ados/fleet-hero.json", max_age_ms: None, writer: "ados-control" },
     SidecarPath { id: "camera-state", path: "/run/ados/camera-state.json", max_age_ms: Some(300000), writer: "ados-video" },
     SidecarPath { id: "cameras-discovered", path: "/run/ados/cameras-discovered.json", max_age_ms: None, writer: "ados-video" },
     SidecarPath { id: "video-streams", path: "/run/ados/video-streams.json", max_age_ms: Some(20000), writer: "ados-video" },
-    SidecarPath { id: "video-profile", path: "/run/ados/video-profile.json", max_age_ms: None, writer: "ados-video" },
+    SidecarPath { id: "video-tier", path: "/run/ados/video-tier.json", max_age_ms: None, writer: "ados-video" },
     SidecarPath { id: "camera-usb-recovery", path: "/run/ados/camera-usb-recovery.json", max_age_ms: Some(60000), writer: "ados-supervisor" },
     SidecarPath { id: "janitor", path: "/run/ados/janitor.json", max_age_ms: None, writer: "ados-supervisor" },
     SidecarPath { id: "pic-state", path: "/run/ados/pic-state.json", max_age_ms: Some(20000), writer: "ados-hid" },
@@ -287,6 +296,7 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "vision-status", path: "/run/ados/vision-status.json", max_age_ms: Some(10000), writer: "ados-vision" },
     SidecarPath { id: "mission-mirror", path: "/run/ados/mission-mirror.json", max_age_ms: None, writer: "ados-mavlink-router" },
     SidecarPath { id: "peer-backfill", path: "/run/ados/peer-backfill.json", max_age_ms: None, writer: "ados-radio" },
+    SidecarPath { id: "radio-home", path: "/run/ados/radio-home.json", max_age_ms: None, writer: "ados-radio" },
     SidecarPath { id: "ground-presence-listener", path: "/run/ados/ground-presence-listener.json", max_age_ms: None, writer: "ados-groundlink" },
     SidecarPath { id: "radio-fleet-apply", path: "/run/ados/radio-fleet-apply.json", max_age_ms: None, writer: "ados-control" },
     SidecarPath { id: "gs-input-state", path: "/run/ados/gs-input-state.json", max_age_ms: Some(3000), writer: "ados-hid" },
@@ -300,6 +310,7 @@ pub const SIDECARS: &[SidecarPath] = &[
 #[rustfmt::skip]
 pub const SOCKETS: &[SocketPath] = &[
     SocketPath { id: "aux-rpc-responses", path: "/run/ados/aux-rpc-responses.sock", owner: "ados-control", slow_client: None },
+    SocketPath { id: "fleet-detections", path: "/run/ados/fleet-detections.sock", owner: "ados-groundlink", slow_client: Some(SlowClient::Evict) },
     SocketPath { id: "buttons", path: "/run/ados/buttons.sock", owner: "ados-hid", slow_client: None },
     SocketPath { id: "camera-pose", path: "/run/ados/camera-pose.sock", owner: "ados-mavlink-router", slow_client: Some(SlowClient::Evict) },
     SocketPath { id: "crsf-cmd", path: "/run/ados/crsf-cmd.sock", owner: "ados-crsf", slow_client: None },
@@ -601,6 +612,21 @@ pub fn relayed_status_json() -> PathBuf {
     resolve("/run/ados/relayed-status.json")
 }
 
+/// `/run/ados/fleet-join.json`, resolved under [`run_dir`].
+pub fn fleet_join_json() -> PathBuf {
+    resolve("/run/ados/fleet-join.json")
+}
+
+/// `/run/ados/radio-groups.json`, resolved under [`run_dir`].
+pub fn radio_groups_json() -> PathBuf {
+    resolve("/run/ados/radio-groups.json")
+}
+
+/// `/run/ados/fleet-members.json`, resolved under [`run_dir`].
+pub fn fleet_members_json() -> PathBuf {
+    resolve("/run/ados/fleet-members.json")
+}
+
 /// `/run/ados/linked-peers.json`, resolved under [`run_dir`].
 pub fn linked_peers_json() -> PathBuf {
     resolve("/run/ados/linked-peers.json")
@@ -621,11 +647,6 @@ pub fn wfb_receiver_json() -> PathBuf {
     resolve("/run/ados/wfb-receiver.json")
 }
 
-/// `/run/ados/fleet-hero.json`, resolved under [`run_dir`].
-pub fn fleet_hero_json() -> PathBuf {
-    resolve("/run/ados/fleet-hero.json")
-}
-
 /// `/run/ados/camera-state.json`, resolved under [`run_dir`].
 pub fn camera_state_json() -> PathBuf {
     resolve("/run/ados/camera-state.json")
@@ -641,9 +662,9 @@ pub fn video_streams_json() -> PathBuf {
     resolve("/run/ados/video-streams.json")
 }
 
-/// `/run/ados/video-profile.json`, resolved under [`run_dir`].
-pub fn video_profile_json() -> PathBuf {
-    resolve("/run/ados/video-profile.json")
+/// `/run/ados/video-tier.json`, resolved under [`run_dir`].
+pub fn video_tier_json() -> PathBuf {
+    resolve("/run/ados/video-tier.json")
 }
 
 /// `/run/ados/camera-usb-recovery.json`, resolved under [`run_dir`].
@@ -771,6 +792,11 @@ pub fn peer_backfill_json() -> PathBuf {
     resolve("/run/ados/peer-backfill.json")
 }
 
+/// `/run/ados/radio-home.json`, resolved under [`run_dir`].
+pub fn radio_home_json() -> PathBuf {
+    resolve("/run/ados/radio-home.json")
+}
+
 /// `/run/ados/ground-presence-listener.json`, resolved under [`run_dir`].
 pub fn ground_presence_listener_json() -> PathBuf {
     resolve("/run/ados/ground-presence-listener.json")
@@ -809,6 +835,11 @@ pub fn profile_detect_json() -> PathBuf {
 /// `/run/ados/aux-rpc-responses.sock`, resolved under [`run_dir`].
 pub fn aux_rpc_responses_sock() -> PathBuf {
     resolve("/run/ados/aux-rpc-responses.sock")
+}
+
+/// `/run/ados/fleet-detections.sock`, resolved under [`run_dir`].
+pub fn fleet_detections_sock() -> PathBuf {
+    resolve("/run/ados/fleet-detections.sock")
 }
 
 /// `/run/ados/buttons.sock`, resolved under [`run_dir`].

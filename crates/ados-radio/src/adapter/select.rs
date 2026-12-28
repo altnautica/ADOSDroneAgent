@@ -74,8 +74,11 @@ impl DetectionOutcome {
 /// WiFi, WFB compatible, monitor capable). Interface names are not identities,
 /// so a pin that now names the onboard WiFi or a missing device is logged and
 /// ignored rather than put into monitor mode.
+///
+/// `in_use` are adapters another receive generation runs on right now: they are
+/// returned as they are, since setting monitor mode again would interrupt them.
 #[cfg(target_os = "linux")]
-pub async fn detect_all(override_iface: &str) -> DetectionOutcome {
+pub async fn detect_all(override_iface: &str, in_use: &[DetectedAdapter]) -> DetectionOutcome {
     let scanned = super::detect::detect_wfb_adapters().await;
     // Bench builds only: a pin on a `dummy` link joins the scan as an adapter
     // and then faces the same candidate gate and monitor-mode readback.
@@ -85,6 +88,10 @@ pub async fn detect_all(override_iface: &str) -> DetectionOutcome {
     let mut candidates = Vec::new();
     for adapter in injection_candidates(&scanned, override_iface) {
         let ifname = adapter.interface_name.clone();
+        if let Some(held) = in_use.iter().find(|a| a.ifname == ifname) {
+            candidates.push(held.clone());
+            continue;
+        }
         tracing::info!(
             interface = %ifname,
             chipset = %adapter.chipset,
@@ -106,8 +113,8 @@ pub async fn detect_all(override_iface: &str) -> DetectionOutcome {
             tracing::info!(interface = %ifname, chipset = %adapter.chipset, "wfb_adapter_verified");
         }
         candidates.push(DetectedAdapter {
-            mac: super::detect::mac_address(&ifname).await,
-            usb_path: super::detect::usb_path(&ifname).await,
+            mac: super::probe::mac_address(&ifname).await,
+            usb_path: super::probe::usb_path(&ifname).await,
             driver: adapter.driver.clone(),
             chipset: adapter.chipset.clone(),
             verified,
@@ -123,7 +130,7 @@ pub async fn detect_all(override_iface: &str) -> DetectionOutcome {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub async fn detect_all(_override_iface: &str) -> DetectionOutcome {
+pub async fn detect_all(_override_iface: &str, _in_use: &[DetectedAdapter]) -> DetectionOutcome {
     DetectionOutcome::default()
 }
 

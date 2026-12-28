@@ -108,8 +108,9 @@ TRAILING_JUNK = "/-_."
 # exists. Each entry is the normalised literal, and must still be a prefix of
 # something the agent serves.
 BASE_PREFIXES = {
-    # Android's ground-station base and the CLI's recording base.
+    # Android's ground-station and fleet bases and the CLI's recording base.
     "/api/v1/ground-station",
+    "/api/v1/ground-station/fleet",
     "/api/v1/ground-station/recording",
     # Mission Control's relayed-node base (per peer and bare).
     "/api/v1/ground-station/relay-proxy",

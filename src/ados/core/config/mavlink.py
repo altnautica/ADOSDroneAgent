@@ -103,8 +103,9 @@ class MavlinkConfig(BaseModel):
     # arbiter runs on a ground station only, so a drone write that turns this
     # on is refused; the installer turns it on for ground stations.
     injector_arbitration: bool = False
-    # Adopt the fleet slot's system id onto the flight controller when the
-    # ground station reports a collision. Read by the control front.
+    # Write the fleet slot's number to the flight controller as its MAVLink
+    # system id, while disarmed; it applies at the next restart. Joining a ground
+    # station's fleet turns it on, unless it was set. Read by the control front.
     adopt_slot_system_id: bool = False
     # Deliver flight-controller frames addressed to one system id only to the
     # endpoint that owns it, instead of to every client.

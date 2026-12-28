@@ -64,7 +64,7 @@ impl Recorded {
                 });
                 continue;
             }
-            if issue(&cmd).await || side_effects::best_effort(&cmd) {
+            if issue(&cmd).await {
                 continue;
             }
             if let Reply::Stored { failures, .. } = &mut reply {

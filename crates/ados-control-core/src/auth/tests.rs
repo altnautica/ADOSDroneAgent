@@ -245,6 +245,8 @@ fn is_public_is_exactly_the_exempt_paths() {
         "/api/version",
         "/api/pairing/info",
         "/api/pairing/claim",
+        // A drone joining over the hotspot holds no key yet.
+        "/api/v1/ground-station/fleet/join",
         // The dashboard-PIN gate a keyless off-box browser must reach.
         "/api/dashboard/pin/status",
         "/api/dashboard/pin/verify",
@@ -259,6 +261,7 @@ fn is_public_is_exactly_the_exempt_paths() {
         "/api/v1/pilot/stream",
         "/api/v1/fc-setup/stream",
         "/api/vision/detections/ws",
+        "/api/v1/ground-station/fleet/detections/ws",
         "/api/mavlink/ws",
         "/api/v1/setup/cloudflare/logs",
     ] {
@@ -269,6 +272,9 @@ fn is_public_is_exactly_the_exempt_paths() {
         "/api/status",
         "/api/command",
         "/api/pairing/unpair",
+        // Minting a join file, and the drones it admitted, are the operator's.
+        "/api/v1/ground-station/fleet/invite",
+        "/api/v1/ground-station/fleet/members",
         // PIN reset is NOT public — it stays behind the normal on-box/key gate.
         "/api/dashboard/pin/clear",
         "/v1/openapi.json",
@@ -496,6 +502,32 @@ fn the_reachable_callers_are_the_ones_a_fresh_device_is_reached_from() {
             );
         }
     }
+}
+
+/// A drone, or anyone with a join file, on the hotspot of an unpaired ground
+/// station: the public routes and nothing else without the PIN, the claim that
+/// hands out the station's key least of all.
+#[test]
+fn a_fleets_hotspot_gives_no_access_to_an_unpaired_station() {
+    use crate::auth::UnpairedDecision;
+    let decide =
+        |method: &http::Method, p| unpaired_decision(method, p, true, CallerClass::FleetHotspot);
+    let post = http::Method::POST;
+    for p in [
+        "/api/pairing/claim",
+        "/api/v1/ground-station/fleet/invite",
+        "/api/v1/ground-station/relay-proxy/drone-0001/api/config",
+        "/api/config",
+    ] {
+        assert_eq!(decide(&post, p), UnpairedDecision::RequirePin, "{p}");
+    }
+    for p in ["/api/pairing/info", ados_protocol::fleet_join::JOIN_ROUTE] {
+        assert_eq!(decide(&GET, p), UnpairedDecision::Allow, "{p}");
+    }
+    assert_eq!(
+        decide(&post, ados_protocol::fleet_join::JOIN_ROUTE),
+        UnpairedDecision::Allow
+    );
 }
 
 #[test]

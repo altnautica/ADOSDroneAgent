@@ -3,7 +3,8 @@
 // primary surface for a DISPLAY-ONLY ground operator with no keyboard/touch). It
 // is laid out in three prioritised zones:
 //
-//   LEFT  — RF LINK: the one-glance link verdict + RSSI (with bars) + loss + SNR
+//   LEFT  — on a ground station, the drone its controls are on (opens the
+//           drone picker); then the RF LINK: the one-glance link verdict + RSSI (with bars) + loss + SNR
 //           + channel + bitrate. The leading dot and verdict are driven by the
 //           agent's link_diag, so a link that is "connected" but actually deaf
 //           reads red, not green.
@@ -20,6 +21,7 @@ import { EthernetPort, MoreHorizontal, Network, Signal, Usb, Wifi, WifiOff, type
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DronePickerButton } from "@/components/shell/drone-picker";
 import { SignalBars } from "@/components/shell/signal-bars";
 import { WallClock } from "@/components/shell/wall-clock";
 import { Dot } from "@/components/ui/data";
@@ -27,6 +29,7 @@ import { toneClass } from "@/lib/tone";
 import type { Tone } from "@ados/web-shared/tone.ts";
 import { CHROME } from "@/lib/cockpit-layout";
 import { useNavStore } from "@/stores/nav-store";
+import { usePilotTargetStore } from "@/stores/pilot-target-store";
 import { useStatusStore } from "@/stores/status-store";
 import { fmtChannel, fmtDbm, fmtMbps, fmtPct, fmtTemp, DASH } from "@ados/web-shared/format.ts";
 import { fmtDb, fmtKbpsAsMbps, fmtLossPct } from "@/lib/format-status";
@@ -35,7 +38,7 @@ import { linkDiagView, type LinkDiagView } from "@/lib/link-diag";
 import type { GsStatus } from "@/lib/types";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import "@ados/web-shared/i18n.ts";
-import { linkMeasured, stripPaired } from "./strip-view";
+import { linkMeasured, stripAwaitingDrone, stripPaired } from "./strip-view";
 import { usePanelDismiss } from "./use-panel-dismiss";
 
 /** Map a bare link state string to a tone, the fallback when the agent has not
@@ -222,7 +225,11 @@ function BoxZone({ status, stale }: { status: GsStatus | null; stale: boolean })
       ) : null}
       <Item label={t("cockpit.shell.strip.pair")}>
         <span className={paired ? "text-ok" : "text-muted-foreground"}>
-          {paired ? t("cockpit.shell.strip.bound") : t("cockpit.shell.strip.none")}
+          {paired
+            ? t("cockpit.shell.strip.bound")
+            : stripAwaitingDrone(status)
+              ? t("cockpit.shell.strip.awaitingDrone")
+              : t("cockpit.shell.strip.none")}
         </span>
       </Item>
       <Item label={t("cockpit.shell.strip.temp")}>
@@ -240,6 +247,7 @@ function BoxZone({ status, stale }: { status: GsStatus | null; stale: boolean })
 export function StatusStrip() {
   const status = useStatusStore((s) => s.status);
   const stale = useStatusStore((s) => s.stale);
+  const groundStation = usePilotTargetStore((s) => s.groundStation);
 
   return (
     <div
@@ -250,6 +258,9 @@ export function StatusStrip() {
         stale && "opacity-70",
       )}
     >
+      {groundStation ? (
+        <DronePickerButton className="touch-target flex min-w-0 max-w-[14rem] items-center gap-[0.35rem] rounded-md border border-border px-[0.6rem] text-[0.85rem] text-surface-foreground hover:bg-muted" />
+      ) : null}
       <LinkZone link={status?.link} />
       <div className="flex-1" />
       <BoxZone status={status} stale={stale} />

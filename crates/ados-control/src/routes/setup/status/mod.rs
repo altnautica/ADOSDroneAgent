@@ -12,9 +12,10 @@ use std::path::Path;
 
 use ados_control_core::probe::{offload, unit_is_active};
 use ados_control_core::state::AppState;
+use ados_net::managers::read_hotspot_from;
 use ados_protocol::contracts::PROFILES;
 use ados_protocol::pairing_posture::Pairing;
-use ados_protocol::paths::TAILSCALE_STATUS_JSON;
+use ados_protocol::paths::{AP_GUARD_JSON, TAILSCALE_STATUS_JSON};
 use ados_protocol::sidecar::read_fresh_from;
 use ados_tailscale::{TailscaleStatus, STATUS_SCHEMA};
 use axum::extract::State;
@@ -68,16 +69,23 @@ struct Local {
     host: Host,
     display_skipped: bool,
     radio_bound: bool,
+    /// The station made its key and no drone has it yet.
+    radio_ready: bool,
+    /// The name the hotspot broadcasts, from the daemon that runs it.
+    hotspot_ssid: Option<String>,
 }
 
-fn read_local(etc_dir: &Path, key_dir: &Path) -> Local {
+fn read_local(etc_dir: &Path, key_dir: &Path, run_dir: &Path) -> Local {
     let conf = lcd::display_conf(&etc_dir.join("display.conf")).unwrap_or_default();
-    let key = std::fs::metadata(key_dir.join("rx.key"));
+    let keyed = std::fs::metadata(key_dir.join("rx.key")).is_ok_and(|m| m.len() == RADIO_KEY_BYTES);
+    let radio_ready = ados_protocol::first_drone::awaits_drone_in(key_dir);
     Local {
         names: Names::read(),
         host: Host::default(),
         display_skipped: conf.get("display_id").is_some_and(|id| id == "none"),
-        radio_bound: key.is_ok_and(|m| m.len() == RADIO_KEY_BYTES),
+        radio_bound: keyed && !radio_ready,
+        radio_ready,
+        hotspot_ssid: read_hotspot_from(&run_dir.join(AP_GUARD_JSON)).map(|h| h.ssid),
     }
 }
 
@@ -99,13 +107,14 @@ async fn build(state: &AppState, host_header: Option<&str>) -> SetupStatus {
         role => role,
     };
 
-    let (etc_dir, keys) = (
+    let (etc_dir, keys, run_dir) = (
         paths.etc_dir.clone(),
         state.pairing_paths.wfb_key_dir.clone(),
+        paths.run_dir.clone(),
     );
     let (video, local, modem, hardware, remote, ground_video) = tokio::join!(
         video::access(state, &config, ground),
-        offload(move || read_local(&etc_dir, &keys)),
+        offload(move || read_local(&etc_dir, &keys, &run_dir)),
         modem::detect(),
         hardware::recent(state, Subject::new(checked, role)),
         remote_access(&config),
@@ -164,6 +173,7 @@ async fn build(state: &AppState, host_header: Option<&str>) -> SetupStatus {
         hardware: &hardware,
         display_skipped: local.display_skipped,
         radio_bound: ground && local.radio_bound,
+        radio_ready: ground && local.radio_ready,
         ground_video,
         mission_control: &mission_control,
     });
@@ -229,19 +239,15 @@ fn network_status(
     device_id: &str,
 ) -> NetworkStatus {
     let uplink = net::uplink_kind(&local.host.uplinks(), modem);
-    let device = if device_id.is_empty() {
-        "device"
-    } else {
-        device_id
-    };
     NetworkStatus {
         hostname: local.names.hostname.clone(),
         mdns_host: local.names.mdns.clone(),
         api_port: port,
         hotspot_enabled: config.on("/network/hotspot/enabled"),
-        hotspot_ssid: config
-            .text("/network/hotspot/ssid")
-            .replace("{device_id}", device),
+        // With nothing running yet, the name it would come up under.
+        hotspot_ssid: local.hotspot_ssid.clone().unwrap_or_else(|| {
+            ados_net::managers::resolve_ssid(config.text("/network/hotspot/ssid"), device_id)
+        }),
         local_ips: local.names.ips.clone(),
         uplink_kind: uplink.map(str::to_string),
         ip_addresses: local.names.by_interface.clone(),

@@ -157,6 +157,7 @@ async fn preflight_missing_artifacts_fails_fast_to_failed() {
             None,
             "operator",
             None,
+            false,
             std::future::pending::<()>(),
         )
         .await
@@ -191,6 +192,7 @@ async fn busy_when_a_session_holds_the_lock() {
             None,
             "operator",
             None,
+            false,
             std::future::pending::<()>(),
         )
         .await;
@@ -298,6 +300,7 @@ async fn start_local_bind_clears_session_active_when_it_returns() {
             None,
             "operator",
             None,
+            false,
             std::future::pending::<()>(),
         )
         .await

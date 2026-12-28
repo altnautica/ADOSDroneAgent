@@ -57,7 +57,16 @@ pub const AUX_RX_PORT_BASE: u16 = 5930;
 /// (`wfb_rx -p 1`). Slot S decodes to `CONTROL_RX_PORT_BASE + S`.
 pub const CONTROL_RX_PORT_BASE: u16 = 5960;
 
-/// The whole loopback span the per-slot receive instances own, inclusive. An
+/// First loopback port of the uplink transmitters of the radio groups past the
+/// first: a control and an aux ingress for each of `g2` to `g4`, just above the
+/// per-slot receive ports (see `aux_uplink_port`). `g1` keeps the ports a
+/// station with one group uses.
+pub const GROUP_UPLINK_PORT_FIRST: u16 = CONTROL_RX_PORT_BASE + FLEET_MAX_SLOTS as u16 + 1;
+pub const GROUP_UPLINK_PORT_LAST: u16 =
+    GROUP_UPLINK_PORT_FIRST + 2 * (ados_protocol::radio_groups::MAX_GROUPS as u16 - 1) - 1;
+
+/// The whole loopback span the per-slot receive instances and the groups'
+/// uplink transmitters own, inclusive. An
 /// operator-settable aux port inside it would be fed by (or would inject into)
 /// a fleet receiver, so the load-time guard rejects it.
 ///
@@ -66,9 +75,9 @@ pub const CONTROL_RX_PORT_BASE: u16 = 5960;
 /// ground station's uplink ingress ports are 5602/5810, all of which would
 /// otherwise land inside a per-slot range.
 pub const FLEET_RX_PORT_FIRST: u16 = VIDEO_RX_PORT_BASE + 1;
-pub const FLEET_RX_PORT_LAST: u16 = CONTROL_RX_PORT_BASE + FLEET_MAX_SLOTS as u16;
+pub const FLEET_RX_PORT_LAST: u16 = GROUP_UPLINK_PORT_LAST;
 
-/// True when `port` falls inside the per-slot fleet receiver span.
+/// True when `port` falls inside the reserved fleet span.
 pub const fn is_fleet_rx_port(port: u16) -> bool {
     port >= FLEET_RX_PORT_FIRST && port <= FLEET_RX_PORT_LAST
 }

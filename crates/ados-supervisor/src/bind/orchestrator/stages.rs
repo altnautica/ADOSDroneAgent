@@ -19,6 +19,7 @@ impl BindOrchestrator {
         role: BindRole,
         peer_device_id: Option<String>,
         fleet: Option<ados_link_model::config::FleetIdentity>,
+        rekey: bool,
     ) -> Result<(), BindError> {
         // A rig holding no key keeps the fleet addressing the ground station's
         // registry issued it, from the moment it is issued: whether or not this
@@ -57,13 +58,11 @@ impl BindOrchestrator {
             ));
         }
 
-        // GS-only: generate the fresh keypair BEFORE stopping the wfb unit so a
-        // keygen failure leaves the rig with its normal service still running.
-        // The keygen writes over the pair the station holds, so that pair is
-        // saved first and comes back on any exit that leaves it in use.
+        // GS-only: put the key this bind hands out in place BEFORE stopping the
+        // wfb unit, so a failure here leaves the rig with its normal service
+        // still running.
         if role == BindRole::Gs {
-            self.save_upstream_pair()?;
-            self.host.generate_keypair().await.map_err(BindError::new)?;
+            self.prepare_fleet_key(rekey).await?;
         }
 
         // Which radio the link runs on decides the tunnel: read before the
@@ -304,6 +303,7 @@ impl BindOrchestrator {
             role,
             peer_device_id.as_deref(),
             fleet,
+            None,
         )
         .await
         {

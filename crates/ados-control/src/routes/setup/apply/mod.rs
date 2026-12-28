@@ -196,10 +196,7 @@ pub async fn apply(
         }
     }
     let force = request.force || query_forces(uri.query());
-    let guard = ArmedGuardState {
-        app: front.app.clone(),
-        vehicle: front.vehicle_armed.clone(),
-    };
+    let guard = ArmedGuardState::new(front.app.clone(), front.vehicle_armed.clone());
     let mut response = ApplyResponse {
         overall: true,
         sections: BTreeMap::new(),

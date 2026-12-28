@@ -22,7 +22,11 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/ados /var/lib/ados /run/ados /etc/ados /tmp
 
-MemoryMax=256M
+# Pulling 24 drones takes about 30 MB, and each browser viewer about 5 MB more:
+# 157 MB measured with 28 of them. The cap leaves room for a second screen
+# showing the whole fleet and for a stalled reader's queue on every path (4096
+# packets, about 5 MB).
+MemoryMax=768M
 
 StandardOutput=journal
 StandardError=journal

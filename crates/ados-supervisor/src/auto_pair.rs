@@ -19,6 +19,11 @@
 //! own verdict and, for a key whose fingerprint has NEVER been confirmed to
 //! work, opens a bind window despite the paired-and-disarmed state. A key that
 //! has ever worked is latched for life and is never re-armed.
+//!
+//! A ground station that has a radio and no key makes its fleet key first
+//! ([`first_drone`]). That key pairs it with nobody, so the loop goes on
+//! looking for a drone as it does on a rig without a key, and the latch has
+//! nothing to judge until a drone holds the key.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -29,6 +34,10 @@ use tokio::sync::watch;
 
 use crate::bind::orchestrator::{BindOrchestrator, BindStartError};
 use crate::bind::BindRole;
+
+pub mod first_drone;
+
+use first_drone::FirstDrone;
 
 /// Settle delay before the first attempt (lets the radio + units come up).
 pub const START_DELAY: Duration = Duration::from_secs(15);
@@ -228,6 +237,18 @@ async fn run_latch(
 pub async fn run(orch: Arc<BindOrchestrator>, role: BindRole, mut shutdown: watch::Receiver<bool>) {
     let events = EventEmitter::new("ados-supervisor");
     tracing::info!(role = role.as_str(), "auto_pair_supervisor_started");
+    let mut first_drone = FirstDrone::default();
+    let makes_key = |adapter_present: bool| {
+        role == BindRole::Gs
+            && adapter_present
+            && key_fingerprint(role).is_none()
+            && first_drone::runs_its_own_radio()
+    };
+    // No reason to wait with this one: a drone may join over the hotspot any
+    // moment, and its answer carries the key.
+    if makes_key(crate::hardware::has_wfb_adapter()) {
+        first_drone.make_key(&orch).await;
+    }
     // Settle before the first attempt.
     tokio::select! {
         _ = shutdown.changed() => return,
@@ -242,19 +263,25 @@ pub async fn run(orch: Arc<BindOrchestrator>, role: BindRole, mut shutdown: watc
         if *shutdown.borrow() {
             break;
         }
-        let armed = read_armed();
-        let fingerprint = key_fingerprint(role);
-        let paired = fingerprint.is_some();
         // A dongle-less boot must not run (and fail) a bind when the operator
         // has simply not plugged the radio in yet. Skip so the rig keeps waiting
         // and binds the moment the adapter appears.
         let adapter_present = adapter_ready_to_bind(crate::hardware::has_wfb_adapter());
+        if makes_key(adapter_present) {
+            first_drone.make_key(&orch).await;
+        }
+        let searching =
+            role == BindRole::Gs && first_drone.searching(&orch, first_drone::link_carries);
+        let armed = read_armed() && first_drone.may_look();
+        let fingerprint = key_fingerprint(role);
+        let paired = fingerprint.is_some() && !searching;
         if should_attempt(armed, paired) && !adapter_present {
             tracing::info!(role = role.as_str(), "auto_pair_waiting_for_wfb_adapter");
         }
         // Ask the latch only when a bind could actually run. Stepping it without
-        // an adapter would spend an episode on a window that cannot open.
-        let rearm = if adapter_present {
+        // an adapter would spend an episode on a window that cannot open, and a
+        // key no drone has yet is not one that fails.
+        let rearm = if adapter_present && !searching {
             run_latch(&mut latch, role, fingerprint.clone(), &orch, &events).await
         } else {
             false
@@ -282,12 +309,14 @@ pub async fn run(orch: Arc<BindOrchestrator>, role: BindRole, mut shutdown: watc
             // No fleet assignment: an auto re-bind is unattended, so there is no
             // operator round-trip to the ground station's registry to source one
             // from. `None` leaves whatever slot the config already carries, which
-            // is the right outcome for a rig re-binding to the same fleet.
+            // is the right outcome for a rig re-binding to the same fleet. Never
+            // a new fleet key either: a ground station hands out the one it holds.
             match orch
-                .start_local_bind(role, None, "auto", None, cancel)
+                .start_local_bind(role, None, "auto", None, false, cancel)
                 .await
             {
                 Ok(session) => {
+                    first_drone.after_bind(&session);
                     let state = session.get("state").and_then(|s| s.as_str()).unwrap_or("");
                     if state == "paired" {
                         tracing::info!(role = role.as_str(), "auto_pair_bind_completed");

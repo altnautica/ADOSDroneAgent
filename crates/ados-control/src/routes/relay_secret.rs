@@ -24,6 +24,13 @@
 //! the air; replacing one deliberately goes through unpair, which clears it
 //! locally.
 //!
+//! ## What the fleet hears
+//!
+//! One transmission of a ground station reaches every drone of its fleet, so it
+//! first asks for this drone's key ([`get_peer_secret`]) and seals the secret to
+//! it ([`ados_link_model::relay_offer`]). The key lives as long as this process:
+//! an offer sealed to an earlier one does not open, and the station asks again.
+//!
 //! ## Reachability
 //!
 //! Deliberately NOT in `auth::relay_forbidden`: the whole point is that it is
@@ -31,21 +38,40 @@
 //! ground station is paired to by radio alone. It is the one route whose value
 //! depends on being callable before any credential exists.
 
+use std::sync::LazyLock;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
+use ados_link_model::relay_offer::{self, SealedSecret, SecretStanding};
+use ados_link_model::sealed::{generate_keypair, KeyPair};
 use ados_protocol::relay_ticket::{self, AcceptDecision};
 
 use ados_control_core::state::AppState;
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct OfferedSecret {
-    /// The secret, hex-encoded. Validated by `decide_accept` rather than here,
-    /// so the shape rule lives with the rule that uses it.
-    #[serde(default)]
-    pub secret: String,
+/// The key relay secrets are sealed to, made on first use.
+static OFFER_KEY: LazyLock<KeyPair> = LazyLock::new(generate_keypair);
+
+/// This node's device id, which an offer is sealed for.
+fn own_device_id(state: &AppState) -> String {
+    let configured = ados_control_core::config::PairingConfig::cached(&state.pairing_paths.config);
+    ados_protocol::identity::device_id(Some(configured.agent.device_id.as_str()))
+}
+
+/// `GET /api/relay/peer-secret`: whether this drone holds a relay secret, and
+/// the key to seal one to. Over the relay a drone that holds one is asked with a
+/// ticket, so an answer also says that the asking station's is the one held.
+pub async fn get_peer_secret(State(state): State<AppState>) -> Json<SecretStanding> {
+    let path = state.pairing_paths.relay_secret.clone();
+    let held = tokio::task::spawn_blocking(move || relay_ticket::load_secret_at(&path).is_some())
+        .await
+        .unwrap_or(false);
+    Json(SecretStanding {
+        held,
+        key: hex::encode(OFFER_KEY.public),
+    })
 }
 
 /// The named outcome of a relay-secret offer.
@@ -78,13 +104,15 @@ pub struct PeerSecretAnswer {
 /// paired to a DIFFERENT ground station and somebody should know.
 pub async fn post_peer_secret(
     State(state): State<AppState>,
-    Json(req): Json<OfferedSecret>,
+    Json(offer): Json<SealedSecret>,
 ) -> (StatusCode, Json<PeerSecretAnswer>) {
+    // An offer that does not open is no secret, which the rule below refuses.
+    let secret = relay_offer::open(&OFFER_KEY, &own_device_id(&state), &offer).unwrap_or_default();
     // The read, the exclusive link and the directory fsync are blocking file
     // IO, so they run on the blocking pool rather than a reactor worker.
     let path = state.pairing_paths.relay_secret.clone();
     let applied =
-        tokio::task::spawn_blocking(move || relay_ticket::apply_offered_secret(&path, &req.secret))
+        tokio::task::spawn_blocking(move || relay_ticket::apply_offered_secret(&path, &secret))
             .await
             .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
     let answer = |accepted, decision, detail| PeerSecretAnswer {
@@ -114,7 +142,7 @@ pub async fn post_peer_secret(
             answer(
                 false,
                 PeerSecretDecision::RefusedMalformed,
-                Some("A relay secret is 64 hex characters."),
+                Some("A relay secret is 64 hex characters, sealed to this drone's current key."),
             ),
         ),
         Err(e) => {
@@ -171,6 +199,17 @@ mod tests {
         )
     }
 
+    /// `secret` as a ground station offers it to the drone of `state`, which
+    /// named `key`.
+    fn offer(state: &AppState, key: &str, secret: &str) -> Json<SealedSecret> {
+        Json(relay_offer::seal(key, &own_device_id(state), secret).unwrap())
+    }
+
+    /// The key this drone names.
+    fn own_key() -> String {
+        hex::encode(OFFER_KEY.public)
+    }
+
     /// The decision logic has its own tests against a tempdir
     /// (`apply_offered_secret`). What is asserted here is the MAPPING from
     /// decision to HTTP status, which is this module's whole job and is what a
@@ -201,13 +240,9 @@ mod tests {
     #[tokio::test]
     async fn a_malformed_offer_is_refused_with_a_reason_a_human_can_act_on() {
         let dir = tempfile::tempdir().unwrap();
-        let (status, Json(body)) = post_peer_secret(
-            State(test_state(dir.path())),
-            Json(OfferedSecret {
-                secret: "nonsense".to_string(),
-            }),
-        )
-        .await;
+        let state = test_state(dir.path());
+        let nonsense = offer(&state, &own_key(), "nonsense");
+        let (status, Json(body)) = post_peer_secret(State(state), nonsense).await;
         let body = serde_json::to_value(body).unwrap();
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["accepted"], json!(false));
@@ -222,32 +257,40 @@ mod tests {
     async fn an_accepted_offer_lands_at_the_configured_path_and_is_not_re_keyed() {
         let dir = tempfile::tempdir().unwrap();
         let state = test_state(dir.path());
-        let offer = |secret: &str| {
-            Json(OfferedSecret {
-                secret: secret.to_string(),
-            })
-        };
-        let (status, _) = post_peer_secret(State(state.clone()), offer(HEX32)).await;
+        let first = offer(&state, &own_key(), HEX32);
+        let (status, _) = post_peer_secret(State(state.clone()), first).await;
         assert_eq!(status, StatusCode::OK);
         assert!(relay_ticket::load_secret_at(&state.pairing_paths.relay_secret).is_some());
 
         let other = HEX32.replace('0', "f");
-        let (status, Json(body)) = post_peer_secret(State(state), offer(&other)).await;
+        let second = offer(&state, &own_key(), &other);
+        let (status, Json(body)) = post_peer_secret(State(state), second).await;
         let body = serde_json::to_value(body).unwrap();
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["decision"], json!("refused_would_overwrite"));
     }
 
-    #[test]
-    fn the_offered_secret_body_tolerates_a_missing_field() {
-        // A malformed body must reach the malformed-decision path rather than
-        // failing to deserialize into a 422 the reconciler does not expect.
-        let parsed: OfferedSecret = serde_json::from_str("{}").expect("deserializes");
-        assert!(parsed.secret.is_empty());
-        assert_eq!(
-            relay_ticket::decide_accept(None, &parsed.secret),
-            AcceptDecision::RefusedMalformed
-        );
+    #[tokio::test]
+    async fn a_secret_sealed_to_the_drones_key_is_taken_and_a_stale_one_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        std::fs::write(
+            &state.pairing_paths.config,
+            "agent:\n  device_id: drone-0001\n",
+        )
+        .unwrap();
+        let Json(standing) = get_peer_secret(State(state.clone())).await;
+        assert!(!standing.held);
+        let earlier = hex::encode(generate_keypair().public);
+        let (status, _) =
+            post_peer_secret(State(state.clone()), offer(&state, &earlier, HEX32)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) =
+            post_peer_secret(State(state.clone()), offer(&state, &standing.key, HEX32)).await;
+        assert_eq!(status, StatusCode::OK);
+        let held = relay_ticket::load_secret_at(&state.pairing_paths.relay_secret);
+        assert_eq!(held.as_deref(), Some(HEX32));
+        assert!(get_peer_secret(State(state)).await.0.held);
     }
 
     #[test]

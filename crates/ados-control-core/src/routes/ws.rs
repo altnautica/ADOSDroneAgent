@@ -105,6 +105,13 @@ pub fn close_frame(code: u16, reason: &str) -> CloseFrame {
     }
 }
 
+/// Stamped by the TCP edge on a relay-proxy WebSocket upgrade whose only
+/// credential is a ticket the edge could not check, because the linked drone
+/// minted it under its own key. A route that finds this on a request has an
+/// unauthenticated caller until it has verified that ticket itself.
+#[derive(Clone, Copy, Debug)]
+pub struct DroneTicketUnverified;
+
 /// The outcome of the WebSocket handshake auth decision.
 pub enum WsAuth {
     /// Admit on the unpaired path or the `X-ADOS-Key` header path.
@@ -140,8 +147,8 @@ pub fn extract_ticket(offered: &[String]) -> Option<&str> {
 /// Decide the handshake.
 ///
 /// - **Unpaired:** the local operator and the first-boot lifelines are
-///   admitted plainly. An operator-LAN caller needs a ticket minted while
-///   unpaired, keyed by the dashboard-PIN salt (the ticket route is PIN-gated
+///   admitted plainly. An operator-LAN caller, or a client of a hotspot that
+///   serves a fleet, needs a ticket minted while unpaired, keyed by the dashboard-PIN salt (the ticket route is PIN-gated
 ///   for that caller), the same bar every unpaired data route sets. A remote
 ///   caller (a public-WAN host, a tunnelled request) is refused.
 /// - **Unreadable pairing state:** only the on-box operator. A corrupt
@@ -163,7 +170,7 @@ pub fn decide_ws_auth(
         Pairing::Unpaired => {
             return match caller {
                 CallerClass::OnBox | CallerClass::Lifeline => WsAuth::AcceptPlain,
-                CallerClass::OperatorLan => {
+                CallerClass::OperatorLan | CallerClass::FleetHotspot => {
                     let issuer = state
                         .dashboard_pin
                         .salt()

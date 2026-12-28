@@ -149,7 +149,7 @@ impl BitrateController {
                 let recovered_from = self.ceiling_retry.record_success(want);
                 tracing::info!(
                     ceiling_kbps = ?want,
-                    profile = state.profile.as_str(),
+                    tier = state.tier.as_str(),
                     encoder_bitrate_kbps = state.bitrate_kbps,
                     recovered_after_failures = recovered_from,
                     "encoder_ceiling_applied"

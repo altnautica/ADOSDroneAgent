@@ -142,5 +142,6 @@ fn summary(status: &str, required: &[&str]) -> SummaryData {
         host_basis: String::new(),
         deferred_reboot: Vec::new(),
         remote_access: vec![],
+        lan_shared: true,
     }
 }

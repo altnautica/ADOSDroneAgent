@@ -242,7 +242,7 @@ mod tests {
         json!({
             "fleet_id": 1,
             "slot": 0,
-            "neighbors": [{"slot": 3, "hero": false}],
+            "neighbors": [{"slot": 3, "full_video": false}],
             "counters": {"beacons_rx": 7, "neighbors_now": 1},
         })
     }

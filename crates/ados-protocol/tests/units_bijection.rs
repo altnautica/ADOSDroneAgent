@@ -103,14 +103,14 @@ fn profile_and_install_rules_hold() {
 #[test]
 fn visor_unit_set() {
     use ados_protocol::units::{units_for_profile, HostKind};
-    let names: Vec<&str> = units_for_profile("visor", HostKind::Appliance)
+    let names: Vec<&str> = units_for_profile("visor", HostKind::Appliance, false)
         .map(|u| u.name)
         .collect();
     for want in [
         "ados-vision.service",
         "ados-video.service",
         "ados-mavlink.service",
-        "ados-hostapd.service",
+        "ados-hostapd@.service",
         "ados-dnsmasq-gs.service",
         "ados-oled.service",
         "ados-oled-i2c.service",
@@ -201,15 +201,72 @@ fn the_vision_engine_can_be_restarted_from_the_api() {
 #[test]
 fn the_net_daemon_owns_wifi_on_ground_station_and_visor_only() {
     use ados_protocol::units::{net_daemon_owns_wifi, HostKind};
-    for p in ["ground_station", "ground-station", "visor"] {
-        assert!(net_daemon_owns_wifi(p, HostKind::Appliance), "{p}");
+    for hotspot in [false, true] {
+        for p in ["ground_station", "ground-station", "visor"] {
+            assert!(net_daemon_owns_wifi(p, HostKind::Appliance, hotspot), "{p}");
+            // A personal computer runs the uplink daemon only for a hotspot;
+            // otherwise the control surface serves the Wi-Fi command socket.
+            assert_eq!(
+                net_daemon_owns_wifi(p, HostKind::Personal, hotspot),
+                hotspot,
+                "{p}"
+            );
+        }
+        for p in ["drone", "workstation", "compute", "unknown"] {
+            for host in [HostKind::Appliance, HostKind::Personal] {
+                assert!(!net_daemon_owns_wifi(p, host, hotspot), "{p}");
+            }
+        }
     }
-    for p in ["drone", "workstation", "compute", "unknown"] {
-        assert!(!net_daemon_owns_wifi(p, HostKind::Appliance), "{p}");
+}
+
+/// A personal computer keeps its console, display and routing whether or not it
+/// hosts a hotspot; asking for one adds exactly the three hotspot units.
+#[test]
+fn a_hotspot_adds_only_its_own_units_to_a_personal_computer() {
+    use ados_protocol::units::{
+        appliance_teardown_units, health_units, start_units, units_for_profile, HostKind,
+    };
+    let units = |host, hotspot| -> BTreeSet<&str> {
+        units_for_profile("ground_station", host, hotspot)
+            .map(|u| u.name)
+            .collect()
+    };
+    let (without, with) = (
+        units(HostKind::Personal, false),
+        units(HostKind::Personal, true),
+    );
+    let added: Vec<&str> = with.difference(&without).copied().collect();
+    let hotspot = [
+        "ados-dnsmasq-gs.service",
+        "ados-hostapd@.service",
+        "ados-uplink-router.service",
+    ];
+    assert_eq!(added, hotspot);
+    assert!(without.is_subset(&with));
+    assert_eq!(
+        units(HostKind::Appliance, false),
+        units(HostKind::Appliance, true)
+    );
+
+    let torn_down =
+        |hotspot| appliance_teardown_units("ground_station", HostKind::Personal, hotspot);
+    for unit in hotspot {
+        assert!(torn_down(false).contains(&unit), "{unit}");
+        assert!(!torn_down(true).contains(&unit), "{unit}");
     }
-    // A personal computer's Wi-Fi is the owner's: the control surface serves the
-    // Wi-Fi command socket itself rather than handing it to the uplink daemon.
-    for p in ["ground_station", "visor"] {
-        assert!(!net_daemon_owns_wifi(p, HostKind::Personal), "{p}");
+    assert!(torn_down(true).contains(&"ados-kiosk.service"));
+
+    // The daemon starts the radios and the DHCP server itself.
+    let started = start_units("ground_station", HostKind::Personal, true);
+    assert!(started.contains(&"ados-uplink-router.service"));
+    assert!(!started.contains(&"ados-dnsmasq-gs.service"));
+    for host in [HostKind::Appliance, HostKind::Personal] {
+        for list in [
+            start_units("ground_station", host, true),
+            health_units("ground_station", host, true),
+        ] {
+            assert!(list.iter().all(|u| !u.contains('@')), "{list:?}");
+        }
     }
 }

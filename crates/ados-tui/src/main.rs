@@ -2,8 +2,9 @@
 //!
 //! Launched by `ados` with no subcommand, or directly as `ados-tui` (with
 //! `--host` to drive an agent on another machine). Tabs for the live overview,
-//! vehicle, link, video, FC parameters, extensions, logs, system and settings;
-//! every read and write goes through the agent's HTTP API.
+//! vehicle, link, video, FC parameters, extensions, logs, system and settings,
+//! and a ground station's fleet; every read and write goes through the agent's
+//! HTTP API.
 
 mod action;
 mod api_path;

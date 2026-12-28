@@ -89,8 +89,8 @@ pub struct VisionConfig {
     /// sidecar socket paths under.
     #[serde(default = "default_socket_dir")]
     pub socket_dir: String,
-    /// The cameras this engine owns: the enabled `capture: true` entries of
-    /// the top-level `cameras[]` list, trigger channels resolved.
+    /// The cameras this engine owns: the enabled `capture: true` entries it can
+    /// take of the top-level `cameras[]` list, trigger channels resolved.
     #[serde(skip)]
     pub cameras: Vec<CaptureCamera>,
     /// Ids of the valid `cameras[]` entries the engine does not own (not
@@ -331,17 +331,20 @@ impl VisionConfig {
         let raw: RawConfig = ados_config::yaml_or_default(&text, "vision");
         let entries = camera_entries(&text);
         let primary_captured = entries
-            .valid
-            .iter()
-            .map(|(_, _, c)| c)
-            .find(|c| c.role.as_deref() == Some("primary"))
-            .or_else(|| entries.valid.first().map(|(_, _, c)| c))
-            .is_some_and(|c| c.capture && c.enabled);
+            .primary()
+            .is_some_and(CaptureCamera::engine_captures);
+        // The video service captures a camera this engine cannot take, so it is
+        // logged here and is no source error: its picture is not lost.
+        for (_, _, c) in entries.valid.iter().filter(|(_, _, c)| c.capture) {
+            if let Some(why) = c.capture_refusal() {
+                tracing::warn!(camera = %c.id, reason = %why, "camera left to the video service");
+            }
+        }
         let (cameras, others): (Vec<CaptureCamera>, Vec<CaptureCamera>) = entries
             .valid
             .into_iter()
             .map(|(_, _, c)| c)
-            .partition(|c| c.capture && c.enabled);
+            .partition(CaptureCamera::engine_captures);
         let other_camera_ids: Vec<String> = others.into_iter().map(|c| c.id).collect();
         let invalid_cameras = entries.invalid;
         let camera_mounts = crate::depth::geometry::mounts_from_config(&text);

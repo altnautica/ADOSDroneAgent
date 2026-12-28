@@ -1,6 +1,8 @@
 //! The fleet's ground transmitters as one unit: started, stopped and measured
 //! together.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ados_proc::{GroupChild, StdoutMode};
@@ -34,6 +36,10 @@ pub struct GroundTx {
     provisional_aux_args: Option<Vec<String>>,
     /// Every start claims the epoch its sessions carry.
     epochs: KeyEpochs,
+    /// The epoch last claimed, for the group's bookkeeping.
+    claimed: Arc<AtomicU64>,
+    /// Ends the log file names, so two groups never share one.
+    log_suffix: String,
     /// The transmitters while running; dropping them killpg's each.
     running: Option<Running>,
 }
@@ -65,8 +71,18 @@ impl GroundTx {
             aux_args,
             provisional_aux_args,
             epochs,
+            claimed: Arc::default(),
+            log_suffix: String::new(),
             running: None,
         }
+    }
+
+    /// Report every claimed epoch in `claimed`, and end the log file names with
+    /// `log_suffix`.
+    pub(super) fn for_group(mut self, claimed: Arc<AtomicU64>, log_suffix: &str) -> Self {
+        self.claimed = claimed;
+        self.log_suffix = log_suffix.to_owned();
+        self
     }
 
     pub fn is_running(&self) -> bool {
@@ -93,24 +109,26 @@ impl GroundTx {
             });
         }
         let epoch = self.epochs.claim();
+        self.claimed.store(epoch, Ordering::Relaxed);
+        let log = |name: &str| format!("{name}{}.log", self.log_suffix);
         let mut control = spawn_program(
             self.program,
             &with_epoch(&self.control_args, epoch),
             StdoutMode::Piped,
-            Some("wfb-gs-tx-control.log"),
+            Some(&log("wfb-gs-tx-control")),
         )?;
         let mut aux = spawn_program(
             self.program,
             &with_epoch(&self.aux_args, epoch),
             StdoutMode::Piped,
-            Some("wfb-gs-aux-tx.log"),
+            Some(&log("wfb-gs-aux-tx")),
         )?;
         let provisional_aux = match &self.provisional_aux_args {
             Some(args) => Some(spawn_program(
                 self.program,
                 &with_epoch(args, epoch),
                 StdoutMode::Null,
-                Some("wfb-gs-provisional-aux-tx.log"),
+                Some(&log("wfb-gs-provisional-aux-tx")),
             )?),
             None => None,
         };

@@ -42,8 +42,10 @@
 //! as armed and the query carries no override, and it is forwarded unchanged.
 //!
 //! The armed source is the router's vehicle-state snapshot, judged by
-//! [`ados_protocol::armed::judgement::VehicleArmed`]: on a ground station the drone it
-//! relays, elsewhere the node's own flight controller. A snapshot older than
+//! [`ados_protocol::armed::judgement::VehicleArmed`]: on a ground station the drones it
+//! relays and a flight controller of its own, elsewhere the node's own flight
+//! controller. A ground station also takes the word of every drone on its
+//! hotspot ([`hotspot_drone_armed`]). A snapshot older than
 //! [`ados_protocol::armed::ARMED_STATE_MAX_AGE`],
 //! or none at all, proves nothing about the vehicle, so the node is then
 //! treated as armed. Profiles that carry no vehicle (no MAVLink router runs
@@ -60,14 +62,26 @@ use serde_json::{json, Value};
 use crate::routes::config_rw::drops_a_link;
 use ados_control_core::state::AppState;
 
+use ados_control_gs::routes::gs_fleet_members::hotspot_drone_armed;
 use ados_protocol::armed::judgement::VehicleArmed;
 
-/// What the layer reads: the node's state, and the armed judgement it shares
-/// with the radio applier.
+/// What the layer reads: the node's state, the armed judgement it shares with
+/// the radio applier, and whether a ground station's hotspot drone is armed.
 #[derive(Clone)]
 pub struct ArmedGuardState {
-    pub app: AppState,
-    pub vehicle: VehicleArmed,
+    pub(crate) app: AppState,
+    vehicle: VehicleArmed,
+    hotspot_armed: fn() -> bool,
+}
+
+impl ArmedGuardState {
+    pub fn new(app: AppState, vehicle: VehicleArmed) -> Self {
+        Self {
+            app,
+            vehicle,
+            hotspot_armed: hotspot_drone_armed,
+        }
+    }
 }
 
 /// The largest body the guard reads to look for the override. Every guarded
@@ -89,7 +103,7 @@ const GUARDED_EXACT: &[(&str, &str)] = &[
     ("POST", "/api/wfb/channel"),
     ("PUT", "/api/wfb/tx-power"),
     ("PUT", "/api/v1/ground-station/wfb"),
-    // Radio unpair: the drone's own, the station-wide one, and one fleet slot.
+    // Radio unpair: the drone's own and the station-wide one.
     ("POST", "/api/wfb/pair/unpair"),
     ("DELETE", "/api/v1/ground-station/wfb/pair"),
     // Unpairing cuts the ground control station off the vehicle.
@@ -283,8 +297,8 @@ pub fn is_guarded(method: &str, path: &str) -> bool {
     }
     match method {
         "DELETE" => {
-            // One fleet slot's release.
-            single_segment_after(path, "/api/v1/ground-station/wfb/pair/").is_some()
+            // Taking a drone out of the fleet.
+            single_segment_after(path, "/api/v1/ground-station/fleet/members/").is_some()
                 // Forgetting a saved network, and a MAC re-tag's removal.
                 || any_depth_after(path, "/api/v1/network/client/").is_some()
                 || any_depth_after(path, "/api/v1/network/mac/").is_some()
@@ -397,9 +411,10 @@ pub(crate) fn refuses_now(guard: &ArmedGuardState) -> bool {
         // No vehicle here, so no router whose state could name one.
         _ => return false,
     };
-    guard
-        .vehicle
-        .refuses(ground_station, guard.app.state.snapshot_at())
+    (ground_station && (guard.hotspot_armed)())
+        || guard
+            .vehicle
+            .refuses(ground_station, guard.app.state.snapshot_at())
 }
 
 /// The router layer. See the module docs.

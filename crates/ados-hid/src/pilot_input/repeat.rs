@@ -1,6 +1,7 @@
 //! Delivery of the pad's actions over a lossy radio: each press goes up under
 //! its own id, again every [`REPEAT_MS`], until the drone's pilot state echoes
-//! the id. The pilot acts on an id once however often it hears it.
+//! the id. The pilot acts on an id once however often it hears it. A press is
+//! for the drone selected when it was made, and ends with that selection.
 
 use serde_json::Value;
 
@@ -41,6 +42,8 @@ pub struct Tick {
 /// The presses still on their way.
 #[derive(Debug, Default)]
 pub struct ActionRepeater {
+    /// The device id of the drone the presses are for.
+    target: Option<String>,
     presses: Vec<Press>,
 }
 
@@ -58,12 +61,23 @@ fn replaces(new: &str, old: &str) -> bool {
 }
 
 impl ActionRepeater {
-    /// The operator asked for `binding_action`: the frame to send now.
-    pub fn press(&mut self, binding_action: &str, now_ms: u64) -> Value {
+    /// Act on `target`. A press the earlier drone has not answered is not
+    /// repeated: its answer comes in a state this pad no longer follows.
+    pub fn aim(&mut self, target: Option<&str>) {
+        if self.target.as_deref() != target {
+            self.target = target.map(str::to_owned);
+            self.presses.clear();
+        }
+    }
+
+    /// The operator asked for `binding_action`: the frame to send now, `None`
+    /// with no drone to act on.
+    pub fn press(&mut self, binding_action: &str, now_ms: u64) -> Option<Value> {
+        let target = self.target.as_deref()?;
         let id = format!("{:08x}", wire::new_session());
         let name = wire::pilot_action(binding_action);
         self.presses.retain(|p| !replaces(name, &p.name));
-        let msg = wire::action(name, &id);
+        let msg = wire::action(name, &id, target);
         self.presses.push(Press {
             name: name.to_owned(),
             id,
@@ -71,13 +85,16 @@ impl ActionRepeater {
             sent_ms: now_ms,
             echoed: false,
         });
-        msg
+        Some(msg)
     }
 
     /// Advance to `now_ms` with the drone's latest pilot state, if any.
     pub fn tick(&mut self, state: Option<&Value>, now_ms: u64) -> Tick {
         let echoes = state.and_then(|s| s["actions"].as_array());
         let mut out = Tick::default();
+        let Some(target) = self.target.as_deref() else {
+            return out;
+        };
         self.presses.retain_mut(|p| {
             let echo = echoes.and_then(|a| a.iter().find(|e| e["id"] == p.id.as_str()));
             let age = now_ms.saturating_sub(p.pressed_ms);
@@ -105,7 +122,7 @@ impl ActionRepeater {
             }
             if now_ms.saturating_sub(p.sent_ms) >= REPEAT_MS {
                 p.sent_ms = now_ms;
-                out.send.push(wire::action(&p.name, &p.id));
+                out.send.push(wire::action(&p.name, &p.id, target));
             }
             true
         });
@@ -118,6 +135,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn aimed() -> ActionRepeater {
+        let mut r = ActionRepeater::default();
+        r.aim(Some("drone-0001"));
+        r
+    }
+
     /// The times of the repeats sent in 20 ms ticks over `[from, to)`.
     fn repeats(r: &mut ActionRepeater, state: Option<&Value>, from: u64, to: u64) -> Vec<u64> {
         (from..to)
@@ -128,8 +151,8 @@ mod tests {
 
     #[test]
     fn a_press_repeats_at_10_hz_under_one_id_until_the_drone_echoes_it() {
-        let mut r = ActionRepeater::default();
-        let first = r.press("kill", 0);
+        let mut r = aimed();
+        let first = r.press("kill", 0).unwrap();
         let old = json!({"actions": [{"id": "someone-else", "ok": true}]});
         assert_eq!(
             repeats(&mut r, Some(&old), 20, 420),
@@ -147,7 +170,7 @@ mod tests {
 
     #[test]
     fn an_action_never_echoed_is_given_up_after_two_seconds() {
-        let mut r = ActionRepeater::default();
+        let mut r = aimed();
         r.press("pause", 0);
         assert_eq!(repeats(&mut r, None, 20, 2000).len(), 19);
         let t = r.tick(None, 2000);
@@ -164,8 +187,8 @@ mod tests {
 
     #[test]
     fn a_refusal_is_reported_once() {
-        let mut r = ActionRepeater::default();
-        let id = r.press("arm", 0)["id"].clone();
+        let mut r = aimed();
+        let id = r.press("arm", 0).unwrap()["id"].clone();
         let no = json!({"actions": [{"id": id, "ok": false, "err": "not_ready:gps"}]});
         assert_eq!(
             r.tick(Some(&no), 20).failed,
@@ -186,7 +209,7 @@ mod tests {
                 .map(|m| m["name"].as_str().unwrap().to_owned())
                 .collect()
         };
-        let mut r = ActionRepeater::default();
+        let mut r = aimed();
         r.press("arm", 0);
         r.press("control_mode:elrs", 10);
         r.press("kill", 20);
@@ -196,5 +219,18 @@ mod tests {
         assert_eq!(sent(&mut r, 230), ["control_mode:elrs", "kill", "rth"]);
         r.press("arm", 240);
         assert_eq!(sent(&mut r, 340), ["control_mode:elrs", "arm"]);
+    }
+
+    #[test]
+    fn a_press_never_follows_the_pad_to_another_drone() {
+        let mut r = aimed();
+        assert_eq!(r.press("arm", 0).unwrap()["target_device"], "drone-0001");
+        r.aim(Some("drone-0001"));
+        assert_eq!(r.tick(None, 100).send[0]["target_device"], "drone-0001");
+        r.aim(Some("drone-0002"));
+        assert!(repeats(&mut r, None, 120, 3000).is_empty());
+        r.aim(None);
+        assert_eq!(r.press("arm", 3000), None);
+        assert_eq!(r.tick(None, 3200), Tick::default());
     }
 }

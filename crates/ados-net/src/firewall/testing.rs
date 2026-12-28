@@ -13,6 +13,7 @@ struct State {
     ipt_rules: Vec<String>,
     nft_rules: Vec<String>,
     qdisc: BTreeMap<String, u32>,
+    forwarding: bool,
     calls: Vec<Vec<String>>,
 }
 
@@ -44,6 +45,13 @@ impl FakeNet {
     /// Drop the qdisc behind the reconciler's back.
     pub(crate) fn clear_qdisc(&self, iface: &str) {
         self.state.lock().qdisc.remove(iface);
+    }
+    /// Whether the machine forwards IPv4, whoever turned it on.
+    pub(crate) fn forwarding(&self) -> bool {
+        self.state.lock().forwarding
+    }
+    pub(crate) fn set_forwarding(&self, on: bool) {
+        self.state.lock().forwarding = on;
     }
     pub(crate) fn calls(&self) -> Vec<Vec<String>> {
         self.state.lock().calls.clone()
@@ -125,6 +133,11 @@ impl FakeNet {
             ["tc", "qdisc", "add", "dev", iface, "root", "tbf", "rate", rate, ..] => {
                 let kbps = rate.trim_end_matches("kbit").parse().unwrap();
                 s.qdisc.insert(iface.to_string(), kbps);
+                ok("")
+            }
+            ["sysctl", "-n", "net.ipv4.ip_forward"] => ok(if s.forwarding { "1\n" } else { "0\n" }),
+            ["sysctl", "-w", setting] => {
+                s.forwarding = setting.ends_with("=1");
                 ok("")
             }
             _ => ok(""),

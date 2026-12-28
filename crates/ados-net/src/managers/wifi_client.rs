@@ -1,14 +1,16 @@
-//! WiFi client (station) manager for the ground-station profile.
+//! WiFi client (station) manager.
 //!
-//! The onboard management radio is either an AP (hostapd) or a station joining
-//! an upstream network for backhaul; the two are mutually exclusive on one
-//! radio. This manager coordinates with the AP service through an advisory file
-//! lock and a "was the AP up?" flag so a failed join restores the AP.
+//! A radio either serves the hotspot or joins a network, never both. A join
+//! prefers a radio the hotspot does not use; when it has to take one that it
+//! does, it names the interface in a flag file, stops that radio's hostapd and
+//! hands the interface to NetworkManager. Removing the flag gives the radio
+//! back: the hotspot's own loop starts serving on it again within seconds.
 //! NetworkManager owns credential storage; we persist only the "enabled on
 //! boot" flag and the last SSID. Implements the [`UplinkManager`] trait.
 //!
-//! The interface is resolved by DRIVER on every call, never assumed to be
-//! `wlan0`: names race at boot, an onboard chip can register after this process
+//! The interface is resolved by what the radio is
+//! ([`ados_protocol::netif::station_interface`]) on every call, never assumed
+//! to be `wlan0`: names race at boot, an onboard chip can register after this process
 //! starts, and a station bound to the wrong name runs `nmcli` on the aircraft's
 //! flight radio. The lock file is named after the resolved interface for the
 //! same reason.
@@ -24,18 +26,19 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::Serialize;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use crate::cmd::CmdRunner;
+use crate::managers::hostapd;
 use crate::router::UplinkManager;
 
 use self::lock::Wlan0Lock;
 
+pub mod fleet;
 mod join;
 mod profiles;
 pub use profiles::forget_all_networks;
 
-const HOSTAPD_UNIT: &str = "ados-hostapd.service";
 const CLIENT_CONFIG_PATH: &str = "/etc/ados/ground-station-wifi-client.json";
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -69,52 +72,25 @@ fn lock_path_for(dir: &Path, iface: &str) -> PathBuf {
     dir.join(lock_file_name(iface))
 }
 
-/// Pick the station interface out of an already-enumerated wireless set.
-///
-/// The station and the access point contend for ONE radio, so both resolve from
-/// the same inputs by the same rule (`choose_ap_interface`, the pure core of
-/// `resolve_ap_interface`). Measured across three reboots of a ground station,
-/// `wlan0` was the onboard chip twice and the USB long-range radio once, so a
-/// name-bound station would have driven the flight link one boot in three.
-///
-/// `None` when no onboard (non-radio) WiFi resolves: there is then no station
-/// interface, and `join` refuses rather than guessing a name.
-fn station_iface_from(
-    ifaces: &[ados_protocol::netif::WirelessIface],
-    configured: &str,
-    radio_iface: Option<&str>,
-) -> Option<String> {
-    match ados_protocol::netif::choose_ap_interface(ifaces, configured, radio_iface) {
-        Ok(iface) => Some(iface),
-        Err(exc) => {
-            debug!(error = %exc, "station_iface_unresolved");
-            None
-        }
-    }
-}
-
-/// [`station_iface_from`] against the live `/sys/class/net`, the operator's pin,
-/// and the interface the radio itself reports it took.
-fn station_interface() -> Option<String> {
-    station_iface_from(
-        &ados_protocol::netif::list_wireless(),
-        &crate::managers::hostapd::configured_ap_interface(),
-        ados_protocol::netif::radio_interface().as_deref(),
-    )
-}
-
 /// Names the station interface, or `None` when the node has none right now.
 type StationResolver = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
-/// NetworkManager-backed WiFi station manager for the onboard management radio.
+/// Names the hostapd unit configured on an interface, or `None` when the
+/// hotspot does not use it.
+type HostingUnit = fn(&str) -> Option<String>;
+
+/// NetworkManager-backed WiFi station manager.
 pub struct WifiClientManager {
     /// Asked on every call: an onboard radio can register well after this
     /// process starts, and a name can move to another radio while it runs.
     station: StationResolver,
+    hosting: HostingUnit,
     runner: Arc<dyn CmdRunner>,
     /// Holds the lock files and the radio's sidecar.
     run_dir: PathBuf,
-    ap_flag_path: PathBuf,
+    /// Names the interface a join has taken; the hotspot leaves it alone while
+    /// the file exists.
+    claim_path: PathBuf,
     client_config_path: PathBuf,
     /// The held station advisory lock and its file. `Some` while we own the
     /// radio for STA mode across the stop-hostapd → connect window; dropped on
@@ -126,7 +102,8 @@ impl WifiClientManager {
     /// Manager with canonical paths and the production runner.
     pub fn new(runner: Arc<dyn CmdRunner>) -> Self {
         Self::with_station(
-            Box::new(station_interface),
+            Box::new(ados_protocol::netif::station_interface),
+            hostapd::hosting_unit,
             runner,
             ados_protocol::paths::run_dir(),
             crate::paths::ap_was_enabled_flag(),
@@ -134,37 +111,40 @@ impl WifiClientManager {
         )
     }
 
-    /// Manager pinned to `interface`, with `run_dir` standing in for the run
-    /// directory (tests).
+    /// Manager pinned to `interface`, which the hotspot does not use, with
+    /// `run_dir` standing in for the run directory (tests).
     pub fn with_paths(
         interface: impl Into<String>,
         runner: Arc<dyn CmdRunner>,
         run_dir: PathBuf,
-        ap_flag_path: PathBuf,
+        claim_path: PathBuf,
         client_config_path: PathBuf,
     ) -> Self {
         let interface = interface.into();
         Self::with_station(
             Box::new(move || Some(interface.clone())),
+            |_| None,
             runner,
             run_dir,
-            ap_flag_path,
+            claim_path,
             client_config_path,
         )
     }
 
     fn with_station(
         station: StationResolver,
+        hosting: HostingUnit,
         runner: Arc<dyn CmdRunner>,
         run_dir: PathBuf,
-        ap_flag_path: PathBuf,
+        claim_path: PathBuf,
         client_config_path: PathBuf,
     ) -> Self {
         Self {
             station,
+            hosting,
             runner,
             run_dir,
-            ap_flag_path,
+            claim_path,
             client_config_path,
             lock: None,
         }
@@ -213,35 +193,34 @@ impl WifiClientManager {
         self.lock = None;
     }
 
-    async fn is_hostapd_active(&self) -> bool {
+    /// Whether the hotspot is being served on `iface` right now.
+    async fn is_hosting(&self, iface: &str) -> bool {
+        let Some(unit) = (self.hosting)(iface) else {
+            return false;
+        };
         let out = self
             .runner
-            .run(&["systemctl", "is-active", HOSTAPD_UNIT], SHORT_TIMEOUT)
+            .run(&["systemctl", "is-active", &unit], SHORT_TIMEOUT)
             .await;
         out.stdout.trim() == "active"
     }
 
-    fn write_ap_flag(&self, enabled: bool) {
-        if let Some(parent) = self.ap_flag_path.parent() {
+    /// Mark `iface` as taken by a join.
+    fn claim_radio(&self, iface: &str) {
+        if let Some(parent) = self.claim_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let body = if enabled { "1\n" } else { "0\n" };
-        if let Err(exc) = std::fs::write(&self.ap_flag_path, body) {
-            warn!(error = %exc, "ap_flag_write_failed");
+        if let Err(exc) = std::fs::write(&self.claim_path, format!("{iface}\n")) {
+            warn!(error = %exc, "station_claim_write_failed");
         }
     }
 
-    fn read_ap_flag(&self) -> bool {
-        std::fs::read_to_string(&self.ap_flag_path)
-            .map(|s| s.trim() == "1")
-            .unwrap_or(false)
-    }
-
-    fn clear_ap_flag(&self) {
-        match std::fs::remove_file(&self.ap_flag_path) {
+    /// Give the radio back to the hotspot, if it uses one.
+    fn unclaim_radio(&self) {
+        match std::fs::remove_file(&self.claim_path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(exc) => warn!(error = %exc, "ap_flag_clear_failed"),
+            Err(exc) => warn!(error = %exc, "station_claim_clear_failed"),
         }
     }
 

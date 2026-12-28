@@ -37,7 +37,7 @@ pub use precedence::{arbitrate, precedence_rank, ModePrecedence};
 pub use separation::{HardBreach, SeparationTuning};
 pub use setpoint::{Setpoint, SetpointKind, MAX_COMMAND_SPEED_MPS};
 pub use status::{
-    STATUS_ARMED, STATUS_EMERGENCY, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO,
+    STATUS_ARMED, STATUS_EMERGENCY, STATUS_FULL_VIDEO, STATUS_GPS_OK, STATUS_GUIDED,
     STATUS_PRECEDENCE_MASK, STATUS_PRECEDENCE_SHIFT,
 };
 pub use table::{SwarmNeighbor, SwarmTable};

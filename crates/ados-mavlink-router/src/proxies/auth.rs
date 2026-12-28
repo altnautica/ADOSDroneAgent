@@ -10,15 +10,18 @@ use super::*;
 /// caller is classified once ([`classify_caller`]) and decided by
 /// [`direct_access`]:
 ///
-/// - **Unpaired ⇒ the local operator and the first-boot lifelines only.** A
+/// - **Unpaired ⇒ the local operator and the first-boot lifelines only.** The
+///   hotspot is no lifeline once drones join the fleet over it, and a session
+///   opened before that ends at its next check. A
 ///   fresh node has no key to check, and these edges carry flight-controller
 ///   bytes, so the rest of the LAN and anything relayed through a proxy or
 ///   tunnel is unauthorized. The HTTP surface's PIN-gated operator-LAN scope
 ///   does not extend here: there is no PIN channel on a MAVLink stream.
 /// - **Paired + on-box ⇒ open.** The local operator already holds shell
 ///   privilege.
-/// - **Paired + anyone else ⇒ the stored pairing key** (`X-ADOS-Key` or a
-///   `gs.mavlink_ws` ticket on the WebSocket; the raw edges have neither).
+/// - **Paired + anyone else ⇒ the stored pairing key** (`X-ADOS-Key`, a
+///   `gs.mavlink_ws` ticket, or the ground station's proof that it holds the key,
+///   on the WebSocket; the raw edges have none of them).
 ///
 /// **Two defaults, one mechanism.** `enforce` is supplied by the caller from
 /// the config. Both edges enforce by default. The WebSocket authenticates its
@@ -44,6 +47,8 @@ pub struct WsProxyAuth {
     pub(super) raw_lan_access: bool,
     pub(super) pairing_path: PathBuf,
     pub(super) cache: Arc<StdMutex<PairingCache>>,
+    /// What the ground station's tickets are judged by.
+    pub(super) station: Arc<Gate>,
 }
 
 pub(super) struct PairingCache {
@@ -79,6 +84,7 @@ impl WsProxyAuth {
                 at: Instant::now(),
                 primed: false,
             })),
+            station: Arc::default(),
         }
     }
 
@@ -144,6 +150,15 @@ impl WsProxyAuth {
             .is_ok()
     }
 
+    /// The pairing key to judge a ground station's ticket by, for a handshake
+    /// that carries one on a paired node.
+    pub(super) fn station_key(&self, headers: &HeaderMap) -> Option<String> {
+        match self.current() {
+            Pairing::Paired(key) if headers.contains_key(TICKET_HEADER) => Some(key),
+            _ => None,
+        }
+    }
+
     /// Classify a raw-socket peer by address alone and decide it.
     ///
     /// The byte-stream proxies have no header and no handshake, so the peer
@@ -154,7 +169,8 @@ impl WsProxyAuth {
     /// - any other caller is admitted when the operator opened the raw edges
     ///   to the LAN;
     /// - otherwise, on an UNPAIRED node it is admitted only when enforcement
-    ///   is off (observe-only), and on a PAIRED node never.
+    ///   is off (observe-only) and it is not on a hotspot that serves a fleet,
+    ///   and on a PAIRED node never.
     ///
     /// The local address and interface in `arrival` decide a lifeline (see
     /// [`ados_protocol::pairing_posture::Arrival`]): a private-LAN peer is one
@@ -163,14 +179,14 @@ impl WsProxyAuth {
     /// only the on-box operator is admitted, whatever the flags say.
     pub fn classify(&self, arrival: &Arrival) -> (bool, Access) {
         let pairing = self.current();
-        let access = direct_access(
-            &pairing,
-            classify_caller(arrival, |_| None, &own_tailnet_addrs()),
-            None,
-        );
+        let caller = classify_caller(arrival, |_| None, &own_tailnet_addrs());
+        let access = direct_access(&pairing, caller, None);
         let admit = match (access, &pairing) {
             (Access::Accept, _) => true,
             (Access::Unauthorized, Pairing::Paired(_)) => self.raw_lan_access,
+            (Access::Unauthorized, Pairing::Unpaired) if caller == CallerClass::FleetHotspot => {
+                self.raw_lan_access
+            }
             (Access::Unauthorized, Pairing::Unpaired) => self.raw_lan_access || !self.enforce,
             (Access::Unauthorized, Pairing::Unreadable) => false,
         };
@@ -242,6 +258,7 @@ impl WsProxyAuth {
         let by_ticket =
             access == Access::Accept && self.decide(caller, key.as_deref()) == Access::Unauthorized;
         WsSession {
+            arrival: *arrival,
             caller,
             key,
             ticket_posture: by_ticket.then(|| self.current()),
@@ -251,7 +268,8 @@ impl WsProxyAuth {
     /// Whether a live WebSocket session would still be admitted now.
     pub(super) fn ws_still_admitted(&self, session: &WsSession) -> bool {
         let pairing = self.current();
-        let mut access = direct_access(&pairing, session.caller, session.key.as_deref());
+        let caller = fleet_aware(session.caller, &session.arrival);
+        let mut access = direct_access(&pairing, caller, session.key.as_deref());
         if access == Access::Unauthorized && session.ticket_posture.as_ref() == Some(&pairing) {
             access = Access::Accept;
         }

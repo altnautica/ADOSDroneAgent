@@ -64,6 +64,7 @@ fn suffix_maps_each_runtime() {
     assert_eq!(suffix_for_runtime("rknn"), ".rknn");
     assert_eq!(suffix_for_runtime("RKNN"), ".rknn");
     assert_eq!(suffix_for_runtime("tflite"), ".tflite");
+    assert_eq!(suffix_for_runtime("hailo"), ".hef");
     assert_eq!(suffix_for_runtime("onnx"), ".onnx");
     assert_eq!(suffix_for_runtime(""), ".onnx");
     assert_eq!(suffix_for_runtime("anything-else"), ".onnx");

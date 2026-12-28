@@ -410,26 +410,30 @@ pub async fn collect_candidates() -> Vec<IfaceCandidate> {
     out
 }
 
-/// The setup access point's unit, and the config it serves.
-#[cfg(target_os = "linux")]
-const HOSTAPD_UNIT: &str = "ados-hostapd";
-#[cfg(target_os = "linux")]
-const HOSTAPD_CONF: &str = "/etc/ados/hostapd-gs.conf";
-
-/// The interfaces serving the node's own access point: every radio the kernel
-/// has in AP mode, plus the one the setup AP is configured on while its unit
-/// runs (hostapd switches the mode a moment after it starts).
+/// The interfaces serving the node's own hotspot: every radio the kernel has in
+/// AP mode, plus the ones a hostapd that is running is configured on (it
+/// switches the mode a moment after it starts).
 #[cfg(target_os = "linux")]
 async fn access_point_ifaces() -> HashSet<String> {
+    use ados_protocol::netif::{hostapd_unit, HOSTAPD_CONF_DIR};
     let mut out = match super::run_output("iw", &["dev"]).await {
         Some(o) => parse_ap_ifaces(&o),
         None => HashSet::new(),
     };
-    if super::run_status("systemctl", &["is-active", "--quiet", HOSTAPD_UNIT]).await {
-        let conf = tokio::fs::read_to_string(HOSTAPD_CONF)
-            .await
-            .unwrap_or_default();
-        out.extend(parse_hostapd_iface(&conf));
+    let Ok(mut configs) = tokio::fs::read_dir(HOSTAPD_CONF_DIR).await else {
+        return out;
+    };
+    while let Ok(Some(entry)) = configs.next_entry().await {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".conf") else {
+            continue;
+        };
+        if super::run_status("systemctl", &["is-active", "--quiet", &hostapd_unit(id)]).await {
+            let conf = tokio::fs::read_to_string(entry.path())
+                .await
+                .unwrap_or_default();
+            out.extend(parse_hostapd_iface(&conf));
+        }
     }
     out
 }

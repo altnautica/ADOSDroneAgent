@@ -9,6 +9,14 @@ use super::*;
 pub(super) const FRAMEBUS_WALLCLOCK_PTS: &str =
     "settb=1/90000,setpts=max(PREV_OUTPTS+1\\,(RTCTIME-RTCSTART)/(TB*1000000))";
 
+/// The colour description written into a frame-bus stream's SPS. Frames on the
+/// bus are BT.601, and so is what the scaler makes of an RGB one. An untagged
+/// stream leaves the player to guess, by picture size: 480 lines read as BT.601
+/// and 720 as BT.709, so the two outputs of one camera would show different
+/// colours.
+pub(super) const FRAMEBUS_X264_COLOUR: &str =
+    ":colorprim=smpte170m:transfer=smpte170m:colormatrix=smpte170m";
+
 /// The filter that keeps one frame-bus frame per `1/target` second slot of
 /// stamp time, so any target below the captured rate holds on average, and a
 /// gap stays a gap (an empty slot is skipped, never filled). A kept frame is
@@ -186,11 +194,11 @@ pub(super) fn build_ffmpeg_command(
     // time base; `PREV_OUTPTS+1` keeps the stamps strictly increasing). The
     // feed writes every frame at its capture time plus a small de-jitter
     // offset, so that is the capture cadence. At or above the captured rate
-    // the stamps pass through untouched; a profile below it (the thumbnail)
+    // the stamps pass through untouched; a tier below it
     // decimates in the filter chain with `select` and still passes the stamps
     // through. A constant output rate (`-r`) would fill any gap in the frames,
     // or a forward step of the system clock, with duplicates of the last
-    // frame sent in one burst (every one a keyframe on the thumbnail);
+    // frame sent in one burst (every one a keyframe at 1 fps);
     // `select` keeps a gap a gap and duplicates nothing.
     //
     // Other inputs keep the output rate cap: it drops frames to the target
@@ -209,10 +217,15 @@ pub(super) fn build_ffmpeg_command(
                     .map(|s| s.to_string()),
             );
             // A frame-bus input arrives at its captured size; the encoded size
-            // is the leg's current profile (an attention switch shrinks it).
+            // is the output's tier. `-s` scales at the end of the filter chain,
+            // so a picture turned by a quarter is scaled to the turned size.
             if (fb.raw.width, fb.raw.height) != (params.width, params.height) {
+                let (width, height) = match params.rotation {
+                    90 | 270 => (params.height, params.width),
+                    _ => (params.width, params.height),
+                };
                 cmd.push("-s".into());
-                cmd.push(format!("{}x{}", params.width, params.height));
+                cmd.push(format!("{width}x{height}"));
             }
         }
         None => {
@@ -290,14 +303,16 @@ pub(super) fn build_ffmpeg_command(
         cmd.push("-flush_packets".into());
         cmd.push("1".into());
         cmd.push("-x264-params".into());
-        cmd.push(
-            if sliced {
-                "no-mbtree=1:sync-lookahead=0:rc-lookahead=0:sliced-threads=1:slices=4:scenecut=0"
-            } else {
-                "no-mbtree=1:sync-lookahead=0:rc-lookahead=0:sliced-threads=0:scenecut=0"
-            }
-            .into(),
-        );
+        let mut x264 = if sliced {
+            "no-mbtree=1:sync-lookahead=0:rc-lookahead=0:sliced-threads=1:slices=4:scenecut=0"
+        } else {
+            "no-mbtree=1:sync-lookahead=0:rc-lookahead=0:sliced-threads=0:scenecut=0"
+        }
+        .to_string();
+        if framebus.is_some() {
+            x264.push_str(FRAMEBUS_X264_COLOUR);
+        }
+        cmd.push(x264);
         // Two bitstream filters, in order:
         //
         // * `h264_mp4toannexb` turns AVCC length-prefixed NALs into Annex-B

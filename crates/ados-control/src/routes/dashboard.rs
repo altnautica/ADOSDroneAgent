@@ -105,6 +105,9 @@ pub struct DashboardFc {
     pub fc_baud: Value,
     pub connected: bool,
     pub last_heartbeat: Option<String>,
+    /// How far the autopilot is with the system id of its fleet slot; null when
+    /// there is nothing to know.
+    pub system_id_note: Option<String>,
 }
 
 /// The GPS block of the FC slice.
@@ -154,7 +157,10 @@ pub async fn get_dashboard_snapshot(State(state): State<AppState>) -> Json<Dashb
         Instant::now(),
     );
 
-    let fc = fc_slice(state.state.snapshot().as_ref());
+    let fc = DashboardFc {
+        system_id_note: super::fc_identity::recorded_note(&state.paths.run_dir),
+        ..fc_slice(state.state.snapshot().as_ref())
+    };
 
     let node = DashboardNode {
         drone_id: PairingConfig::load_from(&paths.config).agent.device_id,
@@ -333,6 +339,7 @@ fn fc_slice(snapshot: Option<&Value>) -> DashboardFc {
         fc_baud,
         connected: connected == Value::Bool(true),
         last_heartbeat: last_heartbeat.map(str::to_string),
+        system_id_note: None,
     }
 }
 

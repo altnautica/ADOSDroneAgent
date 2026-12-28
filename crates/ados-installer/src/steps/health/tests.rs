@@ -119,29 +119,31 @@ fn the_unit_sample_parses_systemctl_show() {
 
 #[test]
 fn drone_expects_only_the_supervisor() {
-    let units = expected_profile_units("drone", HOST);
+    let units = expected_profile_units("drone", HOST, false);
     assert_eq!(units, &["ados-supervisor.service"]);
 }
 
 #[test]
 fn ground_station_expects_the_receive_and_ap_set() {
-    let units = expected_profile_units("ground_station", HOST);
+    let units = expected_profile_units("ground_station", HOST, false);
     assert!(units.contains(&"ados-supervisor.service"));
     assert!(units.contains(&"ados-wfb-rx.service"));
-    assert!(units.contains(&"ados-hostapd.service"));
+    assert!(units.contains(&"ados-dnsmasq-gs.service"));
     assert!(units.contains(&"ados-setup-captive.service"));
 }
 
 #[test]
-fn a_personal_ground_station_expects_no_access_point() {
+fn a_personal_ground_station_expects_an_access_point_only_with_a_hotspot() {
     use ados_protocol::host_kind::HostKind;
-    let units = expected_profile_units("ground_station", HostKind::Personal);
+    let with_hotspot = expected_profile_units("ground_station", HostKind::Personal, true);
+    assert!(with_hotspot.contains(&"ados-dnsmasq-gs.service"));
+    assert!(!with_hotspot.contains(&"ados-setup-captive.service"));
+    let units = expected_profile_units("ground_station", HostKind::Personal, false);
     assert!(units.contains(&"ados-supervisor.service"));
     assert!(units.contains(&"ados-wfb-rx.service"));
     // The gate must never demand a unit a personal install does not create, or
     // every laptop install reports degraded.
     for absent in [
-        "ados-hostapd.service",
         "ados-dnsmasq-gs.service",
         "ados-setup-captive.service",
         "ados-kiosk.service",
@@ -157,7 +159,7 @@ fn no_profile_expects_a_retired_or_hardware_gated_unit() {
     // is inactive on a board without the accelerator, so expecting either
     // would fail a healthy install.
     for profile in ["drone", "ground_station", "workstation", "compute", "visor"] {
-        let units = expected_profile_units(profile, HOST);
+        let units = expected_profile_units(profile, HOST, false);
         for unit in crate::steps::systemd::RETIRED_UNITS {
             assert!(!units.contains(unit), "{profile} expects retired {unit}");
         }
@@ -424,4 +426,12 @@ fn failed_units_are_read_off_the_plain_listing() {
     let out = "ados-plugin-x.service loaded failed failed ADOS plugin x\n";
     assert_eq!(runtime::failed_unit_names(out), ["ados-plugin-x.service"]);
     assert!(runtime::failed_unit_names("").is_empty());
+}
+
+#[test]
+fn only_access_point_interfaces_count_as_a_running_hotspot() {
+    let iw = "phy#1\n\tInterface wlan1\n\t\ttype AP\n\t\tchannel 36 (5180 MHz)\n\
+              phy#0\n\tInterface wlan0\n\t\ttype managed\n\tInterface wlan0ap\n\t\ttype AP/VLAN\n";
+    assert_eq!(runtime::access_points(iw), 1);
+    assert_eq!(runtime::access_points(""), 0);
 }

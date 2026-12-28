@@ -19,10 +19,11 @@ use std::time::{Duration, Instant};
 use ados_protocol::sidecar::write_atomic;
 use serde::{Deserialize, Serialize};
 
-use super::crypto::{encrypt_invite, generate_keypair};
+use super::crypto::encrypt_invite;
 use super::env::{PairingEnv, BATMAN_UNIT};
 use super::invite::InviteBundle;
 use super::revocations;
+use ados_link_model::sealed::generate_keypair;
 
 /// The relay record file in the mesh dir.
 pub const PAIRED_RELAYS_FILE: &str = "paired-relays.json";

@@ -9,8 +9,9 @@
 //! module compiles but `detect_all` always returns no adapters.
 //!
 //! Grouped into focused sub-modules — `detect` (interface discovery +
-//! classification), `select` (candidate ranking + monitor-mode verification of
-//! every adapter), `roles` (per-adapter role assignment), `monitor`
+//! classification), `probe` (the sysfs and `iw` reads behind it), `select` (candidate ranking + monitor-mode verification of
+//! every adapter), `roles` (per-adapter role assignment), `groups` (which radio
+//! groups run and the adapters of each), `monitor`
 //! (monitor-mode set / verify / restore), `reg` (regulatory domain set /
 //! verify / reconcile + channel gating), and `txpower` (TX-power ramp +
 //! muted-readback policy) — and re-exported here so callers use one
@@ -21,14 +22,18 @@
 #[cfg(feature = "bench-adapters")]
 mod bench;
 mod detect;
+mod groups;
 mod info;
 mod monitor;
+#[cfg(any(target_os = "linux", test))]
+mod probe;
 mod reg;
 mod roles;
 mod select;
 mod txpower;
 
-pub use detect::{detect_wfb_adapters, usb_speed_degraded, WifiAdapterInfo};
+pub use detect::{detect_wfb_adapters, present_wfb_ifaces, usb_speed_degraded, WifiAdapterInfo};
+pub use groups::{adapter_key, GroupAdapters, GroupPlanner};
 pub use info::{parse_iface_channel, parse_iface_info, read_iface_info, IfaceInfo};
 pub use monitor::{
     get_interface_mode, restore_monitor_if_needed, set_managed_mode, set_monitor_mode_verified,

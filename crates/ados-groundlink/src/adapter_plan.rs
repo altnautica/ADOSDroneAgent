@@ -6,6 +6,8 @@
 use ados_link_model::config::RadioAdaptersConfig;
 use ados_radio::adapter::{AdapterPlan, DetectedAdapter, DetectionOutcome};
 
+use crate::wfb_rx::GroundRadio;
+
 /// What one resolution pass found.
 #[derive(Debug, Clone)]
 pub enum Resolution {
@@ -47,30 +49,39 @@ pub fn classify(
     }
 }
 
-/// Detect, verify and resolve the adapters. `override_iface` is the operator's
-/// `video.wfb.interface` pin (moved to the front when it passes the gate);
-/// `mesh_enabled` is true for the roles that run the mesh carrier (relay and
-/// receiver). A mesh-role adapter is returned to managed mode, since the
-/// verification pass put it into monitor mode and the mesh carrier needs it
-/// back.
-pub async fn resolve(override_iface: &str, mesh_enabled: bool) -> Resolution {
-    let outcome = ados_radio::adapter::detect_all(override_iface).await;
+/// Detect, verify and resolve the adapters of a role that runs one channel.
+/// `override_iface` is the operator's `video.wfb.interface` pin (moved to the
+/// front when it passes the gate); `mesh_enabled` is true for the roles that run
+/// the mesh carrier (relay and receiver). A mesh-role adapter is returned to
+/// managed mode, since the verification pass put it into monitor mode and the
+/// mesh carrier needs it back.
+pub async fn resolve(
+    radio: &dyn GroundRadio,
+    override_iface: &str,
+    mesh_enabled: bool,
+) -> Resolution {
+    let outcome = radio.detect(override_iface, &[]).await;
     let cfg = RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path());
     let resolution = classify(&outcome, &cfg, mesh_enabled);
     if let Resolution::Ready(plan) = &resolution {
-        for a in plan.adapters() {
-            tracing::info!(
-                interface = %a.ifname(),
-                role = a.role.as_str(),
-                antenna = ?a.antenna,
-                "ground_wfb_adapter_role"
-            );
-        }
-        if let Some(mesh) = plan.mesh() {
-            ados_radio::adapter::set_managed_mode(mesh.ifname()).await;
-        }
+        settle(plan).await;
     }
     resolution
+}
+
+/// Log the roles of `plan` and hand its mesh adapter back to the kernel.
+pub(crate) async fn settle(plan: &AdapterPlan) {
+    for a in plan.adapters() {
+        tracing::info!(
+            interface = %a.ifname(),
+            role = a.role.as_str(),
+            antenna = ?a.antenna,
+            "ground_wfb_adapter_role"
+        );
+    }
+    if let Some(mesh) = plan.mesh() {
+        ados_radio::adapter::set_managed_mode(mesh.ifname()).await;
+    }
 }
 
 #[cfg(test)]

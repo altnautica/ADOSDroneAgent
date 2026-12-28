@@ -1,55 +1,88 @@
-//! Ground-station relay-proxy route: forward an HTTP-shaped request to a
-//! WFB-linked drone the ground station has no IP reach to.
+//! Ground-station relay-proxy route: forward an HTTP request to a drone of this
+//! station's fleet, over whichever link reaches it.
 //!
 //! **`{GET,POST,PUT,DELETE,PATCH} /api/v1/ground-station/relay-proxy/{peer_device_id}/*path`**
 //!
-//! The ground station is paired to this drone only over WFB and has no IP
-//! address for it. The aux lane's Request/Response channels carry the
-//! HTTP-shaped request and response over the radio, and the proxy on this
-//! ground station (in the ados-control process) bridges the HTTP call to the
-//! radio egress. Ground-station profile only: the same gate as
-//! `gs_relayed_status.rs`.
+//! A drone that answered over this station's hotspot in the last few seconds
+//! ([`ados_control_core::lan_links`]) is sent the request there ([`lan`]); any
+//! other gets it over the radio's aux lane ([`radio`]), and so does one that
+//! turns out not to accept the connection, because nothing was sent yet. The
+//! caller sees no difference: the same URL, and the drone's own HTTP status and
+//! body rather than a wrapped envelope. Ground-station profile only: the same
+//! gate as `gs_relayed_status.rs`.
 //!
-//! ## What the route proves
-//!
-//! A 200 from this route means the drone decoded the request, dispatched it
-//! against its own HTTP API, and returned a response with the same request id.
-//! The response's HTTP status (which may be 404, 500, anything) travels inside
-//! the RPC payload and is projected onto this route's response — callers see
-//! the drone's actual HTTP status and body, not a wrapped envelope. A relay
-//! ticket the drone refused arrives as its 401 with
-//! `{"error":"E_RELAY_TICKET","reason":...}`, relayed verbatim.
-//!
-//! ## Refused here, before the radio
+//! ## Refused here, on either link
 //!
 //! - A peer that is not in the fleet registry: 404 `E_PEER_NOT_LINKED`.
-//! - A drone this ground station holds no relay secret for, or one the
-//!   reconciler found holding another station's secret: 401 `E_RELAY_TICKET`
-//!   with reason `no_secret` or `secret_conflict`. Neither can succeed over
-//!   the radio, and answering here says why instead of spending airtime on a
-//!   refusal.
-//! - A body past the relay's request ceiling: 413.
+//! - A path that changes who the drone trusts (unpair, factory reset, its
+//!   credentials): 403. The drone refuses these as well.
+//! - A path that is not in canonical form, or holds control characters: 400.
 //!
-//! ## Bounded failure
+//! ## WebSockets
 //!
-//! The proxy's per-call timeout is 10 seconds. A timeout returns a 504 Gateway
-//! Timeout to the HTTP caller, so an operator sees the wedge rather than a
-//! hung request. A response that arrived only in part — the radio dropped a
-//! fragment — is also a 504, but says so: "the drone never answered" and "the
-//! radio dropped a fragment" are different faults with different operator
-//! actions. An egress failure (radio pair not open) returns a 502 Bad Gateway.
+//! An upgrade is carried over the hotspot only; for a drone that is not on it
+//! the answer is 409 `E_WS_NEEDS_LAN`. A client that can set headers
+//! authenticates to this node as usual. A browser mints the drone's ticket
+//! through this same route (`POST .../api/_ws/ticket`) and offers it on the
+//! handshake.
+//!
+//! The streams that fly the aircraft are not carried ([`FLIGHT_STREAMS`]): this
+//! station serves its own, which hold a command back when it must be and give
+//! the sticks to one source. A second way in would pass both by.
+
+mod lan;
+mod radio;
+
+use std::net::SocketAddr;
 
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, RawQuery, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::extract::{Path, Request, State};
+use axum::http::{Method, StatusCode};
+use axum::response::Response;
 
-use ados_protocol::aux_rpc::{RequestParts, RpcMethod, MAX_REQUEST_BODY};
-use ados_protocol::relay_ticket::{refusal_body, RelayTicketError, SECRET_CONFLICT_REASON};
-
-use crate::routes::gs_fleet_slot::{relay_secret_state, RelaySecretState};
+use ados_control_core::auth;
+use ados_control_core::lan_links::LanLinks;
+use ados_control_core::mcp::MCP_SCOPES_HEADER;
+use ados_control_core::proxy::is_websocket_upgrade;
+use ados_control_core::routes::detail;
+use ados_control_core::routes::ws::{ws_reject, DroneTicketUnverified};
+use ados_control_core::routes::ws_ticket::SCOPE_PILOT_CONTROL;
 use ados_control_core::state::AppState;
+use ados_fleet_link::{Peer, Station};
+use ados_groundlink::FleetSlot;
+use ados_protocol::aux_rpc::RpcMethod;
+use ados_protocol::aux_rpc_proxy::AuxRpcProxy;
+
+use lan::Admitted;
+
+/// The port of a drone's HTTP API.
+const DRONE_HTTP_PORT: u16 = 8080;
+
+/// The drone's ticket mint.
+const TICKET_PATH: &str = "/api/_ws/ticket";
+
+/// The largest ticket request read to check its scope.
+const TICKET_BODY_LIMIT: usize = 4 * 1024;
+
+/// The drone's streams that carry sticks and commands.
+const FLIGHT_STREAMS: [&str; 2] = ["/api/v1/pilot/stream", "/api/mavlink/ws"];
+
+/// What reaches the fleet's drones.
+struct Links<'a> {
+    /// The aux lane's caller; `None` when it was not started on this node.
+    radio: Option<&'a AuxRpcProxy>,
+    lan: &'a LanLinks,
+    /// The client the hotspot drones are asked with.
+    station: &'a Station,
+    drone_port: u16,
+}
+
+/// The drone a request is for, and the still-encoded path and query it wants.
+struct Target<'a> {
+    device_id: &'a str,
+    slot: &'a FleetSlot,
+    path: &'a str,
+}
 
 /// Handle a relay-proxy request. The path captures `peer_device_id` (the
 /// linked drone's device id) and `path` (the rest of the URL, starting with
@@ -58,235 +91,217 @@ use ados_control_core::state::AppState;
 pub async fn handle(
     State(state): State<AppState>,
     Path((peer_device_id, _decoded_path)): Path<(String, String)>,
-    method: axum::http::Method,
-    uri: axum::http::Uri,
-    RawQuery(raw_query): RawQuery,
-    headers: HeaderMap,
-    body: Bytes,
+    request: Request,
 ) -> Response {
-    let Some(proxy) = &state.aux_rpc_proxy else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({
-                "detail": "relay-proxy not initialised on this node"
-            })),
-        )
-            .into_response();
+    let control = crate::routes::gs_fleet_members::fleet_control();
+    let links = Links {
+        radio: state.aux_rpc_proxy.as_deref(),
+        lan: &state.lan_links,
+        station: control.http.station(),
+        drone_port: DRONE_HTTP_PORT,
     };
+    let slots = crate::routes::gs_fleet_slot::registered_slots();
+    dispatch(&links, &slots, &peer_device_id, request).await
+}
 
-    let Some(rpc_method) = RpcMethod::from_http_method(method.as_str()) else {
-        return (
+async fn dispatch(
+    links: &Links<'_>,
+    slots: &[FleetSlot],
+    device_id: &str,
+    mut request: Request,
+) -> Response {
+    let slot = slots.iter().find(|s| s.device_id == device_id);
+    let lan = slot.and_then(|s| s.lan.as_ref());
+
+    // Settled before anything is said about the request: until its ticket has
+    // been checked, this caller has shown no credential.
+    let by_ticket = request
+        .extensions()
+        .get::<DroneTicketUnverified>()
+        .is_some();
+    if by_ticket && !lan.is_some_and(|l| lan::offers_ticket_of(request.headers(), &l.api_key)) {
+        return ws_reject();
+    }
+
+    let Some(method) = RpcMethod::from_http_method(request.method().as_str()) else {
+        return detail(
             StatusCode::METHOD_NOT_ALLOWED,
-            Json(serde_json::json!({
-                "detail": format!("method {} not supported by relay-proxy", method)
-            })),
-        )
-            .into_response();
+            format!("method {} not supported by relay-proxy", request.method()),
+        );
+    };
+    let (path, decided) = match forward_path(request.uri()) {
+        Ok(paths) => paths,
+        Err(refusal) => return *refusal,
+    };
+    if auth::relay_forbidden(&decided) {
+        tracing::warn!(path = %decided, "relay_proxy_forbidden_path_refused");
+        return detail(
+            StatusCode::FORBIDDEN,
+            "This path cannot be reached through the ground station. Use the drone's own address.",
+        );
+    }
+    let Some(slot) = slot else {
+        return coded(
+            StatusCode::NOT_FOUND,
+            "E_PEER_NOT_LINKED",
+            format!("{device_id} is not a drone linked to this ground station"),
+        );
+    };
+    let target = Target {
+        device_id,
+        slot,
+        path: &path,
     };
 
-    // Build the full path the drone's HTTP API will see, from the RAW request
-    // path: the wildcard capture is percent-decoded, and a decoded space, `?`,
-    // `#` or `/` would change or break the request line the drone builds. The
-    // query string travels too — `/api/logs?limit=5` reaching the drone as
-    // `/api/logs` would silently serve endpoint defaults instead of what the
-    // caller asked for.
-    let Some(path) = raw_forward_path(uri.path()) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"detail": "relay path is missing"})),
-        )
-            .into_response();
+    if request.method() == Method::POST && decided == TICKET_PATH {
+        request = match checked_mint(request).await {
+            Ok(request) => request,
+            Err(refusal) => return *refusal,
+        };
+    }
+    if is_websocket_upgrade(request.headers()) {
+        let admitted = if by_ticket {
+            Admitted::ByDroneTicket
+        } else {
+            Admitted::ByStation
+        };
+        return upgrade(links, &target, &decided, admitted, request).await;
+    }
+
+    if let Some(drone) = live(links, &target) {
+        if let Some(stream) = lan::connect(links.station, &drone).await {
+            let by = Admitted::ByStation;
+            return lan::relay(links.station, stream, &drone, target.path, by, request).await;
+        }
+        tracing::info!(peer = %device_id, "relay_proxy_hotspot_unreachable_using_radio");
+    }
+    match links.radio {
+        Some(proxy) => radio::relay(proxy, &target, method, request).await,
+        None => detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "relay-proxy not initialised on this node",
+        ),
+    }
+}
+
+/// The target's API on the hotspot, when it is there now.
+fn live(links: &Links<'_>, target: &Target<'_>) -> Option<Peer> {
+    let link = target.slot.lan.as_ref()?;
+    links.lan.is_live(target.device_id).then(|| {
+        let addr = SocketAddr::from((link.addr, links.drone_port));
+        Peer::new(addr, &link.api_key)
+    })
+}
+
+async fn upgrade(
+    links: &Links<'_>,
+    target: &Target<'_>,
+    decided: &str,
+    admitted: Admitted,
+    request: Request,
+) -> Response {
+    if FLIGHT_STREAMS.contains(&decided) {
+        return coded(
+            StatusCode::FORBIDDEN,
+            "E_FLIGHT_STREAM",
+            "Fly this drone through the ground station's own stream".to_string(),
+        );
+    }
+    // An automation token reads and writes over REST. The drone would see the
+    // ground station's key, not the token, and could not hold it to its scopes.
+    if request.headers().contains_key(MCP_SCOPES_HEADER) {
+        return detail(
+            StatusCode::FORBIDDEN,
+            "MCP tokens cannot open a stream on a linked drone.",
+        );
+    }
+    let on_hotspot = match live(links, target) {
+        Some(drone) => lan::connect(links.station, &drone)
+            .await
+            .map(|s| (s, drone)),
+        None => None,
     };
-    let full_path = match raw_query.as_deref().filter(|q| !q.is_empty()) {
+    let Some((stream, drone)) = on_hotspot else {
+        return coded(
+            StatusCode::CONFLICT,
+            "E_WS_NEEDS_LAN",
+            format!(
+                "{} is not on this ground station's hotspot, and the radio carries no WebSocket",
+                target.device_id
+            ),
+        );
+    };
+    lan::relay(
+        links.station,
+        stream,
+        &drone,
+        target.path,
+        admitted,
+        request,
+    )
+    .await
+}
+
+/// Refuse the ticket requests this route must not pass on, and hand the rest
+/// back unread. A ticket for the pilot stream would open the stream on the
+/// drone itself. An MCP token's scopes stop at this node, so the drone would
+/// mint it a ticket for anything.
+async fn checked_mint(request: Request) -> Result<Request, Box<Response>> {
+    if request.headers().contains_key(MCP_SCOPES_HEADER) {
+        return Err(Box::new(detail(
+            StatusCode::FORBIDDEN,
+            "MCP tokens cannot mint a ticket on a linked drone.",
+        )));
+    }
+    let (parts, body) = request.into_parts();
+    let body: Bytes = axum::body::to_bytes(body, TICKET_BODY_LIMIT)
+        .await
+        .map_err(|_| {
+            Box::new(detail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Ticket request too large.",
+            ))
+        })?;
+    let scope = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| v.get("scope")?.as_str().map(str::to_owned));
+    if scope.as_deref() == Some(SCOPE_PILOT_CONTROL) {
+        return Err(Box::new(coded(
+            StatusCode::FORBIDDEN,
+            "E_FLIGHT_STREAM",
+            "Fly this drone through the ground station's own stream".to_string(),
+        )));
+    }
+    Ok(Request::from_parts(parts, Body::from(body)))
+}
+
+/// `{"detail": {"error": {"code", "message"}}}`.
+fn coded(status: StatusCode, code: &str, message: String) -> Response {
+    use axum::response::IntoResponse;
+    let body = serde_json::json!({"detail": {"error": {"code": code, "message": message}}});
+    (status, axum::Json(body)).into_response()
+}
+
+/// The path and query to send to the drone, still encoded, and the decoded path
+/// every refusal is decided on.
+///
+/// Built from the RAW request path: the wildcard capture is percent-decoded,
+/// and a decoded space, `?`, `#` or `/` would change or break the request line
+/// the drone sees. The query string travels too — `/api/logs?limit=5` reaching
+/// the drone as `/api/logs` would silently serve endpoint defaults instead of
+/// what the caller asked for.
+fn forward_path(uri: &axum::http::Uri) -> Result<(String, String), Box<Response>> {
+    let bad = |why: &str| Box::new(detail(StatusCode::BAD_REQUEST, why));
+    let path = raw_forward_path(uri.path()).ok_or_else(|| bad("relay path is missing"))?;
+    let decided = auth::decision_path(path).map_err(|_| bad(auth::PathRejection::MESSAGE))?;
+    let full = match uri.query().filter(|q| !q.is_empty()) {
         Some(q) => format!("{path}?{q}"),
         None => path.to_string(),
     };
-
-    if !path_is_safe(&full_path) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "detail": "relay path contains control characters or spaces"
-            })),
-        )
-            .into_response();
+    if !path_is_safe(&full) {
+        return Err(bad("relay path contains control characters or spaces"));
     }
-
-    if body.len() > MAX_REQUEST_BODY {
-        return (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            Json(serde_json::json!({
-                "detail": format!("request body exceeds the {MAX_REQUEST_BODY}-byte relay limit")
-            })),
-        )
-            .into_response();
-    }
-
-    let content_type = headers
-        .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-
-    let slots = crate::routes::gs_fleet_slot::registered_slots();
-    match forward(
-        proxy,
-        &slots,
-        &peer_device_id,
-        rpc_method,
-        full_path.as_bytes(),
-        content_type.as_bytes(),
-        &body,
-    )
-    .await
-    {
-        Ok(resp) => relayed_response(resp),
-        Err(Refusal::NotLinked) => (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({
-                "detail": {"error": {
-                    "code": "E_PEER_NOT_LINKED",
-                    "message": format!("{peer_device_id} is not a drone linked to this ground station"),
-                }}
-            })),
-        )
-            .into_response(),
-        Err(Refusal::Ticket(reason)) => ticket_refusal(reason),
-        Err(Refusal::Rpc(e)) => {
-            // Without this the lane's only witness is the one HTTP caller that
-            // happened to be waiting; a failing radio left no trace anywhere.
-            tracing::warn!(
-                error = %e,
-                peer = %peer_device_id,
-                path = %full_path,
-                "relay_proxy_call_failed"
-            );
-            let (status, msg) = match e {
-                ados_protocol::aux_rpc_proxy::RpcError::TooLarge => (
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "request exceeds the relay limit".to_string(),
-                ),
-                ados_protocol::aux_rpc_proxy::RpcError::Encode => (
-                    StatusCode::BAD_REQUEST,
-                    "request path, content type or target is too long to relay".to_string(),
-                ),
-                ados_protocol::aux_rpc_proxy::RpcError::Send(_) => (
-                    StatusCode::BAD_GATEWAY,
-                    "aux egress failed to send request".to_string(),
-                ),
-                ados_protocol::aux_rpc_proxy::RpcError::Timeout => (
-                    StatusCode::GATEWAY_TIMEOUT,
-                    "no response from the linked drone within the bound".to_string(),
-                ),
-                ados_protocol::aux_rpc_proxy::RpcError::Incomplete { received, total } => (
-                    StatusCode::GATEWAY_TIMEOUT,
-                    format!("relay response incomplete: {received}/{total} fragments"),
-                ),
-                ados_protocol::aux_rpc_proxy::RpcError::ChannelClosed => (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "relay-proxy channel closed mid-call".to_string(),
-                ),
-                ados_protocol::aux_rpc_proxy::RpcError::Busy => (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "relay-proxy saturated; retry shortly".to_string(),
-                ),
-            };
-            (status, Json(serde_json::json!({ "detail": msg }))).into_response()
-        }
-    }
-}
-
-/// Why a relayed call never reached the drone, or failed on the way.
-#[derive(Debug)]
-enum Refusal {
-    /// The peer is not in the fleet registry.
-    NotLinked,
-    /// No ticket can be minted that the drone would accept.
-    Ticket(&'static str),
-    /// The radio round trip failed.
-    Rpc(ados_protocol::aux_rpc_proxy::RpcError),
-}
-
-/// A 401 in the same shape the drone uses for its own ticket refusals, so the
-/// caller handles both identically.
-fn ticket_refusal(reason: &str) -> Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        refusal_body(reason),
-    )
-        .into_response()
-}
-
-/// Send one relayed request to `peer`, carrying a relay ticket bound to it,
-/// minted from the registry snapshot `slots`.
-///
-/// The drone authorizes every relayed request before it reaches its own API,
-/// and one without a ticket bound to it is answered 401 — so the ticket is
-/// what makes this route reach a drone at all.
-async fn forward(
-    proxy: &ados_protocol::aux_rpc_proxy::AuxRpcProxy,
-    slots: &[ados_groundlink::FleetSlot],
-    peer: &str,
-    method: RpcMethod,
-    path: &[u8],
-    content_type: &[u8],
-    body: &[u8],
-) -> Result<ados_protocol::aux_rpc_proxy::RpcResponseOwned, Refusal> {
-    if !slots.iter().any(|s| s.device_id == peer) {
-        return Err(Refusal::NotLinked);
-    }
-    if relay_secret_state(peer) == RelaySecretState::Conflict {
-        return Err(Refusal::Ticket(SECRET_CONFLICT_REASON));
-    }
-    let ticket = crate::routes::gs_fleet_slot::mint_ticket(slots, peer, method, path, body)
-        .ok_or(Refusal::Ticket(RelayTicketError::NoSecret.reason()))?;
-    proxy
-        .call_request(
-            peer.as_bytes(),
-            method,
-            &RequestParts {
-                path,
-                content_type,
-                ticket: ticket.as_bytes(),
-                body,
-            },
-        )
-        .await
-        .map_err(Refusal::Rpc)
-}
-
-/// Project a completed relay call onto the HTTP response this route returns:
-/// the drone's status, its body, and the headers that crossed with it.
-///
-/// The headers are the point. The route used to return a bare
-/// `(StatusCode, Body)` tuple, which sets no headers at all, so every relayed
-/// response arrived untyped — a log artifact, a CSV export, a `text/plain`
-/// error and the WHEP `Location` that routes session teardown back through the
-/// proxy were each delivered as a body a strict consumer refuses or a browser
-/// renders as a download. The drone allow-lists what it sends
-/// (`aux_rpc_handler::FORWARDED_RESPONSE_HEADERS`), so this replays that set
-/// verbatim and adds nothing of its own.
-fn relayed_response(resp: ados_protocol::aux_rpc_proxy::RpcResponseOwned) -> Response {
-    let status = StatusCode::from_u16(resp.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let mut builder = Response::builder().status(status);
-    for (name, value) in &resp.headers {
-        match (
-            axum::http::HeaderName::from_bytes(name.as_bytes()),
-            axum::http::HeaderValue::from_str(value),
-        ) {
-            (Ok(name), Ok(value)) => builder = builder.header(name, value),
-            // A name or value the radio damaged into something the HTTP layer
-            // refuses. Drop that one header and keep the body: a missing
-            // content-type degrades, a failed response does not.
-            _ => tracing::warn!(
-                header = %name,
-                "relay_proxy_dropped_malformed_response_header"
-            ),
-        }
-    }
-    builder
-        .body(Body::from(resp.body))
-        .unwrap_or_else(|_| (status, Body::empty()).into_response())
+    Ok((full, decided))
 }
 
 /// The still-encoded path to forward: everything after the peer segment of the
@@ -301,8 +316,8 @@ fn raw_forward_path(uri_path: &str) -> Option<&str> {
 /// Whether a relay path may be forwarded.
 ///
 /// The path is forwarded still percent-encoded, so a raw control character or
-/// space here came from a client that sent one unencoded. The drone
-/// interpolates this path straight into the request line of the HTTP/1.1
+/// space here came from a client that sent one unencoded. Over the radio the
+/// drone interpolates this path straight into the request line of the HTTP/1.1
 /// request it makes against its OWN API — a call that arrives over genuine
 /// loopback and is therefore fully on-box trusted — so an unfiltered control
 /// character is header injection into a trusted context, and a space splits
@@ -312,5 +327,7 @@ fn path_is_safe(path: &str) -> bool {
     !path.bytes().any(|b| b <= 0x20 || b == 0x7F)
 }
 
+#[cfg(test)]
+mod lan_tests;
 #[cfg(test)]
 mod tests;

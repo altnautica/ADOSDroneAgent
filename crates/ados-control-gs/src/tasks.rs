@@ -4,26 +4,18 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ados_control_core::ipc::SwarmIpcClient;
+use ados_control_core::state::AppState;
 use ados_protocol::aux_egress::AuxEgress;
 use ados_protocol::aux_rpc_proxy::AuxRpcProxy;
 
-use crate::routes::{gs_fleet_enroll, gs_fleet_hero, gs_fleet_slot};
+use crate::routes::{
+    gs_fleet_bearer, gs_fleet_detections, gs_fleet_enroll, gs_fleet_members, gs_fleet_slot,
+    gs_radio_group,
+};
 
-/// Spawn the hero, slot and enrolment reconcilers over the ground station's
+/// Spawn the slot and enrolment reconcilers over the ground station's
 /// relay-proxy caller `proxy`.
-pub fn spawn_fleet_reconcilers(
-    proxy: &Arc<AuxRpcProxy>,
-    swarm: SwarmIpcClient,
-    config_path: PathBuf,
-) {
-    // Fleet attention: auto-promotes a one-drone fleet to the full video
-    // profile (every drone boots to thumbnail, so the single-drone product
-    // would otherwise sit at 320x180), re-issues any assignment a hero
-    // selection could not confirm, and re-asserts any drone whose beaconed
-    // hero bit disagrees with the selection (a hero that rebooted comes back
-    // as a thumbnail).
-    tokio::spawn(gs_fleet_hero::run_hero_reconciler(Arc::clone(proxy), swarm));
+pub fn spawn_fleet_reconcilers(proxy: &Arc<AuxRpcProxy>, config_path: PathBuf) {
     // Fleet address delivery: the ground station allocates a slot at pair
     // time and tells the drone its fleet address over the aux uplink.
     // Reachable even when the drone holds the wrong slot, because the uplink
@@ -48,4 +40,20 @@ pub fn spawn_fleet_reconcilers(
     // bind time) still gets a slot and the per-pair relay secret the
     // reconcilers above key on.
     tokio::spawn(gs_fleet_enroll::run_enroll_reconciler());
+}
+
+/// Spawn the pass that keeps the fleet document current, the choice of each
+/// drone's link, the end of its moves between radio groups, the removed drones
+/// that have not confirmed and the detections fan-in, which asks nothing of any
+/// drone until somebody listens.
+pub fn spawn_fleet_view(state: &AppState) {
+    let control = gs_fleet_members::fleet_control();
+    tokio::spawn(gs_fleet_members::task::run(
+        state.clone(),
+        Arc::clone(&control),
+    ));
+    tokio::spawn(gs_fleet_bearer::run(state.clone(), Arc::clone(&control)));
+    tokio::spawn(gs_radio_group::settle_arrivals());
+    tokio::spawn(gs_fleet_members::removal::follow_up(state.clone()));
+    tokio::spawn(gs_fleet_detections::upstream::run(state.clone(), control));
 }

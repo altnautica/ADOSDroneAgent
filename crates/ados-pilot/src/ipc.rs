@@ -1,4 +1,11 @@
 //! The `pilot.v1` socket server.
+//!
+//! An operator's frame may name the drone it is for, by its device id
+//! (`target_device`). This pilot flies one aircraft: a frame that names another
+//! is refused. An action gets `target_mismatch`; any other frame is dropped,
+//! and a subscriber that named another drone gets nothing. The refusal is here
+//! as well as at the ground station because a frame that reached the wrong
+//! aircraft is the last place it can still be stopped.
 
 use std::future::Future;
 use std::path::Path;
@@ -10,6 +17,8 @@ use ados_protocol::pilot;
 use ados_protocol::pilot::Request;
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
+#[cfg(unix)]
+use tokio::sync::watch;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::core::Reply;
@@ -36,6 +45,8 @@ pub struct Shared {
     /// Encoded server messages for subscribers (state, obstacles, sticks,
     /// lease.revoked).
     pub publish: broadcast::Sender<Arc<Vec<u8>>>,
+    /// This drone's device id, which a frame's `target_device` must name.
+    pub device_id: Arc<str>,
     pub setup: Option<Arc<dyn SetupHandler>>,
 }
 
@@ -77,6 +88,13 @@ fn set_mode(path: &Path) {
     }
 }
 
+impl Shared {
+    /// Whether a frame for `target` is for this pilot's aircraft.
+    fn is_ours(&self, target: Option<&str>) -> bool {
+        target.is_none_or(|t| t == &*self.device_id)
+    }
+}
+
 #[cfg(unix)]
 async fn client(stream: UnixStream, shared: Shared) -> Result<(), pilot::PilotWireError> {
     let (mut rd, mut wr) = stream.into_split();
@@ -88,28 +106,50 @@ async fn client(stream: UnixStream, shared: Shared) -> Result<(), pilot::PilotWi
             }
         }
     });
-    let mut subscribed = false;
+    let mut subscription: Option<watch::Sender<Option<String>>> = None;
     let result = loop {
         let body = match pilot::read_msg(&mut rd).await {
             Ok(Some(b)) => b,
             Ok(None) => break Ok(()),
             Err(e) => break Err(e),
         };
-        let sid = pilot::surface_sid(&body);
-        let req = match pilot::decode_request(&body) {
-            Ok(r) => r,
+        let pilot::ClientFrame {
+            request: req,
+            sid,
+            target_device: target,
+        } = match pilot::decode_client(&body) {
+            Ok(f) => f,
             Err(e) => {
                 tracing::debug!(error = %e, "pilot_request_rejected");
                 continue;
             }
         };
-        match req {
-            Request::Subscribe => {
-                if !subscribed {
-                    subscribed = true;
-                    spawn_forwarder(shared.publish.subscribe(), out_tx.clone());
+        if !shared.is_ours(target.as_deref()) && !matches!(req, Request::Subscribe) {
+            tracing::debug!(target_device = ?target, "pilot_frame_for_another_drone");
+            if let Request::Action(a) = req {
+                let refusal = pilot::ActionResult {
+                    name: a.name,
+                    id: a.id,
+                    ok: false,
+                    err: Some(pilot::TARGET_MISMATCH.to_owned()),
+                };
+                if let Ok(b) = pilot::encode_op("action_result", &refusal) {
+                    let _ = out_tx.send(b).await;
                 }
             }
+            continue;
+        }
+        match req {
+            Request::Subscribe => match &subscription {
+                Some(s) => {
+                    s.send_replace(target);
+                }
+                None => {
+                    let (tx, rx) = watch::channel(target);
+                    subscription = Some(tx);
+                    spawn_forwarder(shared.clone(), rx, out_tx.clone());
+                }
+            },
             Request::Other { op, body } if op.starts_with("setup.") => {
                 let reply = match &shared.setup {
                     Some(h) => h.handle(op.clone(), body, out_tx.clone()).await,
@@ -172,11 +212,19 @@ fn error_map(err: &str) -> rmpv::Value {
 }
 
 #[cfg(unix)]
-fn spawn_forwarder(mut rx: broadcast::Receiver<Arc<Vec<u8>>>, out: mpsc::Sender<Vec<u8>>) {
+fn spawn_forwarder(
+    shared: Shared,
+    target: watch::Receiver<Option<String>>,
+    out: mpsc::Sender<Vec<u8>>,
+) {
+    let mut rx = shared.publish.subscribe();
     tokio::spawn(async move {
         loop {
             match rx.recv().await {
                 Ok(msg) => {
+                    if !shared.is_ours(target.borrow().as_deref()) {
+                        continue;
+                    }
                     // A slow subscriber drops messages rather than stalling the core.
                     if out.try_send(msg.as_ref().clone()).is_err() && out.is_closed() {
                         break;
@@ -190,3 +238,6 @@ fn spawn_forwarder(mut rx: broadcast::Receiver<Arc<Vec<u8>>>, out: mpsc::Sender<
         }
     });
 }
+
+#[cfg(all(test, unix))]
+mod tests;

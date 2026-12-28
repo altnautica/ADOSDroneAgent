@@ -75,7 +75,7 @@ async fn send_with(app: &Router, from: IpAddr, headers: &[(&str, &str)]) -> Stat
     req.extensions_mut().insert(TcpPeer(Arrival {
         peer: Some(from),
         local: Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))),
-        on_lifeline_link: false,
+        lifeline_link: None,
     }));
     let mut app = app.clone();
     app.call(req).await.unwrap().status()

@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
+use ados_link_model::encoder::VideoTier;
 use ados_swarm::ModePrecedence;
 use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
@@ -98,6 +99,8 @@ pub(super) async fn build_extras(
         "fc_command_acks_missing".into(),
         json!(fc.command_acks_missing()),
     );
+    // When a client last flew, changed or read something on the FC.
+    extras.insert("fc_client_use".into(), fc.client_use());
     // Client frames that never reached the FC, per edge they arrived on.
     extras.insert(
         "client_frames_undelivered".into(),
@@ -307,10 +310,10 @@ pub(super) async fn build_extras(
     // Who the direct-GCS proxies serve (see `proxy_posture`), with each edge's
     // live listening flag.
     extras.insert("mavlink_proxy_posture".into(), proxy_posture.to_value());
-    // The drone's video attention profile, so the swarm beacon's hero bit and the
-    // fleet view read one source of truth. Owned by `ados-video`, which stamps
-    // the sidecar on every encoder profile apply; this republishes it.
-    extras.insert("video_profile".into(), json!(video_profile()));
+    // The drone's video tier, so the swarm beacon's full-video bit and the fleet view
+    // read one source of truth. Owned by `ados-video`, which stamps the sidecar on
+    // every change it applies; this republishes it.
+    extras.insert("video_tier".into(), json!(video_tier()));
     // The onboard-autonomy layer's outputs. `ados-swarmbus` reads them out of
     // this snapshot and folds them into the outgoing beacon, which is how a
     // neighbour and the operator screen learn which layer is ACTUALLY flying this
@@ -340,8 +343,8 @@ pub(super) async fn build_extras(
         swarm_setpoint::payload::EXTRA_EMERGENCY.into(),
         json!(emergency),
     );
-    // Operator frames the ground station held because two linked aircraft
-    // share the system id they were addressed to. Ground station only.
+    // Operator frames the ground station refused because the system id they
+    // name could mean several drones or none. Ground station only.
     if let Some(u) = uplink {
         extras.insert(
             "uplink_blocked_sysid_conflict".into(),
@@ -360,29 +363,23 @@ pub(super) async fn build_extras(
             "aux_uplink_partial_dropped".into(),
             json!(u.partial_dropped()),
         );
+        // The hotspot link of each drone: whether it is up, the system id heard
+        // on it, and the commands that never left on it.
+        extras.insert("fleet_lan".into(), u.lan().status());
     }
     extras
 }
 
-/// The drone's current video attention profile: `"hero"` (full-rate stream) or
-/// `"thumbnail"` (1 fps), from the sidecar `ados-video` stamps on every encoder
-/// profile apply (read here rather than tracked, so a video restart cannot
-/// desync the two services). Anything other than a readable sidecar naming `hero`
-/// reads as `thumbnail`, which is the correct boot default — a fleet powering up
-/// together must not put 24 drones on a hero's worth of airtime each.
+/// The tier the drone's encoder runs, from the sidecar `ados-video` stamps on
+/// every change it applies (read here rather than tracked, so a video restart
+/// cannot desync the two services). `None`, published as `null`, while there is
+/// no readable sidecar.
 ///
 /// A tmpfs read at the 10 Hz publish cadence, so the value lags an encoder apply
 /// by up to one tick. That is deliberate: the alternative is another IPC hop for
 /// a single string.
-fn video_profile() -> &'static str {
-    let state =
-        ados_protocol::sidecar::read_fresh::<Value>("video-profile", std::time::SystemTime::now())
-            .fresh();
-    if state.is_some_and(|v| v["profile"] == "hero") {
-        "hero"
-    } else {
-        "thumbnail"
-    }
+fn video_tier() -> Option<VideoTier> {
+    ados_link_model::encoder::read_state().map(|state| state.tier)
 }
 
 #[cfg(test)]

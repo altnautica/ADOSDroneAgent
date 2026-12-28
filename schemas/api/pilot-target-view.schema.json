@@ -1,0 +1,57 @@
+{
+  "$defs": {
+    "TargetBlock": {
+      "description": "Why the ground station's controls fly no drone.",
+      "oneOf": [
+        {
+          "const": "no_fleet_table",
+          "description": "Nothing is selected, and the fleet table that would name an only drone is\nmissing or old: the control service is not running.",
+          "type": "string"
+        },
+        {
+          "const": "no_drone",
+          "description": "No drone is registered.",
+          "type": "string"
+        },
+        {
+          "const": "none_selected",
+          "description": "Several drones are registered and none is selected.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The drone a cockpit on this node flies.",
+  "properties": {
+    "block": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TargetBlock"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Why nothing may be sent; `null` while there is a drone to fly."
+    },
+    "device_id": {
+      "description": "The drone to name on every frame (`target_device`); `null` while\n`block` is set, and on a drone.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ground_station": {
+      "description": "Frames must name a drone: this node is a ground station.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "block",
+    "device_id",
+    "ground_station"
+  ],
+  "title": "PilotTargetView",
+  "type": "object"
+}

@@ -552,6 +552,18 @@ def test_update_refuses_a_stale_or_unknown_arm_state() -> None:
         upgrade.assert_not_called()
 
 
+def test_update_leaves_a_ground_stations_unknown_state_to_the_installer() -> None:
+    """A ground station with no flight controller always reads as unknown here."""
+    ground = {"profile": "ground-station", "mavlinkAlive": False, "telemetry": {"armed": False}}
+    result, upgrade = _update([], ground, profile="ground_station")
+    assert result.exit_code == 0, result.output
+    upgrade.assert_called_once_with("ground_station", force_armed=False)
+
+    result, upgrade = _update([], {**_ARMED, "profile": "ground-station"}, profile="ground_station")
+    assert result.exit_code != 0
+    upgrade.assert_not_called()
+
+
 def test_update_runs_when_disarmed() -> None:
     result, upgrade = _update([], {**_ARMED, "telemetry": {"armed": False}})
     assert result.exit_code == 0, result.output

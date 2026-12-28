@@ -1,5 +1,6 @@
 //! The radio auxiliary lane: the drone-side tee and uplink consumer, and the
-//! ground-station frame ingest and uplink sender.
+//! ground-station frame ingest and uplink sender, with the links to the drones
+//! on the ground station's hotspot that share both ends with it.
 
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -8,12 +9,14 @@ use ados_protocol::shutdown::Shutdown;
 
 use super::super::startup::aux_ports;
 use super::super::Tasks;
+use crate::aux_detections::{self, DetectionsLane};
 use crate::aux_rpc_dedupe::RequestDedupe;
 use crate::aux_tee::{self, TeeCounters};
 use crate::aux_uplink;
 use crate::aux_uplink_consumer::{self, AuxUplinkConsumerCounters};
 use crate::config::MavlinkConfig;
 use crate::connection::FcConnection;
+use crate::fleet_lan::{self, Dedupe, FleetLan, Ground};
 use crate::frame_ingest::{self, IngestCounters, INGEST_QUEUE_DEPTH};
 use crate::relayed::RelayedVehicles;
 
@@ -64,16 +67,12 @@ pub(in crate::daemon) async fn spawn(
         // lane makes this receiver lag and shed, never the producer stall.
         let frames = fc.frame_feed(&["aux"]);
         let egress = ados_protocol::aux_egress::AuxEgress::new(format!("{dir}/radio-aux.sock"));
+        // One byte budget for everything periodic on the lane.
+        let shaper = aux_tee::RateShaper::shared(aux_tee::ShaperConfig::default());
+        let tee_shaper = shaper.clone();
         let tee_cancel = cancel.clone();
         tasks.push(tokio::spawn(async move {
-            aux_tee::run(
-                frames,
-                egress,
-                counters,
-                aux_tee::ShaperConfig::default(),
-                tee_cancel,
-            )
-            .await
+            aux_tee::run(frames, egress, counters, tee_shaper, tee_cancel).await
         }));
 
         // The other half of the same pair: a ground station's outbound
@@ -106,6 +105,19 @@ pub(in crate::daemon) async fn spawn(
                 fc_sysid: Box::new(move || id_fc.learned_fc_identity().map(|(s, _)| s)),
             });
         }
+        // The vision boxes ride it too, while a ground station with no other
+        // link to this drone asks for them.
+        tasks.push(tokio::spawn(aux_detections::run(
+            DetectionsLane {
+                detections_sock: std::path::Path::new(dir)
+                    .join(ados_protocol::paths::VISION_DETECTIONS_SOCK),
+                vision_status: std::path::Path::new(dir)
+                    .join(ados_protocol::paths::VISION_STATUS_JSON),
+                egress: uplink_egress.clone(),
+                shaper,
+            },
+            cancel.clone(),
+        )));
         // Empty only on an unprovisioned box, where every request is accepted:
         // dropping all of them would be the worse failure for a lone drone.
         let uplink_device_id: Arc<str> = Arc::from(cfg.device_id.as_str());
@@ -123,6 +135,7 @@ pub(in crate::daemon) async fn spawn(
                 aux_uplink_consumer::UplinkDeps {
                     fc: uplink_fc,
                     egress: Some(uplink_egress),
+                    own_address: aux_uplink_consumer::OwnAddress::new(uplink_device_id.clone()),
                     own_device_id: uplink_device_id,
                     dedupe: uplink_dedupe,
                     // The hand-off to the local config-over-radio service.
@@ -160,6 +173,26 @@ pub(in crate::daemon) async fn spawn(
     // off-board as if they were its own.
     let mut uplink_sender: Option<aux_uplink::AuxUplinkSender> = None;
     if cfg.is_ground_station() {
+        let relayed = Arc::new(StdMutex::new(RelayedVehicles::default()));
+        relayed_vehicle = Some(relayed.clone());
+        let dedupe = Arc::new(StdMutex::new(Dedupe::default()));
+
+        // The drones on this station's own hotspot, one MAVLink link each. They
+        // feed the same fan-out and projection as the radio's frames below, and
+        // take their uplink frames out of the same sender.
+        let lan = Arc::new(FleetLan::new(dedupe.clone()));
+        tasks.push(tokio::spawn(fleet_lan::run(
+            lan.clone(),
+            std::path::PathBuf::from(fleet_lan::FLEET_REGISTRY_PATH),
+            Arc::new(Ground {
+                fc: fc.clone(),
+                relayed: relayed.clone(),
+                counters: IngestCounters::default(),
+                dedupe: dedupe.clone(),
+            }),
+            cancel.clone(),
+        )));
+
         let ingest_sock = format!("{dir}/{}", ados_protocol::paths::MAVLINK_INGEST_SOCK);
         // Bound only as an inbound frame reader. The broadcast direction is
         // deliberately unused: this socket exists to carry frames INTO the
@@ -177,8 +210,6 @@ pub(in crate::daemon) async fn spawn(
                 let inbound = inbound.expect("inbound channel requested");
                 let counters = Arc::new(IngestCounters::default());
                 frame_ingest_counters = Some(counters.clone());
-                let relayed = Arc::new(StdMutex::new(RelayedVehicles::default()));
-                relayed_vehicle = Some(relayed.clone());
                 // Held for the process lifetime: dropping the server closes the
                 // socket and the ground data plane would find nothing to
                 // connect to.
@@ -187,13 +218,14 @@ pub(in crate::daemon) async fn spawn(
                 let cancel = cancel.clone();
                 tasks.push(tokio::spawn(async move {
                     let _server = server;
-                    frame_ingest::run(inbound, fc, counters, relayed, cancel).await
+                    frame_ingest::run(inbound, fc, counters, relayed, dedupe, cancel).await
                 }));
             }
             Err(e) => {
                 // Not fatal: without this seam the ground station still serves
-                // its own surfaces, it just cannot relay a vehicle. Say so
-                // loudly rather than starting up looking healthy.
+                // its own surfaces and the drones on its hotspot, it just cannot
+                // relay a vehicle over the radio. Say so loudly rather than
+                // starting up looking healthy.
                 tracing::error!(
                     path = %ingest_sock,
                     error = %e,
@@ -207,11 +239,12 @@ pub(in crate::daemon) async fn spawn(
         // to reach this ground station and go no further — `send_bytes`
         // wrote to a local FC that does not exist, and silently dropped
         // everything. This installs the fallback `send_client_bytes` uses:
-        // frame + batch + radiate on the aux uplink (radio_id 3) toward
-        // whichever drone the ground station's WFB link has bound, closing
-        // the ground-to-drone half of the relay (the drone-to-ground half
-        // has run since the aux downlink lane was wired up).
-        let sender = aux_uplink::spawn(aux_ports().tx);
+        // each frame leaves on the hotspot link of the drone it names, or is
+        // batched and radiated on the aux uplink (radio_id 3) toward whichever
+        // drones the ground station's WFB link has bound, closing the
+        // ground-to-drone half of the relay (the drone-to-ground half has run
+        // since the aux downlink lane was wired up).
+        let sender = aux_uplink::spawn(aux_ports().tx, lan);
         uplink_sender = Some(sender.clone());
         fc.set_aux_uplink(sender).await;
     }

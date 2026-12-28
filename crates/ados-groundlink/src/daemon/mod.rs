@@ -9,10 +9,11 @@
 //! started while the `/etc/ados/mesh/role` sentinel names another role exits
 //! cleanly without touching the adapter.
 //!
-//! Direct-role detail: per generation it spawns every slot's receivers and the
-//! ground transmitters, starts the video fan-out and the presence emit/listen
-//! loops as sub-services, and runs the stats readers, the valid-packet watchdog,
-//! and the stdout-silence zombie watchdog concurrently. A receiver that dies is
+//! Direct-role detail: one receive loop per radio group (`groups`). Per
+//! generation it spawns every slot's receivers and the ground transmitters, and
+//! runs the stats readers, the valid-packet watchdog, and the stdout-silence
+//! zombie watchdog concurrently; the presence emit/listen loops are
+//! service-wide. A receiver that dies is
 //! respawned in place; when the primary video receiver cannot be kept up (or a
 //! watchdog terminates it), the generation ends and the loop respawns after a
 //! fixed wait.
@@ -23,6 +24,9 @@
 mod direct;
 mod generation;
 mod ground_video;
+mod groups;
+#[cfg(unix)]
+mod lanes;
 mod receive;
 #[cfg(unix)]
 mod service;
@@ -46,10 +50,10 @@ use ados_service::signals::StopSignals;
 
 use crate::wfb_rx::{
     self, DataRxHandle, FleetReceivers, GroundBackend, ServedDrone, SharedValidCounter, SlotLinks,
-    StatsContext, SystemClock,
+    SlotSet, StatsContext, SystemClock,
 };
 use crate::{
-    fanout, presence, FleetRegistry, GsPresenceCache, FLEET_RECONCILE_INTERVAL, FLEET_REGISTRY_PATH,
+    presence, FleetRegistry, GsPresenceCache, FLEET_RECONCILE_INTERVAL, FLEET_REGISTRY_PATH,
 };
 use direct::run_direct;
 pub use direct::DirectHost;

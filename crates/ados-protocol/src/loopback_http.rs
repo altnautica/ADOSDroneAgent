@@ -1,12 +1,13 @@
-//! A minimal, bounded HTTP/1.1 GET against a service on the loopback address.
+//! A minimal, bounded HTTP/1.1 exchange with one of the agent's own services.
 //!
-//! The agent's own services expose small local HTTP APIs (mediamtx's control
-//! API and its WHEP endpoint). The readers that judge them (the video verdict
-//! every status surface reports, the encoder's mediamtx manager) need only a
-//! status code and a body, so this is a plain request over a `TcpStream`
-//! rather than a client library: bounded in size and in time, so a stalled peer
-//! cannot hold the caller.
+//! Most of them answer on the loopback address (mediamtx's control API and its
+//! WHEP endpoint); [`exchange`] also reaches the same agent on another node of
+//! the ground station's own network. Their callers need only a status code and a
+//! body, so this is a plain request over a `TcpStream` rather than a client
+//! library: bounded in size and in time, so a stalled peer cannot hold the
+//! caller.
 
+use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -21,6 +22,16 @@ pub const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Largest response read; a bigger one is refused rather than truncated.
 const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
 
+/// One request. Not `Debug`: its headers carry credentials.
+pub struct Request<'a> {
+    pub method: &'a str,
+    pub path: &'a str,
+    /// Name and value of each header beyond the ones every request has.
+    pub headers: &'a [(&'a str, &'a str)],
+    /// The JSON body, for a request that has one.
+    pub json: Option<&'a [u8]>,
+}
+
 /// The status code and body of a GET on `127.0.0.1:<port><path>`, `None` on
 /// connection-refused / timeout / a malformed or oversized response.
 /// `authorization` is sent as the `Authorization` header when given.
@@ -29,7 +40,7 @@ pub async fn get_status(
     path: &str,
     authorization: Option<&str>,
 ) -> Option<(u16, Vec<u8>)> {
-    request(port, "GET", path, authorization).await
+    loopback(port, "GET", path, authorization, None).await
 }
 
 /// [`get_status`] for a POST with no body.
@@ -38,37 +49,48 @@ pub async fn post_status(
     path: &str,
     authorization: Option<&str>,
 ) -> Option<(u16, Vec<u8>)> {
-    request(port, "POST", path, authorization).await
+    loopback(port, "POST", path, authorization, None).await
 }
 
-/// One bodyless request. `Connection: close` reads the reply's body to EOF; a
-/// chunked body is de-chunked.
-async fn request(
+/// One request to a service on `127.0.0.1:<port>`, answered as [`get_status`].
+pub(crate) async fn loopback(
     port: u16,
     method: &str,
     path: &str,
     authorization: Option<&str>,
+    json: Option<&[u8]>,
 ) -> Option<(u16, Vec<u8>)> {
-    let connect = TcpStream::connect(("127.0.0.1", port));
-    let mut stream = tokio::time::timeout(CONNECT_TIMEOUT, connect)
+    let authorization = authorization.map(|value| ("Authorization", value));
+    let request = Request {
+        method,
+        path,
+        headers: authorization.as_slice(),
+        json,
+    };
+    let peer = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    exchange(peer, CONNECT_TIMEOUT, &request).await
+}
+
+/// Send `request` to `peer` and return the status code and body it answers,
+/// `None` when it cannot be reached within `connect_timeout`, does not answer
+/// within [`EXCHANGE_TIMEOUT`], or answers something malformed or oversized.
+///
+/// `Connection: close` reads the reply's body to EOF; a chunked body is
+/// de-chunked. A header value holding a control character is never sent, since
+/// it could carry a second header.
+pub async fn exchange(
+    peer: SocketAddr,
+    connect_timeout: Duration,
+    request: &Request<'_>,
+) -> Option<(u16, Vec<u8>)> {
+    let message = render(peer, request)?;
+    let mut stream = tokio::time::timeout(connect_timeout, TcpStream::connect(peer))
         .await
         .ok()?
         .ok()?;
 
-    let authorization = authorization
-        .map(|value| format!("Authorization: {value}\r\n"))
-        .unwrap_or_default();
-    let length = if method == "GET" {
-        ""
-    } else {
-        "Content-Length: 0\r\n"
-    };
-    let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{authorization}{length}Connection: close\r\n\r\n"
-    );
-
     let exchange = async {
-        stream.write_all(request.as_bytes()).await.ok()?;
+        stream.write_all(&message).await.ok()?;
         stream.flush().await.ok()?;
         let mut buf = Vec::new();
         (&mut stream)
@@ -100,6 +122,31 @@ async fn request(
         body.to_vec()
     };
     Some((code, body))
+}
+
+/// The bytes `request` is sent as, `None` when a header value cannot be one.
+fn render(peer: SocketAddr, request: &Request<'_>) -> Option<Vec<u8>> {
+    let mut head = format!(
+        "{} {} HTTP/1.1\r\nHost: {peer}\r\n",
+        request.method, request.path
+    );
+    for (name, value) in request.headers {
+        if value.bytes().any(|b| b.is_ascii_control()) {
+            return None;
+        }
+        head.extend([name, ": ", value, "\r\n"]);
+    }
+    if request.json.is_some() {
+        head.push_str("Content-Type: application/json\r\n");
+    }
+    if request.method != "GET" {
+        let length = request.json.map_or(0, <[u8]>::len);
+        head.push_str(&format!("Content-Length: {length}\r\n"));
+    }
+    head.push_str("Connection: close\r\n\r\n");
+    let mut message = head.into_bytes();
+    message.extend_from_slice(request.json.unwrap_or_default());
+    Some(message)
 }
 
 /// De-chunk a `Transfer-Encoding: chunked` body: `<hexlen>\r\n<data>\r\n`
@@ -149,6 +196,30 @@ mod tests {
             b"Wikipedia"
         );
         assert_eq!(de_chunk(b"0\r\n\r\n"), b"");
+    }
+
+    #[test]
+    fn a_request_carries_its_headers_and_json_and_no_smuggled_header() {
+        let peer = SocketAddr::from((Ipv4Addr::LOCALHOST, 9997));
+        let request = |value, json| {
+            let headers = [("X-ADOS-Key", value)];
+            let request = Request {
+                method: "PATCH",
+                path: "/a",
+                headers: &headers,
+                json,
+            };
+            render(peer, &request).map(|m| String::from_utf8(m).unwrap())
+        };
+        assert_eq!(
+            request("k", Some(b"{}")).unwrap(),
+            "PATCH /a HTTP/1.1\r\nHost: 127.0.0.1:9997\r\nX-ADOS-Key: k\r\n\
+             Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+        );
+        assert!(request("k", None)
+            .unwrap()
+            .contains("\r\nContent-Length: 0\r\n"));
+        assert_eq!(request("k\r\nX-Other: 1", None), None);
     }
 
     #[tokio::test]

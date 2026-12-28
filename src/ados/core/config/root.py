@@ -12,6 +12,7 @@ from .api import ApiConfig
 from .battery import BatteryConfig
 from .clock import ClockConfig
 from .cloud import RemoteAccessConfig
+from .fleet import FleetConfig
 from .gnss import GnssConfig
 from .ground_station import GroundStationConfig
 from .host import HostConfig
@@ -70,6 +71,7 @@ class ADOSConfig(BaseModel):
     swarm: SwarmConfig = SwarmConfig()
     battery: BatteryConfig = BatteryConfig()
     ground_station: GroundStationConfig = GroundStationConfig()
+    fleet: FleetConfig = FleetConfig()
     host: HostConfig = Field(default_factory=HostConfig)
     ui: UiConfig = Field(default_factory=UiConfig)
     mcp: McpConfig = McpConfig()

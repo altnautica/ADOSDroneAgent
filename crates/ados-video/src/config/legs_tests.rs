@@ -113,7 +113,6 @@ video:
     width: 1280
     height: 720
     rotation: 0
-    thumbnail: { width: 160, height: 90, fps: 1, bitrate_kbps: 30 }
 cameras:
   - { id: ir, source: rtsp://192.168.144.25:8554/ir, role: ir }
   - id: eo
@@ -138,8 +137,6 @@ cameras:
     assert!(cam.hflip);
     assert_eq!(cam.encoder, "software");
     assert_eq!(cam.keyframe_interval, 12);
-    // The attention thumbnail is a node setting and survives the overlay.
-    assert_eq!(cam.thumbnail.width, 160);
 }
 
 #[test]
@@ -380,7 +377,7 @@ cameras:
     assert_eq!(legs[0].source, "framebus://cam_fl");
     assert!(legs[0].is_primary && !legs[0].is_network_pull);
     assert_eq!(
-        legs[0].raw_input(),
+        legs[0].framebus_input,
         Some(crate::encoder::RawInput {
             format: ados_protocol::framebus::FrameFormat::Gray8,
             width: 1280,
@@ -391,15 +388,69 @@ cameras:
     assert_eq!(legs[1].source, "framebus://cam_fr");
     assert!(legs[1].is_owned_encoder());
     assert_eq!(
-        legs[1].framebus_format,
+        legs[1].framebus_input.map(|raw| raw.format),
         Some(ados_protocol::framebus::FrameFormat::Rgb24)
     );
     assert_eq!(legs[2].source, "/dev/video4");
-    assert_eq!(legs[2].raw_input(), None);
+    assert_eq!(legs[2].framebus_input, None);
     let primary = cfg.primary_camera_config(CameraConfig::default());
     assert_eq!(primary.source, "framebus://cam_fl");
     assert_eq!(primary.framebus_camera(), Some("cam_fl"));
     assert!(primary.network_source().is_none());
+}
+
+const RIBBON: &str = "\
+video:
+  camera: { source: csi, bitrate_kbps: 6000, rotation: 180, hflip: true, encoder: software }
+cameras:
+  - { id: main, role: primary, source: csi, capture: true, format: yuv420p }
+";
+
+/// A ribbon camera the vision engine captures arrives turned, so neither output
+/// turns it again; its other settings come from the single-camera block.
+#[test]
+fn a_captured_ribbon_camera_is_not_turned_twice() {
+    let (_dir, path) = write_tmp(RIBBON);
+    let cfg = AgentVideoConfig::load_from(&path);
+    let leg = cfg.resolve_legs(&CameraConfig::default()).remove(0);
+    assert_eq!(leg.source, "framebus://main");
+    let second = leg
+        .second_output(ados_link_model::encoder::VideoTier::Grid.settings())
+        .unwrap();
+    for leg in [&leg, &second] {
+        assert_eq!((leg.rotation, leg.hflip, leg.vflip), (0, false, false));
+    }
+    let primary = cfg.primary_camera_config(CameraConfig::load_from(&path));
+    assert_eq!((primary.rotation, primary.hflip), (0, false));
+    assert_eq!(primary.bitrate_kbps, 6000);
+    assert_eq!(primary.encoder, "software");
+}
+
+/// Where no vision engine will publish the frames, or it cannot deliver the
+/// picture asked for, the pipeline opens the camera itself and turns it.
+#[test]
+fn a_captured_camera_with_no_engine_is_opened_directly() {
+    for (text, rotation) in [
+        (
+            format!("agent: {{ profile: drone, headless: true }}\n{RIBBON}"),
+            180,
+        ),
+        (RIBBON.replace("rotation: 180", "rotation: 90"), 90),
+        (
+            RIBBON.replace("bitrate_kbps", "width: 848, height: 480, bitrate_kbps"),
+            180,
+        ),
+    ] {
+        let (_dir, path) = write_tmp(&text);
+        let cfg = AgentVideoConfig::load_from(&path);
+        let leg = cfg.resolve_legs(&CameraConfig::default()).remove(0);
+        assert_eq!(leg.source, "csi", "{text}");
+        assert_eq!(leg.framebus_input, None);
+        let primary = cfg.primary_camera_config(CameraConfig::load_from(&path));
+        assert_eq!(primary.source, "csi");
+        assert_eq!((primary.rotation, primary.hflip), (rotation, true));
+        assert_eq!(primary.bitrate_kbps, 6000);
+    }
 }
 
 /// The retired `video.cameras` list is no longer read: the installer moves it
@@ -423,7 +474,7 @@ fn the_simulated_rig_is_served_from_the_frame_bus() {
     let legs = cfg.resolve_legs(&CameraConfig::default());
     let sources: Vec<&str> = legs.iter().map(|l| l.source.as_str()).collect();
     assert_eq!(sources, ["framebus://cam_fl", "framebus://cam_fr"]);
-    assert!(legs.iter().all(|l| l.raw_input().is_some()));
+    assert!(legs.iter().all(|l| l.framebus_input.is_some()));
     let primary = cfg.primary_camera_config(CameraConfig::load_from(&path));
     assert_eq!(primary.framebus_camera(), Some("cam_fl"));
 }

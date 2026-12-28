@@ -27,12 +27,13 @@
 //!
 //! ## Several drones on one ground station
 //!
-//! A ground station relays every drone of its fleet over the same lane, so the
-//! readings are kept apart by system id: two aircraft folded into one state
-//! would show one's attitude with the other's battery, and let a disarmed one
+//! A ground station relays every drone of its fleet, so the readings are kept
+//! apart by the drone's fleet slot, which is where each frame came in. The system
+//! id does not tell two of them apart: autopilots leave the factory on the same
+//! one. Two aircraft folded into one state would show one's attitude with the other's battery, and let a disarmed one
 //! hide that another is flying. The snapshot is the one shown vehicle, and every
-//! other vehicle ever heard is listed under `others` with what the armed
-//! interlock needs to know about it.
+//! other vehicle ever heard is listed under `others` with what is asked about a
+//! drone nobody looks at: whether it is armed, what it is doing, its charge.
 //!
 //! ## Timestamps come from this node's clock, on purpose
 //!
@@ -53,7 +54,7 @@ use std::time::{Duration, Instant};
 use ados_protocol::mavlink::{msg_id, parse_any, MavHeader, MavMessage};
 use serde_json::{json, Value};
 
-use crate::state::{VehicleSource, VehicleState};
+use crate::state::{landed_state_name, VehicleSource, VehicleState};
 
 /// How long a relayed snapshot stays usable after the last frame that fed it.
 ///
@@ -89,6 +90,7 @@ const STATE_MESSAGE_IDS: &[u32] = &[
     253, // STATUSTEXT: the firmware banner names the mode table
     242, // HOME_POSITION
     265, // MOUNT_ORIENTATION
+    245, // EXTENDED_SYS_STATE
     285, // GIMBAL_DEVICE_ATTITUDE_STATUS
 ];
 
@@ -139,7 +141,7 @@ impl RelayedVehicle {
     }
 }
 
-/// Every vehicle relayed to this node, by system id.
+/// Every vehicle relayed to this node, by fleet slot.
 ///
 /// Holds no clock of its own: freshness is asked as of a caller-supplied
 /// [`Instant`], so the whole type is deterministic under test.
@@ -155,11 +157,11 @@ pub struct RelayedVehicles {
 }
 
 impl RelayedVehicles {
-    /// Apply one relayed frame, returning whether it fed a vehicle's state.
+    /// Apply one frame of the drone on `slot`, returning whether it fed a vehicle's state.
     ///
     /// `now_iso` is this node's current ISO-8601 UTC timestamp and `now` the
     /// matching monotonic instant; the caller computes both once per frame.
-    pub fn apply_frame(&mut self, frame: &[u8], now_iso: &str, now: Instant) -> bool {
+    pub fn apply_frame(&mut self, slot: u8, frame: &[u8], now_iso: &str, now: Instant) -> bool {
         if !feeds_vehicle_state(frame) {
             return false;
         }
@@ -167,29 +169,28 @@ impl RelayedVehicles {
             self.frames_undecodable = self.frames_undecodable.saturating_add(1);
             return false;
         };
-        let system_id = header.system_id;
-        let fed = match self.vehicles.get_mut(&system_id) {
+        let fed = match self.vehicles.get_mut(&slot) {
             Some(vehicle) => vehicle.apply(&header, &msg, now_iso, now),
             None => {
-                // A system id becomes a vehicle with its autopilot's HEARTBEAT,
+                // A slot becomes a vehicle with its autopilot's HEARTBEAT,
                 // never with a ground station's or with stray telemetry.
                 let mut vehicle = RelayedVehicle::default();
                 let fed = vehicle.apply(&header, &msg, now_iso, now);
                 if fed {
-                    self.vehicles.insert(system_id, vehicle);
+                    self.vehicles.insert(slot, vehicle);
                 }
                 fed
             }
         };
         if fed && !self.shown().is_some_and(|(_, v)| v.is_fresh(now)) {
-            self.shown = Some(system_id);
+            self.shown = Some(slot);
         }
         fed
     }
 
     fn shown(&self) -> Option<(u8, &RelayedVehicle)> {
-        let id = self.shown?;
-        Some((id, self.vehicles.get(&id)?))
+        let slot = self.shown?;
+        Some((slot, self.vehicles.get(&slot)?))
     }
 
     /// Frames that should have parsed and did not.
@@ -207,22 +208,28 @@ impl RelayedVehicles {
     /// attached-FC fields in the same snapshot. `source` is stamped on every
     /// snapshot; `fresh` is the gate a consumer should honour before rendering
     /// the reading as current. `others` lists the vehicles not shown in the
-    /// same shape, their `vehicle` cut down to the arm state.
+    /// same shape, their `vehicle` cut down to what a list of drones shows and
+    /// what says whether one may be moved: arm state, mode, landed state and
+    /// battery.
     pub fn to_wire(&self, now: Instant) -> Option<Value> {
-        let (shown_id, shown) = self.shown()?;
+        let (shown_slot, shown) = self.shown()?;
         let age = shown.age(now)?;
         let others: Vec<Value> = self
             .vehicles
             .iter()
-            .filter(|(id, _)| **id != shown_id)
-            .filter_map(|(id, v)| {
+            .filter(|(slot, _)| **slot != shown_slot)
+            .filter_map(|(slot, v)| {
                 Some(json!({
-                    "system_id": id,
+                    "slot": slot,
+                    "system_id": v.source.system_id(),
                     "fresh": v.is_fresh(now),
                     "age_s": v.age(now)?.as_secs_f64(),
                     "vehicle": {
                         "armed": v.state.armed,
+                        "battery": {"remaining": v.state.battery_remaining},
+                        "landed_state": v.state.landed_state_at(now).map(landed_state_name),
                         "last_heartbeat": v.state.last_heartbeat,
+                        "mode": v.state.mode,
                     },
                 }))
             })
@@ -232,7 +239,8 @@ impl RelayedVehicles {
             "fresh": shown.is_fresh(now),
             "age_s": age.as_secs_f64(),
             "stale_after_s": RELAYED_STALE_AFTER.as_secs_f64(),
-            "system_id": shown_id,
+            "slot": shown_slot,
+            "system_id": shown.source.system_id(),
             "frames_decoded": shown.frames_decoded,
             "frames_undecodable": self.frames_undecodable,
             "vehicle": shown.state.to_wire(),

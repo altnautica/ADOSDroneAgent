@@ -37,7 +37,7 @@ pub fn slugify_hostname(name: &str) -> String {
 
 /// Build the default `config.yaml` body (pure). `device_id` is the full id from
 /// `/etc/ados/device-id`, written whole so the config never carries a second,
-/// shorter identity. `agent_name` is `--name` or [`default_agent_name`],
+/// shorter identity. `agent_name` is `--name` or [`ados_protocol::identity::default_node_name`],
 /// `fc_port` is the
 /// auto-detected FC serial port (the FC source is then `serial`, or `auto` when
 /// none was found), and `region` pins an
@@ -149,35 +149,6 @@ pub fn profile_conf_body(profile: &str, channel: &str, version: Option<&str>) ->
         body.push_str(&format!("version: {v}\n"));
     }
     body
-}
-
-/// Rewrite (or append) the `127.0.1.1 <slug>` line in a `/etc/hosts` body
-/// (pure). Replaces an existing `127.0.1.1 ...` line; otherwise appends one.
-pub fn rewrite_hosts_body(hosts: &str, slug: &str) -> String {
-    let had_trailing_newline = hosts.ends_with('\n');
-    let mut found = false;
-    let mut out: Vec<String> = Vec::new();
-    for raw in hosts.lines() {
-        let starts_127011 = raw
-            .split_whitespace()
-            .next()
-            .map(|t| t == "127.0.1.1")
-            .unwrap_or(false);
-        if starts_127011 {
-            out.push(format!("127.0.1.1\t{slug}"));
-            found = true;
-        } else {
-            out.push(raw.to_string());
-        }
-    }
-    if !found {
-        out.push(format!("127.0.1.1\t{slug}"));
-    }
-    let mut joined = out.join("\n");
-    if had_trailing_newline || !found {
-        joined.push('\n');
-    }
-    joined
 }
 
 /// The `--display` value a profile resolves to when the operator gave none: a

@@ -5,8 +5,9 @@ use super::*;
 impl VideoOrchestrator {
     /// Respawn ONLY the encoder child against the current capture settings.
     ///
-    /// This is what an attention switch (hero ⇄ thumbnail) and an adaptive
-    /// bitrate clamp actuate. mediamtx, the wfb tap, the SEI tap and the
+    /// This is what a tier change on a single-encoder drone and an adaptive
+    /// bitrate clamp actuate; on a dual-encode drone a tier change respawns the
+    /// second output instead ([`Self::restart_second_output`]). mediamtx, the wfb tap, the SEI tap and the
     /// vision tap all keep running: the encoder reconnects to the same
     /// mediamtx `main` publisher slot within its startup grace, so the cost is a
     /// sub-second gap rather than a full pipeline cold start.
@@ -16,7 +17,7 @@ impl VideoOrchestrator {
     /// it — the same recovery path an encoder crash takes.
     pub async fn restart_encoder_only(&mut self) -> bool {
         // The same lock the cold start and the health-check restart take, so an
-        // attention switch can never interleave with a pipeline restart.
+        // tier change can never interleave with a pipeline restart.
         let lock = std::sync::Arc::clone(&self.restart_lock);
         let _guard = lock.lock().await;
 
@@ -38,7 +39,7 @@ impl VideoOrchestrator {
                 return false;
             }
         };
-        // An attention switch rebuilds the argv, so re-resolve the identity the
+        // A tier change rebuilds the argv, so re-resolve the identity the
         // sidecar publishes from the command actually about to run, and with it
         // whether that command carries the radio fan-out.
         let tokens = cmd.tokens();
@@ -60,7 +61,7 @@ impl VideoOrchestrator {
         // PUBLISHER-scoped, and that is the whole point of this call: the radio
         // tap, the vision tap and the SEI tap all read this exact URI, so the
         // raw-pattern sweep this replaces SIGKILLed all three on every
-        // attention switch and every adaptive-bitrate step — dropping the
+        // tier change and every adaptive-bitrate step — dropping the
         // operator's radio picture and the detection stream
         // to change one encoder parameter, against the contract stated above.
         kill_publisher_orphans(&self.pipe_uri()).await;
@@ -72,7 +73,7 @@ impl VideoOrchestrator {
             kill_orphans(&orphan_pattern()).await;
         }
 
-        let mut enc = match cmd.spawn() {
+        let mut enc = match cmd.spawn("encoder") {
             Ok(p) => p,
             Err(e) => {
                 tracing::error!(error = %e, encoder = ?kind, "encoder_respawn_failed");
@@ -102,7 +103,7 @@ impl VideoOrchestrator {
         tracing::info!(
             encoder = ?kind,
             encoder_respawns = self.encoder_respawns,
-            "encoder_respawned_for_attention_change"
+            "encoder_respawned_at_new_settings"
         );
         true
     }
@@ -129,7 +130,8 @@ impl VideoOrchestrator {
         }
         // Sweep stale ffmpegs fighting for UDP 5600 before respawn.
         kill_orphans(&orphan_pattern()).await;
-        let mut tee = match spawn_wfb_tee(self.mediamtx.rtsp_port()) {
+        let feed = self.radio_feed();
+        let mut tee = match spawn_wfb_tee(self.mediamtx.rtsp_port(), feed) {
             Ok(p) => p,
             Err(e) => {
                 tracing::error!(error = %e, "wfb_tee_start_failed");
@@ -143,7 +145,29 @@ impl VideoOrchestrator {
         }
         self.wfb_tee_progress = tracker;
         self.wfb_tee = Some(tee);
-        tracing::info!(sei_latency = self.sei_latency_on(), "wfb_tee_started");
+        self.wfb_tee_feed = feed;
+        tracing::info!(
+            path = feed.path,
+            thinned = feed.is_thinned(),
+            sei_latency = self.sei_latency_on(),
+            "wfb_tee_started"
+        );
+    }
+
+    /// Move the radio tap onto what the radio's tier now asks for. The radio
+    /// picture resumes at the new path's next keyframe, within half a second; no
+    /// encoder is touched. When that path has no publisher yet the tap is left to the
+    /// ladder, which starts it on the tick that sees one.
+    pub(crate) async fn follow_radio_feed(&mut self) {
+        let feed = self.radio_feed();
+        if self.wfb_tee.is_none() || self.wfb_tee_feed == feed {
+            return;
+        }
+        tracing::info!(from = ?self.wfb_tee_feed, to = ?feed, "wfb_tee_moving");
+        self.stop_wfb_tee().await;
+        if self.mediamtx.path_ready(feed.path).await {
+            self.start_wfb_tee().await;
+        }
     }
 
     /// Stop the wfb radio tap.
@@ -193,10 +217,12 @@ impl VideoOrchestrator {
                 return;
             }
         };
-        // The leg holds the hero lease while it decodes, so the hero picture's
-        // shape is the one it taps.
-        let hero = (self.hero_base.width, self.hero_base.height);
-        let (width, height) = tap::tap_size(v.width, hero, self.camera_cfg.rotation);
+        // Every tier is the whole camera picture scaled into its own frame, so
+        // the shape to restore is the camera's, whichever tier is running.
+        let camera = (self.main_settings.width, self.main_settings.height);
+        let rotation = self.camera_cfg.rotation;
+        let (width, height) = tap::tap_size(v.width, camera, rotation);
+        let tier = crate::orchestrator::tiers::vision_tier(v, rotation);
         let geometry = TapGeometry {
             format: tap::frame_format_from_str(v.pixel_format()),
             width,
@@ -213,6 +239,7 @@ impl VideoOrchestrator {
             spawn,
             state,
             Arc::clone(&self.encoder_control),
+            tier,
         )));
         tracing::info!(
             sink = %v.sink,

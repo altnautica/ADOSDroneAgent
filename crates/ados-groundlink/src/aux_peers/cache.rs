@@ -49,6 +49,21 @@ impl AuxPeerCache {
         self.system_ids_by_slot_at(now_unix())
     }
 
+    /// Every slot's flight-controller system id with how long ago its autopilot
+    /// was heard, in slot order, fresh entries only.
+    pub fn heard_system_ids(&self) -> Vec<(u8, u8, Duration)> {
+        self.heard_system_ids_at(now_unix())
+    }
+
+    fn heard_system_ids_at(&self, now: f64) -> Vec<(u8, u8, Duration)> {
+        let map = self.system_ids.lock().unwrap_or_else(|e| e.into_inner());
+        map.iter()
+            .map(|(slot, (id, seen))| (*slot, *id, (now - *seen).max(0.0)))
+            .filter(|(_, _, age)| *age <= SYSTEM_ID_STALE_AFTER_S)
+            .map(|(slot, id, age)| (slot, id, Duration::from_secs_f64(age)))
+            .collect()
+    }
+
     fn system_ids_by_slot_at(&self, now: f64) -> Vec<(u8, u8)> {
         self.system_ids
             .lock()
@@ -56,19 +71,6 @@ impl AuxPeerCache {
             .iter()
             .filter(|(_, (_, seen))| now - *seen <= SYSTEM_ID_STALE_AFTER_S)
             .map(|(s, (i, _))| (*s, *i))
-            .collect()
-    }
-
-    /// System ids that two or more fresh slots present at once, ascending.
-    pub fn conflicting_system_ids(&self, now: f64) -> Vec<u8> {
-        let mut counts: BTreeMap<u8, usize> = BTreeMap::new();
-        for (_, id) in self.system_ids_by_slot_at(now) {
-            *counts.entry(id).or_default() += 1;
-        }
-        counts
-            .into_iter()
-            .filter(|(_, n)| *n > 1)
-            .map(|(id, _)| id)
             .collect()
     }
 
@@ -115,6 +117,14 @@ impl AuxPeerCache {
         entry.status_frames += 1;
         Self::prune_locked(&mut map, now);
         true
+    }
+
+    /// Whether the drone takes addressed frames, by its own last status; `None`
+    /// while it has not described itself.
+    pub fn takes_addressed(&self, device_id: &str) -> Option<bool> {
+        let map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let status = map.get(device_id)?.status.as_ref()?;
+        Some(status.ta == Some(ados_protocol::aux_mux::TO_DRONE_VERSION))
     }
 
     /// Record a decoded identity frame.
@@ -212,10 +222,8 @@ impl AuxPeerCache {
 
     /// The full sidecar document.
     ///
-    /// `fleet_system_ids` and `conflicting_system_ids` are what the fleet
-    /// roster and the ground station's uplink read: a system id two linked
-    /// aircraft share cannot be commanded safely, so the uplink holds every
-    /// frame addressed to it while the conflict lasts.
+    /// `fleet_system_ids` is what the fleet roster and the fleet table show as each
+    /// aircraft's system id.
     pub fn sidecar_payload(&self, now: f64) -> Value {
         json!({
             "version": AUX_PEERS_SIDECAR_VERSION,
@@ -223,7 +231,6 @@ impl AuxPeerCache {
             "status_stale_after_s": STATUS_STALE_AFTER_S,
             "peers": self.peers_payload(now),
             "fleet_system_ids": self.fleet_system_ids_payload(now),
-            "conflicting_system_ids": self.conflicting_system_ids(now),
         })
     }
 }

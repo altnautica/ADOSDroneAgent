@@ -125,6 +125,13 @@ async fn main() -> Result<ExitCode> {
         return Ok(ExitCode::from(2));
     }
 
+    // A Mac hosts no access point and is no drone.
+    #[cfg(target_os = "macos")]
+    if args.hotspot == Some(true) || args.join_file.is_some() {
+        eprintln!("error: --hotspot and --join-file need a Linux ground station or drone.");
+        return Ok(ExitCode::from(2));
+    }
+
     // macOS is a rootless per-user launchd node: the install builds the
     // workstation binaries from source and registers LaunchAgents under
     // `$HOME/.ados`, and the uninstall boots them out — neither touches the Linux
@@ -215,6 +222,14 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
         }
     }
 
+    // A hotspot belongs to a ground station and a join file to a drone. Judged
+    // against the profile this run resolves to, so an upgrade needs no flag.
+    let profile = Ctx::resolve_profile(&args);
+    if let Some(conflict) = ados_installer::cli::args::fleet_flags_conflict(&args, &profile) {
+        eprintln!("error: {conflict}");
+        return Ok(ExitCode::from(2));
+    }
+
     // Interactive onboarding: only on a fresh, interactive install where the
     // operator has not already pinned the answers with flags. It collects the
     // choices into `args` + `wizard_extras`, then the install proceeds exactly
@@ -269,10 +284,13 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
     let env = EnvInfo::probe();
     let checkpoint = Checkpoint::new();
 
-    // A force reinstall clears the resume markers up front.
-    if mode.clears_checkpoints() {
+    // A force reinstall clears the resume markers up front. So does the first
+    // `--hotspot`: a failed attempt without it marked the packages step done
+    // before the hotspot's own packages were on the list.
+    let hotspot_added = args.hotspot == Some(true) && !ados_installer::host::stored_hotspot();
+    if mode.clears_checkpoints() || hotspot_added {
         if let Err(e) = checkpoint.clear() {
-            tracing::warn!(error = %e, "failed to clear checkpoints before force reinstall");
+            tracing::warn!(error = %e, "failed to clear checkpoints before the install");
         }
     }
 
@@ -317,7 +335,7 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
     // Build + write the result contract (best-effort: a dev host where
     // /var/lib is not writable must not panic the binary). The profile was
     // resolved into ctx by preflight, so read it back from there.
-    report::write_result(&ctx.failures, status, &ctx.profile);
+    let result = report::write_result(&ctx.failures, status, &ctx.profile);
 
     // Keep this installer on the box so `ados uninstall` can run the one
     // uninstall path offline. Only after an install that did not fail: a
@@ -329,7 +347,11 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
     // Hand the renderer the closing summary, then wait for it to draw the
     // success card / failure panel and restore the terminal.
     if render_mode == RenderMode::Json {
-        report::print_result_json();
+        print!("{}", result.to_contract_json());
+        // The contract names the failed steps only; the reasons go to stderr.
+        for reason in &ctx.failures.required_reasons {
+            eprintln!("error: {reason}");
+        }
     }
     sink.summary(Box::new(report::build_summary(status, &ctx)));
     sink.finish();
@@ -341,14 +363,15 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
     // defers it; the `reboot` step has already degraded the install and named
     // the staged provisioning in the summary above.
     if !ctx.pending_reboot.is_empty() && !ctx.args.no_reboot && status != "failed" {
-        println!(
+        // On stderr: stdout is the `--json` document's alone.
+        eprintln!(
             "Rebooting to finish provisioning: {}",
             ctx.pending_reboot.join(", ")
         );
         if !exec::run_ok("systemctl", &["reboot"]) {
             // Nothing left to fall back on, so say so plainly rather than
             // exiting as if the box were in its provisioned state.
-            println!("Automatic reboot failed; reboot this node to finish provisioning.");
+            eprintln!("Automatic reboot failed; reboot this node to finish provisioning.");
         }
     }
 

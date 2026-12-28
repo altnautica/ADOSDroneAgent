@@ -171,7 +171,7 @@ version = 0
 wire = "binary"
 transport = "unix-stream"
 status = "metadata"
-description = "Off-board MAVLink frames into a node's republish fan-out; the opposite direction to mavlink.socket, and versioned by external MAVLink v1/v2 the same way."
+description = "Off-board MAVLink frames into a node's republish fan-out, each with the fleet slot of the drone it came from in front (u8); the opposite direction to mavlink.socket, and versioned by external MAVLink v1/v2 the same way."
 
 [[contract]]
 id = "aux.frame"
@@ -180,7 +180,16 @@ wire = "binary"
 transport = "udp"
 status = "active"
 rust_const = "ados_protocol::aux_mux::AUX_VERSION"
-description = "Auxiliary radio lane multiplex header (magic, version, channel, length) letting MAVLink, status, and identity share one datagram pipe."
+description = "Auxiliary radio lane multiplex header (magic, version, channel, length) letting MAVLink, status, and identity share one datagram pipe. From the ground the MAVLink channel (1) carries only the messages every drone takes: HEARTBEAT (0), SYSTEM_TIME (2), TIMESYNC (111) and GPS_RTCM_DATA (233). A drone obeys no other frame on it, and none on the pilot channel (10), which goes down only: what moves an aircraft comes on the to-drone channel (aux.to_drone.v1)."
+
+[[contract]]
+id = "aux.to_drone.v1"
+version = 1
+wire = "binary"
+transport = "udp"
+status = "active"
+rust_const = "ados_protocol::aux_mux::TO_DRONE_VERSION"
+description = "Traffic for one drone of a fleet on the auxiliary lane's to-drone channel (12), ground to drone: the fleet slot (u8, never 0), the first 2 bytes of the SHA-256 of the drone's device id, the inner channel (1 MAVLink frames, 10 a pilot.v1 body) and that channel's bytes. Every drone on the radio channel hears it; one takes it only when both the slot and the device tag are its own. A drone that was issued no slot yet is on slot 1. A MAVLink system id is no address here: two drones may use the same one."
 
 [[contract]]
 id = "aux.node_status"
@@ -189,7 +198,7 @@ wire = "msgpack"
 transport = "udp"
 status = "active"
 rust_const = "ados_protocol::node_status::NODE_STATUS_VERSION"
-description = "Compact node status and identity carried on the auxiliary lane's status and identity channels, so a ground station can describe the node it relays."
+description = "Compact node status and identity carried on the auxiliary lane's status and identity channels, so a ground station can describe the node it relays. A drone's status says in `ta` which version of aux.to_drone.v1 it takes; one that does not say it is older than that channel and would ignore every command sent on it."
 
 [[contract]]
 id = "aux.link_feedback"
@@ -246,12 +255,12 @@ description = "The plugin event-bus export (seam K): a host service opens the pl
 
 [[contract]]
 id = "pilot.v1"
-version = 6
+version = 8
 wire = "msgpack"
 transport = "unix-stream"
 status = "active"
 rust_const = "ados_protocol::pilot::PILOT_V1_VERSION"
-description = "The command-authority socket served by ados-pilot (pilot.sock): 4-byte big-endian length-prefixed msgpack maps keyed by `op`. Client ops: input {src, session, seq, t_ms, axes:[roll,pitch,thr,yaw], buttons}, release, session.take, hb, action {name, src, args?, id?}, lease.acquire {holder:{plugin_id, skill_id}, kind, activated_ms?} (activated_ms: when the operator last switched the skill on, host CLOCK_MONOTONIC in ms, stamped by the plugin host and never by the plugin), lease.release, goal {lease_id, goal}, goto {n, e, d, yaw?}, swarm.goal {vn, ve, vd, yaw?}, subscribe, view_demand {cameras, models}, feed {topic, payload}, and the setup.* family (list, start, action, run_step, abort, subscribe). Server messages: state (the nav `pilot` kind), obstacles (the nav `obstacles` kind), sticks {lease_id, axes}, lease.revoked {lease_id, reason}, goal.status {lease_id, state (enroute|arrived|no-vantage), vantage_ne?, coverage, occluder_ne?, occluder_width_m?} at every replan while the lease goal is a vantage goal (goal.kind vantage with goal.vantage {predicted_ne, cov_ne, sigma_k, standoff_m, max_radius_m, anchor_ne, hypotheses_ne?}), and replies keyed by the request op. On a ground station the native control front binds the same path and relays input, release, action, session.take and hb to the drone over the aux Pilot channel. v2: in the state message armed and landed are null while the flight controller link is down (unknown, so a surface treats the vehicle as possibly airborne); v1 sent them as booleans. v3: fc_mode and fc_mode_name are null while the flight controller link is down too (unknown); v2 sent mode 0 and its name. v4: goal.vel_mode (feed_forward, the default when absent, or command): with command, goal.vn/ve are the whole horizontal velocity the skill asks for and the pilot adds no pull toward goal.n/e; every goal's velocity is shaped by the pilot's acceleration and jerk limits. v5: goal.subject_sigma_m (absent reads 0), the 1-sigma error of goal.subject_ne along the line of sight; the pilot keeps a skill goal's subject_ne clear by a distance this widens, and the state message's command.limits may name subject. v6: goal.kind follow_intent with goal.standoff_band_m [min, max] (horizontal distance to the subject), goal.bearing_pref_deg (absent = the bearing that sees the subject best) measured in goal.bearing_frame (subject, the default: from the subject's heading, 180 behind, 90 its right, 0 leading; world: from north, clockwise, a bearing over the ground such as an orbit's phase), goal.height_band_m [min, max] (above the ground, never under 3.4 m), goal.subject_ref (the subject's id on vision.subject.v1) and goal.require_los: the pilot picks a viewpoint every 100 ms inside the bands that keeps the subject's predicted positions in line of sight and flies it through its planner and subject keep-out; while a follow_intent with a standoff band flies, its routes and its subject brake keep the subject at least the band's near edge less 1.5 m away (never less than the v5 distance); goal.n/e/d is the skill's own point, flown when no viewpoint is picked, goal.vn/ve the subject's velocity and goal.subject_ne the subject. A skill sends follow_intent only to a pilot at version 6 or later. Also in v6: the state message's movers [{id, kind (person|vehicle|unknown), source (vision|scan), ne, vel_ne, sigma_m, age_ms}] lists the moving obstacles the pilot tracks (omitted while none), fed by a feed op with topic vision.detection (a v4 batch with world_pos on its tracks) and by its own obstacle returns, and command.limits may name person (the 2.5 m separation kept from every tracked person unless the vehicle flies 3.4 m over their head)."
+description = "The command-authority socket served by ados-pilot (pilot.sock): 4-byte big-endian length-prefixed msgpack maps keyed by `op`. Client ops: input {src, session, seq, t_ms, axes:[roll,pitch,thr,yaw], buttons}, release, session.take, hb, action {name, src, args?, id?}, lease.acquire {holder:{plugin_id, skill_id}, kind, activated_ms?} (activated_ms: when the operator last switched the skill on, host CLOCK_MONOTONIC in ms, stamped by the plugin host and never by the plugin), lease.release, goal {lease_id, goal}, goto {n, e, d, yaw?}, swarm.goal {vn, ve, vd, yaw?}, subscribe, view_demand {cameras, models}, feed {topic, payload}, and the setup.* family (list, start, action, run_step, abort, subscribe). The operator ops (input, release, session.take, hb, bye, action, subscribe) take an optional target_device: the device id of the drone the frame is for. A drone is never named by its MAVLink system id, and a frame that carries a numeric target is malformed. A ground station serves the same socket and sends a frame only to the drone it names, or, on a connection that names none, to the drone that was the only registered one when that connection first sent something and to no other after it; its state goes only to subscribers of that drone, and a client changes drone by subscribing again. A drone's own pilot takes a frame that names it or names nobody, and refuses any other. An action that reaches no drone is answered ok false with err target_required (none named, and not exactly one registered), target_unknown (not registered), target_unreachable (no link hears it and the radio cannot send), target_outdated (on the radio, and its software is older than aux.to_drone.v1), delivery_unknown (it was sent and the drone has not answered: it may have been carried out) or target_mismatch (another drone's pilot). An action is answered ok true only when the drone said so: over the radio the ground station reads that from the actions list of the drone's state, by the action's id. Server messages: state (the nav `pilot` kind), obstacles (the nav `obstacles` kind), sticks {lease_id, axes}, lease.revoked {lease_id, reason}, goal.status {lease_id, state (enroute|arrived|no-vantage), vantage_ne?, coverage, occluder_ne?, occluder_width_m?} at every replan while the lease goal is a vantage goal (goal.kind vantage with goal.vantage {predicted_ne, cov_ne, sigma_k, standoff_m, max_radius_m, anchor_ne, hypotheses_ne?}), and replies keyed by the request op. On a ground station the native control front binds the same path and relays the operator ops to the drone over its hotspot link or in aux.to_drone.v1. v2: in the state message armed and landed are null while the flight controller link is down (unknown, so a surface treats the vehicle as possibly airborne); v1 sent them as booleans. v3: fc_mode and fc_mode_name are null while the flight controller link is down too (unknown); v2 sent mode 0 and its name. v4: goal.vel_mode (feed_forward, the default when absent, or command): with command, goal.vn/ve are the whole horizontal velocity the skill asks for and the pilot adds no pull toward goal.n/e; every goal's velocity is shaped by the pilot's acceleration and jerk limits. v5: goal.subject_sigma_m (absent reads 0), the 1-sigma error of goal.subject_ne along the line of sight; the pilot keeps a skill goal's subject_ne clear by a distance this widens, and the state message's command.limits may name subject. v6: goal.kind follow_intent with goal.standoff_band_m [min, max] (horizontal distance to the subject), goal.bearing_pref_deg (absent = the bearing that sees the subject best) measured in goal.bearing_frame (subject, the default: from the subject's heading, 180 behind, 90 its right, 0 leading; world: from north, clockwise, a bearing over the ground such as an orbit's phase), goal.height_band_m [min, max] (above the ground, never under 3.4 m), goal.subject_ref (the subject's id on vision.subject.v1) and goal.require_los: the pilot picks a viewpoint every 100 ms inside the bands that keeps the subject's predicted positions in line of sight and flies it through its planner and subject keep-out; while a follow_intent with a standoff band flies, its routes and its subject brake keep the subject at least the band's near edge less 1.5 m away (never less than the v5 distance); goal.n/e/d is the skill's own point, flown when no viewpoint is picked, goal.vn/ve the subject's velocity and goal.subject_ne the subject. A skill sends follow_intent only to a pilot at version 6 or later. Also in v6: the state message's movers [{id, kind (person|vehicle|unknown), source (vision|scan), ne, vel_ne, sigma_m, age_ms}] lists the moving obstacles the pilot tracks (omitted while none), fed by a feed op with topic vision.detection (a v4 batch with world_pos on its tracks) and by its own obstacle returns, and command.limits may name person (the 2.5 m separation kept from every tracked person unless the vehicle flies 3.4 m over their head)."
 
 [[contract]]
 id = "simclock.v1"
@@ -306,6 +315,24 @@ transport = "unix-stream"
 status = "active"
 rust_const = "ados_protocol::camera_pose::CAMERA_POSE_VERSION"
 description = "Where every camera points and how wide it sees (seam N), broadcast by the MAVLink router on camera-pose.sock (4-byte big-endian length-prefixed msgpack, last-state): {v, cameras: [{camera_id (the vision id; the primary camera is also listed as main), stamp_ns (host CLOCK_MONOTONIC the pose is for), calibrated (fov_deg and mount_pitch_deg are both set in cameras[]; false means the camera is never ranged on), gimbal (a gimbal carries it), stabilised (pitch held against the horizon, so vehicle roll and pitch do not turn it), yaw_frame (vehicle | earth), pitch_deg (negative looks down), yaw_deg (clockwise from the nose, or from true north), hfov_deg (after zoom), zoom}]}. pitch_deg, yaw_deg, hfov_deg and zoom are null while unknown: a gimbal or a zoom that reported and went silent is never replaced by the mount. Written on every gimbal attitude and at 2 Hz. A reader keeps the history and reads the pose at a frame's exposure; the vision engine does so and stamps the result on each vision.detection batch as camera_pose."
+
+[[contract]]
+id = "fleet.join.v1"
+version = 1
+wire = "json"
+transport = "http"
+status = "active"
+rust_const = "ados_protocol::fleet_join::JOIN_FILE_VERSION"
+description = "Zero-touch fleet join: a ground station mints a join file {v, ssid, psk, country, gs_device_id, gs_key, gs_addr, token, expires_at, max_uses}. A drone that finds it on its boot partition joins the hotspot, takes a one-use challenge from GET /api/v1/ground-station/fleet/join and posts its join {device_id, name, api_key, token, ...} sealed to gs_key (X25519, ChaCha20-Poly1305). The answer {slot, bssid, radio, ...} is sealed to the drone's one-message key and the station's. 401 for a bad or expired token or challenge, 409 when the fleet is full or the id is already registered and the join does not prove its key."
+
+[[contract]]
+id = "detections.radio.v1"
+version = 1
+wire = "binary"
+transport = "udp"
+status = "active"
+rust_const = "ados_protocol::detections_radio::DETECTIONS_RADIO_VERSION"
+description = "Compact vision boxes on the auxiliary radio lane's detections channel (11), drone to ground: a 16-byte little-endian header (version, source index, count, kind, frame time ms, sequence, frame width, frame height, table epoch) and either 16-byte boxes (x, y, w, h as 0-65535 of the frame, track, class, confidence, state), class names, or a source's camera and model id. Sent at most five times a second per camera, only while a detection lease owned by ground-radio is live."
 
 # ===========================================================================
 # SIDECARS — versioned on-disk state files
@@ -475,6 +502,33 @@ rust_const = "ados_groundlink::aux_peers::AUX_PEERS_SIDECAR_VERSION"
 description = "Nodes a ground station relays, as they describe themselves over the radio auxiliary lane: identity, a compact status snapshot, and the arrival time of each so a reader can tell fresh from stale."
 
 [[sidecar]]
+id = "fleet-join"
+version = 1
+path = "/run/ados/fleet-join.json"
+max_age_ms = 15000
+writer = "ados-supervisor"
+rust_const = "ados_protocol::fleet_join::JOIN_STATUS_VERSION"
+description = "Where a drone stands with the ground station whose hotspot it joins: joining, joined or refused, with the reason in words, the slot and the ground station's device id. Written every few seconds while the drone has a join file or a fleet."
+
+[[sidecar]]
+id = "radio-groups"
+version = 1
+path = "/run/ados/radio-groups.json"
+max_age_ms = 5000
+writer = "ados-groundlink"
+rust_const = "ados_protocol::radio_groups::RADIO_GROUPS_VERSION"
+description = "The long-range radio's channel groups on a ground station, once a second: each group's channel, state, adapters with their role, drones, uplink ports, loss and airtime, the drone moves in progress, whether hopping is on, and warnings."
+
+[[sidecar]]
+id = "fleet-members"
+version = 1
+path = "/run/ados/fleet-members.json"
+max_age_ms = 5000
+writer = "ados-control"
+rust_const = "ados_link_model::fleet_members::FLEET_MEMBERS_VERSION"
+description = "A ground station's view of its fleet, once a second: every hotspot radio, every long-range radio group and every registered drone, with the link that carries it (wifi, rtl or none), its signal, video tier and focus. A value that could not be read is null."
+
+[[sidecar]]
 id = "linked-peers"
 version = 1
 path = "/run/ados/linked-peers.json"
@@ -510,14 +564,6 @@ rust_const = "ados_protocol::paths::WFB_RECEIVER_JSON"
 description = "Receiver-role per-relay counters and the combined FEC output statistics."
 
 [[sidecar]]
-id = "fleet-hero"
-version = 1
-path = "/run/ados/fleet-hero.json"
-writer = "ados-control"
-rust_const = "ados_protocol::paths::FLEET_HERO_JSON"
-description = "The fleet hero a ground station shows: the selected drone, stamped on every decision and read back by the video fan-out on a slow poll."
-
-[[sidecar]]
 id = "camera-state"
 version = 2
 path = "/run/ados/camera-state.json"
@@ -543,11 +589,12 @@ rust_const = "ados_protocol::paths::video_streams_json"
 description = "Per-leg video stream list (id/role/codec/live) the node serves, for the GCS stream switcher."
 
 [[sidecar]]
-id = "video-profile"
+id = "video-tier"
 version = 1
-path = "/run/ados/video-profile.json"
+path = "/run/ados/video-tier.json"
 writer = "ados-video"
-description = "The active video encoder profile and its leases, stamped on every change and read by the radio and the fan-out."
+rust_const = "ados_protocol::paths::video_tier_json"
+description = "The video tier the encoder runs (thumb|low|grid|main), its base tier and leases, whether two encodes run side by side, and the settings applied. Stamped on every change; read by the radio's bitrate ladder, the state snapshot and the snapshot route."
 
 [[sidecar]]
 id = "camera-usb-recovery"
@@ -648,7 +695,7 @@ id = "ap-guard"
 version = 1
 path = "/run/ados/ap-guard.json"
 writer = "ados-net"
-description = "The setup access-point guard's last decision and the interface it resolved."
+description = "The hotspot radios and what each is doing (interface, channel, BSSID, up or the reason it is not), and the setup access point's last stand-down decision."
 
 [[sidecar]]
 id = "lcd-latency"
@@ -767,6 +814,13 @@ writer = "ados-radio"
 description = "The device id of the radio peer the presence beacon last verified, for the control front to record in the config. Written when a peer is learned."
 
 [[sidecar]]
+id = "radio-home"
+version = 1
+path = "/run/ados/radio-home.json"
+writer = "ados-radio"
+description = "The channel a drone's ground station moved its radio to, for the control front to record in the config, which removes the file once it has. Written when a move settles."
+
+[[sidecar]]
 id = "ground-presence-listener"
 version = 1
 path = "/run/ados/ground-presence-listener.json"
@@ -825,6 +879,12 @@ description = "The node profile the hardware probes suggest, with the signals be
 id = "aux-rpc-responses"
 path = "/run/ados/aux-rpc-responses.sock"
 owner = "ados-control"
+
+[[socket]]
+id = "fleet-detections"
+path = "/run/ados/fleet-detections.sock"
+owner = "ados-groundlink"
+slow_client = "evict"
 
 [[socket]]
 id = "buttons"

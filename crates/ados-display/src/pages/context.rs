@@ -145,6 +145,9 @@ pub struct PairedDroneCtx {
     /// The WFB auto-pair arm flag from `GET /api/wfb/pair`. `None` when that
     /// read did not answer, so the page cannot claim either state.
     pub auto_pair_enabled: Option<bool>,
+    /// The ground station's radio is ready on its own fleet key and no drone
+    /// has that key yet.
+    pub awaiting_drone: bool,
 }
 
 /// Live flight-controller telemetry from the dashboard snapshot's `fc` block.

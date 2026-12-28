@@ -85,7 +85,7 @@ pub const NEIGHBOR_KEYS: [&str; 26] = [
     "guided",
     "emergency",
     "gps_ok",
-    "hero",
+    "full_video",
     "mode_precedence",
     "behaviour",
     "table_hash",

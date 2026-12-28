@@ -70,13 +70,15 @@ Smaller K means lower latency (fewer packets to collect before decoding) but req
 
 | Step | Detail |
 |------|--------|
-| Generation | `wfb_keygen` produces two key files |
-| `drone.key` | TX private key + GS public key (goes on air unit) |
-| `gs.key` | GS private key + TX public key (goes on ground station) |
+| Generation | The ground station generates one keypair as soon as it has a radio adapter and no key |
+| `drone.key` | Drone private key + GS public key (the same file on every drone of the fleet) |
+| `gs.key` | GS private key + drone public key (stays on the ground station) |
 | Algorithm | NaCl crypto_box (Curve25519 + XSalsa20 + Poly1305) |
 | Key mismatch symptom | "Unable to decrypt session key" error in wfb_rx logs |
 
-Keys must match between air unit and ground station. Factory provisioning pre-generates keypairs per device pair. The QR code on the air unit label encodes the pairing key for easy ground station setup.
+Keys must match between air unit and ground station. A fleet shares one keypair: pairing another drone (`ados radio pair local` on both sides) gives it the key the ground station already holds, so the drones paired before stay connected, and a drone that joins over the ground station's hotspot receives the key with its slot. A pairing that does not finish changes nothing.
+
+To replace the key, for example after losing a drone, run `ados radio pair --rekey` on the ground station. It lists the drones that lose the radio link, asks, and takes effect once one drone has paired with the new key. `--json` prints the list without changing anything, and `--yes` skips the question.
 
 ## Channel and Frequency
 

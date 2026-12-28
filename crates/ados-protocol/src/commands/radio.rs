@@ -57,6 +57,8 @@ command_set! {
     RadioCommand, tag = "op" {
         /// Hop both ends to a WFB channel.
         "hop" => Hop { channel: u8 },
+        /// Go to another channel of the ground station, which does not follow.
+        "move" => Move { channel: u8 },
         /// The operating channel.
         "status" => Status {},
     }

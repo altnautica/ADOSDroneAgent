@@ -11,6 +11,7 @@
 //! I/O so it can be unit-tested against constructed messages for byte-level
 //! parity with the Python producer.
 
+pub mod aux_detections;
 pub mod aux_rpc_dedupe;
 pub mod aux_rpc_handler;
 pub mod aux_tee;
@@ -26,6 +27,7 @@ pub mod daemon;
 pub mod demo;
 pub mod edge_counts;
 pub mod fc_sensors;
+pub mod fleet_lan;
 pub mod follow_beacon;
 pub mod frame_ingest;
 pub mod mission_mirror;

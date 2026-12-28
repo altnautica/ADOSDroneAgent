@@ -3,10 +3,10 @@
 //!
 //! ## The problem this answers
 //!
-//! Two flight controllers on the shipped default system id are ONE vehicle to
-//! everything downstream, and a command addressed to that id is accepted by
-//! both. Making the collision observable was the first half of closing it; this
-//! is the decision half of the second.
+//! Autopilots leave the factory on the same system id. The fleet's own surfaces
+//! name a drone by its device id, but a program that knows drones by their system
+//! id alone cannot tell two on one id apart, and is refused. A number of its own
+//! for each aircraft ends that.
 //!
 //! ## Why the decision is separated from the act
 //!
@@ -91,24 +91,6 @@ pub fn decide_identity(slot: Option<u8>, current: u8, armed: bool) -> IdentityDe
     IdentityDecision::Adopt { target }
 }
 
-/// Whether a fleet's members would be distinguishable from one another.
-///
-/// Answered over the identities the aircraft actually present, not over the
-/// slots they were issued: a slot table is what the ground station intended,
-/// and the question here is what is true on the air. Returns the system ids
-/// carried by more than one aircraft, ascending, empty when the fleet is
-/// unambiguous.
-pub fn colliding_identities(observed: &[(u8, u8)]) -> Vec<u8> {
-    let mut seen: std::collections::BTreeMap<u8, usize> = Default::default();
-    for (_slot, system_id) in observed {
-        *seen.entry(*system_id).or_insert(0) += 1;
-    }
-    seen.into_iter()
-        .filter(|(_, n)| *n > 1)
-        .map(|(id, _)| id)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,42 +170,12 @@ mod tests {
     }
 
     #[test]
-    fn a_fleet_on_distinct_identities_is_unambiguous() {
-        assert!(colliding_identities(&[(1, 1), (2, 2), (3, 3)]).is_empty());
-    }
-
-    #[test]
-    fn a_fleet_sharing_an_identity_names_the_shared_one() {
-        // Two aircraft on id 1 are one vehicle to a ground station, and a
-        // command to that id reaches both.
-        assert_eq!(colliding_identities(&[(1, 1), (2, 1), (3, 3)]), vec![1]);
-    }
-
-    #[test]
-    fn every_shared_identity_is_reported_not_just_the_first() {
-        // A fleet can be wrong in more than one place, and stopping at the
-        // first would let an operator fix one collision and believe they were
-        // done.
-        assert_eq!(
-            colliding_identities(&[(1, 1), (2, 1), (3, 7), (4, 7), (5, 5)]),
-            vec![1, 7]
-        );
-    }
-
-    #[test]
-    fn an_empty_fleet_collides_with_nothing() {
-        assert!(colliding_identities(&[]).is_empty());
-    }
-
-    #[test]
     fn a_full_fleet_of_slot_derived_identities_never_collides() {
-        // The property the derivation is for: if every aircraft adopts its
-        // slot, the fleet is distinguishable by construction rather than by
-        // luck.
-        let fleet: Vec<(u8, u8)> = (1..=crate::FLEET_MAX_SLOTS)
-            .map(|s| (s, system_id_for_slot(s).expect("issued slots are usable")))
+        // If every aircraft adopts its slot, the fleet is distinguishable by
+        // construction rather than by luck.
+        let ids: std::collections::BTreeSet<u8> = (1..=crate::FLEET_MAX_SLOTS)
+            .map(|s| system_id_for_slot(s).expect("issued slots are usable"))
             .collect();
-        assert!(colliding_identities(&fleet).is_empty());
-        assert_eq!(fleet.len(), crate::FLEET_MAX_SLOTS as usize);
+        assert_eq!(ids.len(), crate::FLEET_MAX_SLOTS as usize);
     }
 }

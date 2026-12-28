@@ -37,10 +37,7 @@ pub mod revocations;
 pub mod server;
 pub mod window;
 
-pub use crypto::{
-    decrypt_invite, encrypt_invite, generate_keypair, open_from_peer, seal_to_peer,
-    seal_to_peer_with, session_key, KeyPair, SealedToPeer,
-};
+pub use crypto::{decrypt_invite, encrypt_invite};
 pub use env::PairingEnv;
 pub use invite::InviteBundle;
 pub use manager::MeshPairingManager;

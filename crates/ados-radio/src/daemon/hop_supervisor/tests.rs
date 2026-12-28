@@ -10,6 +10,7 @@ fn gs_beacon() -> PeerPresence {
         role: "gs".to_string(),
         channel: 149,
         rssi_dbm: -50,
+        hopping_off: false,
     }
 }
 

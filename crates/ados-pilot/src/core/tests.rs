@@ -27,6 +27,7 @@ mod height;
 mod landing_flags;
 mod liftoff;
 mod limiter;
+mod link_change;
 mod mission;
 mod mission_safety;
 mod nav_cap;

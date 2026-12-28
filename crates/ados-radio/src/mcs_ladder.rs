@@ -3,7 +3,7 @@
 //! The data plane shipped with a **static** MCS 1 — QPSK 1/2, 13.0 Mbps PHY,
 //! ~5 dB required SNR. That is the second-lowest rung of eight: maximum
 //! sensitivity, minimum throughput, held against a bench-measured **35 dB**.
-//! One hero video stream at MCS 1 costs 48% airtime, so a static rung is what
+//! One full (`main`) video stream at MCS 1 costs 48% airtime, so a static rung is what
 //! makes a 24-drone fleet not fit on one channel.
 //!
 //! This module is the pure decision half: given a measured SNR it picks the

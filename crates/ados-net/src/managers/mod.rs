@@ -15,11 +15,11 @@ pub mod modem_at;
 pub mod usb_gadget;
 pub mod wifi_client;
 
-pub use ap_guard::{ApGuardDecision, SetupApGuard};
+pub use ap_guard::SetupApGuard;
 pub use ethernet::EthernetManager;
 pub use hostapd::{
-    build_ssid, honoured_ssid, resolve_channel, resolve_ssid, short_id, validate_ap_settings,
-    HostapdManager, AP_SSID_PREFIX, DEFAULT_AP_CHANNEL,
+    build_ssid, honoured_ssid, read_hotspot, read_hotspot_from, resolve_ssid, short_id,
+    validate_ap_settings, HostapdManager, HotspotStatus, RadioStatus, AP_ADDR, AP_SSID_PREFIX,
 };
 pub use modem::{
     apn_for_imsi, desired_modem_session, validate_apn, ModemConfig, ModemManager, ModemMode,

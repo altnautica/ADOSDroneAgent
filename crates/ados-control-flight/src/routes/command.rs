@@ -149,10 +149,12 @@ pub(crate) mod ack;
 mod answer;
 mod build;
 mod reposition;
+mod restart;
 use ack::*;
 pub use answer::{CommandAck, CommandAnswer, CommandCatalog, CommandStatus};
 use build::*;
 use reposition::*;
+pub use restart::restart_autopilot;
 
 /// The command catalog: name → human description. The first six are the original
 /// text commands; the next three are agent-native additions the fleet board

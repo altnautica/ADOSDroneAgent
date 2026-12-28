@@ -158,11 +158,19 @@ fn the_vision_gate_follows_the_profile_and_headless_mode() {
     let gate = |body: &str| {
         let cfg = dir.path().join("config.yaml");
         std::fs::write(&cfg, body).unwrap();
-        vision_allowed(&crate::config::AgentConfig::load_from(
+        let conf = dir.path().join("profile.conf");
+        let allowed = vision_allowed(&crate::config::AgentConfig::load_from(
             &cfg,
-            &dir.path().join("profile.conf"),
+            &conf,
             &dir.path().join("role"),
-        ))
+        ));
+        // The video service opens a captured camera itself where this says no.
+        assert_eq!(
+            ados_config::vision::engine_runs(&cfg, &conf),
+            allowed,
+            "{body}"
+        );
+        allowed
     };
     assert!(gate("agent:\n  profile: visor\n"));
     assert!(gate("agent:\n  profile: drone\n"));

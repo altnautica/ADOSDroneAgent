@@ -1,5 +1,5 @@
 [Unit]
-Description=ADOS Uplink Router (ground-station profile)
+Description=ADOS uplinks and hotspot (ground-station profile)
 # Its binary is profile-specific and fetched best-effort: skip cleanly until it
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-net
@@ -19,6 +19,8 @@ User=root
 # subsumed packaged units are masked (handled by the installer). The packaged
 # Python uplink entrypoints were deleted, so there is no fallback branch.
 ExecStart=/opt/ados/bin/ados-net
+# Re-reads the hotspot settings and brings the radios they change in line.
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=3
 Environment=ADOS_CONFIG=/etc/ados/config.yaml
@@ -28,9 +30,11 @@ EnvironmentFile=-/etc/ados/env
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 NoNewPrivileges=no
 ProtectSystem=strict
-# The shared uplink writes its forwarding and NAT rules where the OS restores
-# them at boot; which of the three a node has depends on its firewall packages.
-ReadWritePaths=/var/ados /var/lib/ados /run/ados /etc/ados -/etc/sysctl.d -/etc/iptables -/etc/nftables.d
+# The hotspot names its adapters in a NetworkManager drop-in, so it does not
+# join them to a saved network. The shared uplink writes its forwarding and NAT
+# rules where the OS restores them at boot; which of the three a node has
+# depends on its firewall packages.
+ReadWritePaths=/var/ados /var/lib/ados /run/ados /etc/ados -/etc/NetworkManager/conf.d -/etc/sysctl.d -/etc/iptables -/etc/nftables.d
 # iptables locks a file directly under /run, which this sandbox keeps read-only.
 Environment=XTABLES_LOCKFILE=/run/ados/xtables.lock
 

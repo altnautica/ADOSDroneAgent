@@ -160,10 +160,13 @@ pub struct AppState {
     /// When this daemon started, the status route's uptime fallback when the
     /// state snapshot carries no `service_uptime`.
     started: Instant,
-    /// The relay-proxy caller, present only on a ground-station-profile node.
-    /// When `None`, the relay-proxy route returns 503 — the node is not a
-    /// ground station or the proxy was not initialised.
+    /// The caller of the radio lane to the fleet's drones, present only on a
+    /// ground-station-profile node. When `None`, the relay-proxy route reaches
+    /// the drones on the hotspot and answers 503 for any other.
     pub aux_rpc_proxy: Option<Arc<ados_protocol::aux_rpc_proxy::AuxRpcProxy>>,
+    /// Which fleet drones answer over this ground station's hotspot. The fleet
+    /// status task marks them; empty on every other profile.
+    pub lan_links: crate::lan_links::LanLinks,
     /// The aux response listener's cancel handle and task, held so a shutdown
     /// path has something to signal.
     pub aux_response_listener: Option<Arc<AuxResponseListener>>,
@@ -243,6 +246,7 @@ impl AppState {
             started: Instant::now(),
             swarm: SwarmIpcClient::disconnected(),
             aux_rpc_proxy: None,
+            lan_links: crate::lan_links::LanLinks::default(),
             aux_response_listener: None,
             battery: Arc::new(parking_lot::Mutex::new(BatteryEngine::new(
                 BatteryConfig::default(),

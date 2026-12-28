@@ -4,7 +4,7 @@
 //! The neighbour table comes in as [`ados_swarm::SwarmTable`], the record the
 //! swarm bus publishes. What the layer is doing goes out in this router's own
 //! state snapshot under the keys here, and `ados_swarmbus::vehicle` folds it into
-//! the beacon exactly as it does the hero bit.
+//! the beacon exactly as it does the full-video bit.
 
 /// State-snapshot key carrying this node's active precedence level, as
 /// `ModePrecedence::as_wire`. Absent reads as `hold`.

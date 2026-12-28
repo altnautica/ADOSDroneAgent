@@ -59,6 +59,8 @@ pub struct Placement {
     pub profile: String,
     /// The kind of machine.
     pub host: HostKind,
+    /// Whether a personal computer was told to run the fleet hotspot.
+    pub hotspot: bool,
     /// Whether `logging.store.enabled` asks for the log store.
     pub log_store: bool,
 }
@@ -66,11 +68,12 @@ pub struct Placement {
 impl Placement {
     /// The placement of `profile` on `host`, with the log store as the node's
     /// config sets it.
-    pub fn new(profile: &str, host: HostKind) -> Self {
+    pub fn new(profile: &str, host: HostKind, hotspot: bool) -> Self {
         let config = std::fs::read_to_string(crate::env::CONFIG_YAML).ok();
         Placement {
             profile: profile.to_string(),
             host,
+            hotspot,
             log_store: crate::steps::systemd::logd_unit_wanted(config.as_deref()),
         }
     }
@@ -79,7 +82,11 @@ impl Placement {
     pub fn recorded() -> Self {
         let conf = std::fs::read_to_string(crate::env::PROFILE_CONF).ok();
         let profile = crate::steps::preflight::resolve_profile(None, conf.as_deref());
-        Placement::new(&profile, ados_protocol::host_kind::read_host_kind())
+        Placement::new(
+            &profile,
+            ados_protocol::host_kind::read_host_kind(),
+            crate::host::stored_hotspot(),
+        )
     }
 }
 
@@ -114,7 +121,7 @@ impl Cycle {
     /// running now may be the previous release's, which hang off the supervisor
     /// instead of the target. `gone` are running units whose files were just
     /// removed, which no parent lists any more. The second stop covers the other
-    /// profile's units.
+    /// profile's units, a template by its running instances.
     pub fn plan(placement: &Placement, gone: &[String], services: &mut dyn Services) -> Cycle {
         let parts = services.systemctl(&[
             "show",
@@ -133,10 +140,14 @@ impl Cycle {
         let owned = |units: Vec<&'static str>| -> Vec<String> {
             units.into_iter().map(str::to_string).collect()
         };
-        let other = owned(crate::steps::systemd::other_profile_units(
+        let other: Vec<String> = crate::steps::systemd::other_profile_units(
             &placement.profile,
             placement.host,
-        ));
+            placement.hotspot,
+        )
+        .into_iter()
+        .map(stop_name)
+        .collect();
         let mut stops = vec![agent];
         if !other.is_empty() {
             stops.push(other);
@@ -155,6 +166,7 @@ impl Cycle {
         kicks.extend(owned(crate::steps::systemd::start_units(
             &placement.profile,
             placement.host,
+            placement.hotspot,
         )));
         Cycle { stops, kicks }
     }
@@ -185,6 +197,12 @@ impl Cycle {
         out.push_str("exit 0\n");
         out
     }
+}
+
+/// The `systemctl stop` argument that covers a unit: itself, or every running
+/// instance of a template, which has no process of its own.
+fn stop_name(unit: &str) -> String {
+    ados_protocol::units::instances(unit).unwrap_or_else(|| unit.to_string())
 }
 
 /// Bring the services up on the installed build for `placement`, stopping the
@@ -245,6 +263,7 @@ mod tests {
         Placement {
             profile: profile.to_string(),
             host: HostKind::Appliance,
+            hotspot: false,
             log_store: false,
         }
     }
@@ -276,7 +295,11 @@ mod tests {
     fn the_other_profile_is_stopped_while_the_supervisor_is_down() {
         for profile in PROFILES {
             let cycle = plan(profile, "");
-            let other = crate::steps::systemd::other_profile_units(profile, HostKind::Appliance);
+            let other: Vec<String> =
+                crate::steps::systemd::other_profile_units(profile, HostKind::Appliance, false)
+                    .into_iter()
+                    .map(stop_name)
+                    .collect();
             assert_eq!(cycle.stops[0], [AGENT_TARGET, SUPERVISOR_UNIT], "{profile}");
             assert_eq!(cycle.stops[1], other, "{profile}");
             // Nothing stopped here is started again by the start set.
@@ -292,6 +315,9 @@ mod tests {
         let stopped = |profile: &str, unit: &str| plan(profile, "").stops[1].contains(&unit.into());
         assert!(stopped("drone", "ados-mediamtx-gs.service"));
         assert!(stopped("ground_station", "ados-video.service"));
+        // An access point's instances are stopped by pattern: the template
+        // itself never runs.
+        assert!(stopped("drone", "ados-hostapd@*.service"));
     }
 
     /// Regression: an upgrade left the MAVLink router on its old binary. Its
@@ -353,7 +379,6 @@ mod tests {
         let gs = plan("ground_station", "").kicks;
         for unit in [
             "ados-wfb-rx.service",
-            "ados-hostapd.service",
             "ados-setup-captive.service",
             // Every pairing call reaches this daemon over its socket.
             "ados-mesh-pairing.service",

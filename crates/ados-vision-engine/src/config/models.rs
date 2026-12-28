@@ -71,16 +71,18 @@ pub struct DetectorConfig {
     /// `/` (`engine_model_id`).
     #[serde(deserialize_with = "engine_model_id")]
     pub model_id: String,
-    /// Resolved path to the model file (`.rknn` on an NPU board, `.onnx` on a
-    /// CPU build). Provisioning resolves a registry id to this path; a sideload
-    /// sets it directly.
+    /// Resolved path to the model file (`.rknn` on an NPU board, `.hef` on a
+    /// Hailo accelerator, `.onnx` on a CPU build). Provisioning resolves a
+    /// registry id to this path; a sideload sets it directly.
     pub model_path: String,
+    /// The model input. A `.hef` states its own, which overrides this.
     #[serde(default = "default_detector_dim")]
     pub input_width: u32,
     #[serde(default = "default_detector_dim")]
     pub input_height: u32,
     /// Output-head layout: `yolo8` (default), `yolo5` or `yolox` (the
-    /// per-stride raw heads the NPU sidecars decode).
+    /// per-stride raw heads the NPU sidecars decode). Unused for a `.hef` with
+    /// built-in non-maximum suppression, whose file says so.
     #[serde(default)]
     pub head: String,
     /// Class labels in output-index order (e.g. the COCO-80 list). Empty ⇒
@@ -124,13 +126,15 @@ pub struct DetectorConfig {
 }
 
 impl super::VisionConfig {
-    /// The backend preference, with `auto` resolved for a board of SoC `soc`
-    /// and the configured detector's file.
-    pub fn backend_for(&self, soc: &str) -> &str {
+    /// The backend preference, with `auto` resolved for a board of SoC `soc`,
+    /// the configured detector's file and whether a Hailo accelerator is
+    /// attached.
+    pub fn backend_for(&self, soc: &str, has_hailo: bool) -> &str {
         match self.backend.as_str() {
             "auto" => ados_config::vision::auto_backend(
                 soc,
                 self.detector.as_ref().map(|d| d.model_path.as_str()),
+                has_hailo,
             ),
             named => named,
         }

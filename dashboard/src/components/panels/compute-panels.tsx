@@ -221,11 +221,11 @@ export function ComputeNodePanel() {
           value={
             hb?.hasAccelerator == null
               ? DASH
-              : !hb.hasAccelerator
-                ? t("computeHome.noAccelerator")
-                : hb.npuTops
-                  ? t("computeHome.tops", { tops: fmtNum(hb.npuTops, 0) })
-                  : t("computeHome.acceleratorPresent")
+              : hb.npuTops
+                ? t("computeHome.tops", { tops: fmtNum(hb.npuTops, 0) })
+                : hb.hasAccelerator
+                  ? t("computeHome.acceleratorPresent")
+                  : t("computeHome.noAccelerator")
           }
           mono={false}
         />

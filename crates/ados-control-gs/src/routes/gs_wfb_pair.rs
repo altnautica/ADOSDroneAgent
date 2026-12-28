@@ -24,7 +24,7 @@
 //! malformed key never reaches the gate; the optional shared half (400
 //! `E_SHARED_KEY_INVALID`); then the FLEET gate.
 //!
-//! A fleet of up to [`FLEET_MAX_SLOTS`] drones shares ONE keypair — the wfb-ng
+//! A fleet of up to [`ados_groundlink::FLEET_MAX_SLOTS`] drones shares ONE keypair — the wfb-ng
 //! `channel_id` separates the drones, not the key — so a second drone presenting
 //! the same blob is a normal fleet join. The gate compares BYTES: identical
 //! accepts (and skips the re-install, which would restart the receive unit and
@@ -50,7 +50,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use ados_groundlink::aux_peers::SlotSystemId;
-use ados_groundlink::{FleetRegistry, FLEET_MAX_SLOTS, FLEET_REGISTRY_PATH};
+use ados_groundlink::{FleetRegistry, FLEET_REGISTRY_PATH};
 
 use crate::routes::gs_cmd::groundlink_cmd_roundtrip;
 use ados_control_core::state::AppState;
@@ -123,26 +123,22 @@ pub fn load_registry() -> FleetRegistry {
 ///
 /// Each row also carries the flight-controller identity the receive chain
 /// currently hears on that slot: `fc_system_id` (null until a HEARTBEAT has
-/// been heard recently) and `system_id_conflict` (another linked slot is
-/// heartbeating with the same system id, so commands to it are held).
+/// been heard recently) and `system_id_conflict` (another linked slot
+/// uses the same system id; programs that address drones by it are refused).
 ///
-/// `video_hero` marks the one slot whose video the ground station is serving
-/// on its `main` stream. Only that slot's video is decoded, so every other
-/// drone in the fleet has no live feed here until it is made the hero.
+/// `shown` marks the drone whose picture is the station's own `main` stream: the
+/// selected one, else the lowest slot's. Every drone's video is received
+/// whatever it says.
 pub fn slot_table(registry: &FleetRegistry) -> Vec<Value> {
-    slot_table_with(
-        registry,
-        &load_slot_system_ids(),
-        served_video_slot(registry),
-    )
+    slot_table_with(registry, &load_slot_system_ids(), shown_slot(registry))
 }
 
-/// [`slot_table`] against an explicit identity map and served slot, so the
+/// [`slot_table`] against an explicit identity map and shown slot, so the
 /// shape is testable without a live receive process.
 fn slot_table_with(
     registry: &FleetRegistry,
     ids: &std::collections::BTreeMap<u8, SlotSystemId>,
-    video_slot: Option<u8>,
+    shown: Option<u8>,
 ) -> Vec<Value> {
     registry
         .slots()
@@ -151,10 +147,12 @@ fn slot_table_with(
             json!({
                 "slot": s.slot,
                 "device_id": s.device_id,
+                // The radio group (`g1` to `g4`) it is registered on.
+                "group": s.group_id(),
                 "paired_at_ms": s.paired_at_ms,
                 "fc_system_id": id.map(|i| i.fc_system_id),
                 "system_id_conflict": id.is_some_and(|i| i.conflict),
-                "video_hero": video_slot == Some(s.slot),
+                "shown": shown == Some(s.slot),
                 // Whether the drone holds this ground station's relay secret:
                 // `pending`, `held`, or `conflict` (it holds another station's
                 // and relayed calls to it are refused until it is unpaired).
@@ -164,17 +162,9 @@ fn slot_table_with(
         .collect()
 }
 
-/// The slot the ground station's video fan-out serves: the published hero
-/// while it is still registered, otherwise the lowest registered slot, which
-/// is the receive chain's primary. Resolved by the same function the fan-out
-/// runs, so the roster and the stream cannot disagree.
-pub(crate) fn served_video_slot(registry: &FleetRegistry) -> Option<u8> {
-    let primary = registry.slots().map(|s| s.slot).min()?;
-    Some(ados_groundlink::fanout::resolve_fanout_slot(
-        primary,
-        std::path::Path::new(&ados_groundlink::hero_path()),
-        std::path::Path::new(FLEET_REGISTRY_PATH),
-    ))
+/// The slot of the drone this station's screens show.
+pub(crate) fn shown_slot(registry: &FleetRegistry) -> Option<u8> {
+    ados_groundlink::selection::shown(registry).map(|s| s.slot)
 }
 
 /// How old the relayed-status document may be before its identities are not
@@ -261,83 +251,6 @@ fn clear_fleet_trust_at(
         }
     }
     Ok(())
-}
-
-/// `DELETE /api/v1/ground-station/wfb/pair/:device_id` — release ONE drone's
-/// fleet slot.
-///
-/// The station-wide unpair above is the only reset that existed, and it is the
-/// wrong tool for "this one airframe is being retired or re-flashed": it wipes
-/// the radio keys and drops every other member of the fleet with it. The gap
-/// meant a bench removing one drone edited `fleet.json` by hand, which is a
-/// runtime patch of exactly the kind that leaves a box in a state no install can
-/// reproduce.
-///
-/// Releasing a slot does NOT touch keys. The fleet shares one radio keypair, so
-/// the released drone keeps working until it is re-paired or re-flashed; what is
-/// freed is the slot number, so the next drone to pair takes it rather than
-/// running the fleet out of slots.
-pub async fn delete_fleet_slot(
-    State(_state): State<AppState>,
-    axum::extract::Path(device_id): axum::extract::Path<String>,
-) -> crate::routes::wire::Reply<SlotReleased> {
-    if device_id.trim().is_empty() {
-        return Err(ados_control_core::routes::error::nested(
-            StatusCode::BAD_REQUEST,
-            json!({
-                "code": "E_DEVICE_ID_REQUIRED",
-                "message": "a device id is required to release a fleet slot",
-            }),
-        ));
-    }
-
-    let _write = fleet_registry_write();
-    let mut registry = load_registry();
-    let released = registry.release(&device_id);
-    if !released {
-        // Not an error worth a 500: the caller's intent is "this drone should
-        // not hold a slot", and it does not. Report it as already-absent with
-        // the roster, so a retry after a partial failure is safe.
-        return Err(ados_control_core::routes::error::nested(
-            StatusCode::NOT_FOUND,
-            json!({
-                "code": "E_SLOT_NOT_FOUND",
-                "message": format!("{device_id} holds no fleet slot"),
-                "slots": slot_table(&registry),
-            }),
-        ));
-    }
-
-    if let Err(e) = registry.persist(std::path::Path::new(FLEET_REGISTRY_PATH)) {
-        // The release exists only in memory. Refuse rather than report a slot
-        // freed that the ground station will re-read as still taken on restart.
-        tracing::error!(error = %e, device_id = %device_id, "fleet_registry_persist_failed");
-        return Err(ados_control_core::routes::error::nested(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({
-                "code": "E_FLEET_PERSIST_FAILED",
-                "message": "the slot was released in memory but could not be persisted",
-            }),
-        ));
-    }
-
-    tracing::info!(device_id = %device_id, "fleet_slot_released");
-    Ok(Json(SlotReleased {
-        device_id,
-        released: true,
-        slots: slot_table(&registry),
-    }))
-}
-
-/// `DELETE /wfb/pair/{device_id}`: the released drone and the fleet roster
-/// after the release.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub struct SlotReleased {
-    pub device_id: String,
-    /// Always `true`.
-    pub released: bool,
-    /// The remaining slot table.
-    pub slots: Vec<Value>,
 }
 
 // ---------------------------------------------------------------------------

@@ -48,18 +48,16 @@ export function HotspotSection() {
     setEnabled(agentEnabled);
   }
 
-  // A ground station runs its AP on its own interface (never the WFB radio)
-  // under its own name; its live AP leg names both. While the profile is
-  // still loading, nothing but that leg may name the network.
-  const profile = useProfile();
-  const isGround = profile === "ground_station";
+  // A ground station's live AP leg also names the interfaces its hotspot runs
+  // on (never the WFB radio).
+  const isGround = useProfile() === "ground_station";
   const gsNet = useResource(
     useCallback(() => getGsNetwork(), []),
     10_000,
     { enabled: isGround },
   );
   const gsAp = isGround ? gsNet.data?.ap : null;
-  const ssid = resolveHotspotSsid(setup.data?.network, gsAp, profile === null ? null : isGround);
+  const ssid = resolveHotspotSsid(setup.data?.network, gsAp);
 
   const commit = async (next: boolean) => {
     setEnabled(next);

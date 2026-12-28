@@ -18,8 +18,8 @@ import { VideoDetections } from "@/components/panels/video-detections";
 import { CameraSelect, GimbalBadge, LayerToggles, VideoLayers } from "@/components/panels/video-layers";
 import { useResource } from "@/hooks/use-resource";
 import { cameraOptions, DEFAULT_CAMERA_ID, defaultLeasedLayers } from "@/lib/video-layer-lease";
-import { PANEL_HERO_HOLD, panelWantsHero } from "@/lib/video-hero-hold";
-import { useHeroHold } from "@ados/web-shared/hero-hold.ts";
+import { PANEL_TIER_HOLD, panelWantsMainTier } from "@/lib/video-tier-hold";
+import { useMainTierHold } from "@ados/web-shared/main-tier-hold.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useVideoTransport } from "@ados/web-shared/use-video-transport.ts";
 import type { TransportKind } from "@ados/web-shared/video-transport.ts";
@@ -130,7 +130,7 @@ export function VideoPanel() {
   // The drone streams full rate while this panel can show it and the page is
   // visible; scrolling it out of view keeps the hold, so the encoder is not
   // restarted on every scroll.
-  useHeroHold(PANEL_HERO_HOLD, panelWantsHero(canStream, profile));
+  useMainTierHold(PANEL_TIER_HOLD, panelWantsMainTier(canStream, profile));
 
   const state: "idle" | "connecting" | "live" | "frozen" | "failed" = playing
     ? feed.state

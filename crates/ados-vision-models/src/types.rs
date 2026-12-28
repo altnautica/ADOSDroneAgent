@@ -239,16 +239,28 @@ pub fn registry_models(doc: &Value) -> Vec<ModelInfo> {
 
 /// The model runtimes this board can run, most preferred first, from the
 /// configured vision backend: an explicit `rknn` / `hailo` / `onnx` runs only
-/// that, `onnx-cuda` runs `onnx` model files, and `auto` runs the NPU sidecar
-/// (`rknn`) when the board names an RKNN `platform`, then the ONNX backend.
-/// `None` (no preference) for the `mock` backend.
-pub fn available_runtimes(backend: &str, platform: Option<&str>) -> Option<Vec<&'static str>> {
+/// that, `onnx-cuda` runs `onnx` model files, and `auto` runs an attached
+/// Hailo accelerator (`hailo`), the NPU sidecar (`rknn`) when the board names
+/// an RKNN `platform`, then the ONNX backend. `None` (no preference) for the
+/// `mock` backend.
+pub fn available_runtimes(
+    backend: &str,
+    platform: Option<&str>,
+    has_hailo: bool,
+) -> Option<Vec<&'static str>> {
     match backend {
         "rknn" => Some(vec!["rknn"]),
         "hailo" => Some(vec!["hailo"]),
         "onnx" | "onnx-cuda" => Some(vec!["onnx"]),
-        "auto" if platform.is_some() => Some(vec!["rknn", "onnx"]),
-        "auto" => Some(vec!["onnx"]),
+        "auto" => {
+            let accelerators = [("hailo", has_hailo), ("rknn", platform.is_some())];
+            let mut runtimes: Vec<&'static str> = accelerators
+                .into_iter()
+                .filter_map(|(runtime, present)| present.then_some(runtime))
+                .collect();
+            runtimes.push("onnx");
+            Some(runtimes)
+        }
         _ => None,
     }
 }

@@ -16,6 +16,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The stored assignment.",
   "properties": {
+    "group": {
+      "description": "The radio group stored for it, `null` when it is paired automatically.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "matched_by": {
       "description": "The matcher key the entry is stored under (`usb_path` or `mac`).",
       "type": "string"
@@ -36,6 +43,7 @@
     "matched_by",
     "matcher",
     "role",
+    "group",
     "restart_required"
   ],
   "title": "AdapterRoleWritten",

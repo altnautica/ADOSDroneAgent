@@ -24,6 +24,9 @@ const ZERO_COUNTERS: InboundVideoCounters = {
   jitter: 0,
   freezeCount: 0,
   decoderImplementation: null,
+  codec: null,
+  frameWidth: 0,
+  frameHeight: 0,
 };
 
 interface FakeVideo {

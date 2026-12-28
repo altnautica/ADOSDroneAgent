@@ -72,7 +72,9 @@ impl VisionEngine {
     /// time is recorded as the detector's latency, and its stage times on the
     /// camera's status. When the detector fails, the trackers still step and
     /// what they hold is published ([`Self::publish_unanswered`]) before the
-    /// error is returned.
+    /// error is returned. A YUV frame is converted to `rgb24` first, once for
+    /// everything the batch reads its pixels for, unless the model itself
+    /// reads another format.
     pub async fn infer_and_publish(
         &self,
         model_id: &str,
@@ -85,6 +87,17 @@ impl VisionEngine {
             frame_age_ms: ms_since(desc.ts_ns),
             ..Default::default()
         };
+        let rgb = if self.reads_rgb24(model_id).await {
+            self.to_rgb24(frame, desc.width, desc.height, desc.format)
+        } else {
+            None
+        };
+        let rgb_desc = rgb.as_ref().map(|_| FrameDescriptor {
+            format: FrameFormat::Rgb24,
+            ..desc.clone()
+        });
+        let desc = rgb_desc.as_ref().unwrap_or(desc);
+        let frame = rgb.as_ref().map_or(frame, |r| r.pixels());
         self.move_track_with_camera(desc).await;
         let plan = self.plan_batch(model_id, desc).await;
         let looked = self

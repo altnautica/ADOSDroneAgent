@@ -1,6 +1,10 @@
-//! The ground station's upstream key pair across a bind: saved before
-//! `wfb_keygen` overwrites it, put back when the bind never reaches its key
-//! apply.
+//! The ground station's upstream key pair across a bind.
+//!
+//! A fleet runs on one keypair, so a station that holds one hands that to every
+//! drone it binds and changes nothing on its own side. It generates a pair only
+//! when it holds none, or when the operator asked for a new one. Then the pair
+//! it had is saved before `wfb_keygen` overwrites it, and put back when the bind
+//! never reaches its key apply.
 //!
 //! `wfb_keygen` writes the new pair straight over `/etc/gs.key` and
 //! `/etc/drone.key`, because the upstream bind client sends the drone
@@ -22,9 +26,11 @@
 //! bind cut off before its apply or an apply that never landed, keeps the
 //! station on the pair its radio key belongs to.
 
+use ados_link_model::fleet_key::{self, NoDroneHalf};
 use serde_json::{json, Value};
 
 use super::{BindError, BindOrchestrator};
+use crate::bind::bind_event::BindFailReason;
 use crate::bind::{BindRole, UPSTREAM_DRONE_KEY, UPSTREAM_GS_KEY, UPSTREAM_PAIR_BACKUP};
 
 /// The two upstream key files as they stood before a bind's keygen; `None`
@@ -75,7 +81,7 @@ impl UpstreamPair {
 impl BindOrchestrator {
     /// Read one upstream file: `None` when absent, an error for anything else
     /// (an unreadable key cannot be saved, so the bind must not replace it).
-    fn read_upstream(&self, path: &str) -> Result<Option<Vec<u8>>, BindError> {
+    pub(super) fn read_upstream(&self, path: &str) -> Result<Option<Vec<u8>>, BindError> {
         match self.host.read_file(path) {
             Ok(b) => Ok(Some(b)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -83,6 +89,49 @@ impl BindOrchestrator {
                 "cannot read {path} to save it before the bind: {e}"
             ))),
         }
+    }
+
+    /// Put the pair this bind hands out in the upstream files: the one the
+    /// station holds, or a generated one when it holds none or `rekey` asks. A
+    /// station that cannot hand its key out refuses rather than generating
+    /// another, which would cut off the drones it already serves.
+    pub(super) async fn prepare_fleet_key(&self, rekey: bool) -> Result<(), BindError> {
+        if !rekey {
+            let radio = self.read_upstream(BindRole::Gs.key_path())?;
+            let gs = self.read_upstream(UPSTREAM_GS_KEY)?;
+            let drone = self.read_upstream(UPSTREAM_DRONE_KEY)?;
+            match fleet_key::held(radio.as_deref(), gs.as_deref(), drone.as_deref()) {
+                Ok(Some(pair)) => {
+                    // The apply installs `gs.key` as the radio key, so a copy
+                    // that is missing or stale takes the radio key's bytes.
+                    if gs.as_deref() != Some(&pair.gs[..]) {
+                        self.host
+                            .write_key(UPSTREAM_GS_KEY, &pair.gs)
+                            .map_err(|e| {
+                                BindError::new(format!("cannot write {UPSTREAM_GS_KEY}: {e}"))
+                            })?;
+                    }
+                    tracing::info!("bind_fleet_key_kept");
+                    return Ok(());
+                }
+                Ok(None) => {}
+                Err(NoDroneHalf) => {
+                    return Err(BindError {
+                        message: format!(
+                            "this ground station runs on a fleet key whose drone half is not in \
+                             {UPSTREAM_DRONE_KEY}, so it cannot pair another drone. Pair the drone \
+                             on the ground station the key came from, or replace the key with \
+                             `ados radio pair --rekey`"
+                        ),
+                        phase: None,
+                        reason: Some(BindFailReason::NoTxKey),
+                    });
+                }
+            }
+        }
+        self.save_upstream_pair()?;
+        tracing::warn!(rekey, "bind_fleet_key_generated");
+        self.host.generate_keypair().await.map_err(BindError::new)
     }
 
     /// Save the station's upstream pair before the keygen replaces it. A
@@ -117,7 +166,7 @@ impl BindOrchestrator {
 
     /// Close out this session's saved pair: put it back unless the new pair
     /// went live, then drop the record. A no-op for a session that saved
-    /// nothing (a drone, or a station that failed before its keygen).
+    /// nothing (a drone, or a station that generated nothing).
     pub(super) fn settle_upstream_pair(&self) {
         let Some(pair) = self.upstream_pair_slot().take() else {
             return;

@@ -3,6 +3,8 @@
 //! - **`GET /api/v1/ground-station/input`** — whether the station flies the
 //!   sticks and the safety buttons natively (`native_sticks`; the kiosk cockpit
 //!   then ignores them in the browser), the pilot relay and streaming state,
+//!   the drone the pad flies (`target_device`) or why it flies
+//!   none (`target_block`),
 //!   the control mode the station follows, the attached `controller`
 //!   (`{id, name, connection, driver, battery_pct}`), and the effective
 //!   binding document. Read from the `ados-input` runtime sidecar; a sidecar
@@ -48,6 +50,8 @@ pub(crate) fn input_body(state_path: &Path, gs_input: &Path, now_ms: u64) -> Val
             "bindings": bindings,
             "rc": rc,
             "rc_arm_block": s.rc_arm_block,
+            "target_device": s.target_device,
+            "target_block": s.target_block,
         }),
         None => json!({
             "native_sticks": false,
@@ -59,6 +63,8 @@ pub(crate) fn input_body(state_path: &Path, gs_input: &Path, now_ms: u64) -> Val
             "bindings": bindings,
             "rc": rc,
             "rc_arm_block": Value::Null,
+            "target_device": Value::Null,
+            "target_block": Value::Null,
         }),
     }
 }
@@ -173,6 +179,7 @@ pub async fn put_rc(State(state): State<AppState>, Json(rc): Json<RcSettings>) -
 mod tests {
     use super::*;
     use ados_link_model::control_mode::{ControlMode, Controller, ModeSource};
+    use ados_link_model::pilot_target::TargetBlock;
 
     #[test]
     fn fresh_sidecar_reports_native_sticks_and_the_controller() {
@@ -195,6 +202,8 @@ mod tests {
                 battery_pct: Some(70),
             }),
             rc_arm_block: Some("throttle_not_centred".into()),
+            target_device: None,
+            target_block: Some(TargetBlock::NoneSelected),
         }
         .save(&side)
         .unwrap();
@@ -207,6 +216,8 @@ mod tests {
         assert_eq!(b["rc"]["channel_order"], "AETR");
         assert_eq!(b["rc"]["arm_channel"], 5);
         assert_eq!(b["rc_arm_block"], "throttle_not_centred");
+        assert!(b["target_device"].is_null());
+        assert_eq!(b["target_block"], "none_selected");
 
         // Stale: not native, no controller, the last mode kept.
         let b = input_body(&side, &gs, 60_000);

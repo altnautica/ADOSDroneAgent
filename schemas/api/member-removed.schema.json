@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`DELETE /fleet/members/{device_id}` answer. Fields in sorted wire order.",
+  "properties": {
+    "confirmed": {
+      "description": "The drone said it dropped the fleet's radio key and its slot, which is\nfree again. Otherwise the slot stays reserved.",
+      "type": "boolean"
+    },
+    "reason": {
+      "description": "Why it did not confirm, in words for the operator.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "removed": {
+      "description": "`false` when the drone was not in the fleet.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "confirmed",
+    "reason",
+    "removed"
+  ],
+  "title": "MemberRemoved",
+  "type": "object"
+}

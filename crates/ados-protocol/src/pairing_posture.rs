@@ -33,6 +33,10 @@ use std::path::Path;
 
 use crate::node_host::from_another_site;
 
+mod hotspot;
+
+pub use hotspot::{fleet_aware, hotspot_serves_fleet, HOTSPOT_ADDR};
+
 /// Proxy / tunnel relay headers. Their presence means the request was forwarded by a
 /// reverse proxy or tunnel (e.g. a Cloudflare Tunnel terminating on 127.0.0.1) rather
 /// than originating on this host, so it must NOT qualify for on-box loopback trust.
@@ -179,6 +183,13 @@ pub enum CallerClass {
     /// on. The subnet alone is not enough: a home or office LAN can be numbered
     /// `192.168.4.0/24` too, and every host on it would otherwise be a lifeline.
     Lifeline,
+    /// A client of the agent's own hotspot once drones join the fleet over it
+    /// ([`hotspot_serves_fleet`]). Every drone and everyone who was handed a join
+    /// file is on that network, so being there proves nothing any more, for
+    /// good. While unpaired such a caller gets the public routes; everything
+    /// else, the claim included, takes the dashboard PIN, and it may not set the
+    /// first one.
+    FleetHotspot,
     /// Any other RFC1918 private-LAN peer (`10/8`, `172.16/12`, `192.168/16`),
     /// or an IPv6 link-local peer on any other interface: plausibly the
     /// operator's own browser on the local network rather than a public-WAN
@@ -204,10 +215,8 @@ impl CallerClass {
 /// The agent-owned first-boot addresses: the AP hotspot gateway and the USB
 /// gadget address. A private-LAN peer is a lifeline only when it reached one of
 /// these.
-pub const LIFELINE_LOCAL_ADDRS: [std::net::Ipv4Addr; 2] = [
-    std::net::Ipv4Addr::new(192, 168, 4, 1),
-    std::net::Ipv4Addr::new(192, 168, 7, 1),
-];
+pub const LIFELINE_LOCAL_ADDRS: [std::net::Ipv4Addr; 2] =
+    [HOTSPOT_ADDR, std::net::Ipv4Addr::new(192, 168, 7, 1)];
 
 /// How a connection arrived: who it is from, which local address it reached,
 /// and whether it came in over one of the node's own lifeline interfaces.
@@ -218,11 +227,10 @@ pub struct Arrival {
     /// The address the connection arrived on (the accepted socket's local
     /// address; see [`local_addr_toward`] for a transport that has none).
     pub local: Option<IpAddr>,
-    /// Whether an IPv6 link-local `peer` sits on the interface that carries the
-    /// hotspot or USB gadget address. Every interface answers on `fe80::/10`,
-    /// so the address says nothing about which one it came in on; the socket's
-    /// scope id does.
-    pub on_lifeline_link: bool,
+    /// The one of [`LIFELINE_LOCAL_ADDRS`] on the interface an IPv6 link-local
+    /// `peer` sits on. Every interface answers on `fe80::/10`, so the address
+    /// says nothing about which one it came in on; the socket's scope id does.
+    pub lifeline_link: Option<std::net::Ipv4Addr>,
 }
 
 impl Arrival {
@@ -232,12 +240,10 @@ impl Arrival {
         Self {
             peer: Some(peer.ip()),
             local: local.map(|l| l.ip()),
-            on_lifeline_link: is_link_local_v6(peer.ip())
-                && [Some(peer), local]
-                    .into_iter()
-                    .flatten()
-                    .find_map(scope_of)
-                    .is_some_and(|scope| holds_lifeline_addr(scope, interface_v4_addrs())),
+            lifeline_link: is_link_local_v6(peer.ip())
+                .then(|| [Some(peer), local].into_iter().flatten().find_map(scope_of))
+                .flatten()
+                .and_then(|scope| lifeline_addr_on(scope, interface_v4_addrs())),
         }
     }
 }
@@ -250,14 +256,15 @@ fn scope_of(addr: SocketAddr) -> Option<u32> {
     }
 }
 
-/// Whether interface `scope` carries one of [`LIFELINE_LOCAL_ADDRS`].
-fn holds_lifeline_addr(
+/// The one of [`LIFELINE_LOCAL_ADDRS`] interface `scope` carries.
+fn lifeline_addr_on(
     scope: u32,
     addrs: impl IntoIterator<Item = (u32, std::net::Ipv4Addr)>,
-) -> bool {
+) -> Option<std::net::Ipv4Addr> {
     addrs
         .into_iter()
-        .any(|(index, addr)| index == scope && LIFELINE_LOCAL_ADDRS.contains(&addr))
+        .find(|(index, addr)| *index == scope && LIFELINE_LOCAL_ADDRS.contains(addr))
+        .map(|(_, addr)| addr)
 }
 
 /// Every IPv4 address on this host with its interface index. Empty when the
@@ -301,7 +308,7 @@ fn is_link_local_v6(ip: IpAddr) -> bool {
 /// Lifeline trust for a private-LAN peer requires the local address to be one
 /// of [`LIFELINE_LOCAL_ADDRS`], so a LAN that merely shares the AP's numbering
 /// is the operator LAN, not a lifeline. An unknown local address grants no such
-/// trust. An IPv6 link-local peer needs [`Arrival::on_lifeline_link`].
+/// trust. An IPv6 link-local peer needs [`Arrival::lifeline_link`].
 ///
 /// An unknown peer is [`CallerClass::Remote`]: an unidentifiable caller is
 /// exactly the one these gates exist for. An IPv4 address mapped onto IPv6 is
@@ -313,7 +320,20 @@ fn is_link_local_v6(ip: IpAddr) -> bool {
 /// [`CallerClass::OperatorLan`]. The local-address condition is what keeps a
 /// carrier-grade NAT peer (the same `100.64.0.0/10` range on a cellular uplink)
 /// from reading as a tailnet caller.
+///
+/// What the addresses say is corrected by [`fleet_aware`], so every listener
+/// that classifies its callers here stops trusting the hotspot at the same
+/// moment.
 pub fn classify_caller<'h>(
+    arrival: &Arrival,
+    header: impl Fn(&str) -> Option<&'h [u8]>,
+    tailnet_locals: &[IpAddr],
+) -> CallerClass {
+    fleet_aware(class_by_address(arrival, header, tailnet_locals), arrival)
+}
+
+/// [`classify_caller`] before [`fleet_aware`].
+fn class_by_address<'h>(
     arrival: &Arrival,
     header: impl Fn(&str) -> Option<&'h [u8]>,
     tailnet_locals: &[IpAddr],
@@ -350,7 +370,7 @@ pub fn classify_caller<'h>(
             }
         }
         ip if is_link_local_v6(ip) => {
-            if arrival.on_lifeline_link {
+            if arrival.lifeline_link.is_some() {
                 CallerClass::Lifeline
             } else {
                 CallerClass::OperatorLan

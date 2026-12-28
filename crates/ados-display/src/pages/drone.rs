@@ -265,10 +265,14 @@ fn render_paired(canvas: &mut Canvas, palette: &Palette, ctx: &PageContext) {
     }
 }
 
-/// Paint the unpaired body: NOT PAIRED banner + the node's address + QR.
+/// Paint the unpaired body: the banner + the node's address + QR.
 fn render_unpaired(canvas: &mut Canvas, palette: &Palette, ctx: &PageContext) {
     let msg_font = LoadedFont::new(FontFace::SansBold, 14);
-    let msg = "NOT PAIRED";
+    let msg = if ctx.paired_drone.awaiting_drone {
+        "READY, NO DRONE YET"
+    } else {
+        "NOT PAIRED"
+    };
     let mw = msg_font.text_size(msg).0 as i32;
     text(
         canvas,

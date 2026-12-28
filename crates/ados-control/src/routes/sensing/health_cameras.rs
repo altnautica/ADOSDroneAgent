@@ -87,7 +87,7 @@ fn configured(config_text: &str) -> Vec<Configured> {
             } else {
                 c.id.clone()
             }),
-            capture: c.capture,
+            capture: c.engine_captures(),
             trigger: trigger_stream(c.trigger, c.trigger_channel.unwrap_or(0)),
             id: c.id,
             role: c.role,

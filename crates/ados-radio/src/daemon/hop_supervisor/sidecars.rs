@@ -73,8 +73,9 @@ pub(super) async fn write_hop_supervisor_json<R: HopRadio>(
             &s,
             cfg,
             enabled_channels,
-            periodic_hop_enabled,
-            periodic_hop_suppression_reason(cfg),
+            periodic_hop_enabled && !s.hopping_off(),
+            periodic_hop_suppression_reason(cfg)
+                .or_else(|| s.hopping_off().then_some("station_channels_fixed")),
         )
     };
     radio.write_sidecar("hop-supervisor.json", &v);

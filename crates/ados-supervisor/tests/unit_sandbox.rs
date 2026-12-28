@@ -48,9 +48,13 @@ const UNITS: &[Unit] = &[
         "ados-batman",
         "ados-groundlink",
         GROUNDLINK,
-        // The pairing and fleet state of the daemon modes; the mesh bring-up
-        // mode this unit runs touches neither.
-        &["/var/lib/ados/fleet.json", "/var/lib/ados/setup-complete"],
+        // The pairing, fleet and radio state of the daemon modes; the mesh
+        // bring-up mode this unit runs touches none of it.
+        &[
+            "/var/lib/ados/fleet.json",
+            "/var/lib/ados/radio-group-channels.json",
+            "/var/lib/ados/setup-complete",
+        ],
     ),
     unit(
         "ados-clock",
@@ -146,6 +150,8 @@ const UNITS: &[Unit] = &[
             "/etc/bind.key",
             "/etc/bind.yaml",
             "/etc/drone.key",
+            // The ground station's choice of drone.
+            "/var/lib/ados/fleet-selection.json",
         ],
     ),
     // Built outside this repository; it writes only its runtime directory.
@@ -197,7 +203,8 @@ const UNITS: &[Unit] = &[
         "ados-uplink-router",
         "ados-net",
         &["crates/ados-net/src"],
-        &[],
+        // A drone's saved networks, which its supervisor writes.
+        &["/etc/NetworkManager/system-connections"],
     ),
     unit("ados-video", "ados-video", &["crates/ados-video/src"], &[]),
     unit(
@@ -213,8 +220,13 @@ const UNITS: &[Unit] = &[
         "ados-radio",
         &["crates/ados-radio/src", "crates/ados-link-model/src"],
         // The bind session's files (`ados-radio-bind@`) and the key at its
-        // legacy place, read.
-        &["/etc/bind.key", "/etc/bind.yaml", "/etc/drone.key"],
+        // legacy place, read; the ground station's choice of drone.
+        &[
+            "/etc/bind.key",
+            "/etc/bind.yaml",
+            "/etc/drone.key",
+            "/var/lib/ados/fleet-selection.json",
+        ],
     ),
     unit("ados-wfb-receiver", "ados-groundlink", GROUNDLINK, &[]),
     unit("ados-wfb-relay", "ados-groundlink", GROUNDLINK, &[]),

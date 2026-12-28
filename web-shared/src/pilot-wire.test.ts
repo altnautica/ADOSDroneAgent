@@ -11,6 +11,7 @@ import {
   PILOT_NO_ANSWER,
   PILOT_NO_LINK,
   PilotClient,
+  TARGET_REQUIRED,
   coalescingSender,
   newSessionId,
   readPilotLeaveState,
@@ -164,6 +165,51 @@ describe("actions", () => {
   it("leave every other frame to the surface", () => {
     const { pilot } = open();
     for (const frame of [{ kind: "pilot", data: {} }, null, "x", {}]) expect(pilot.answer(frame)).toBe(false);
+  });
+});
+
+describe("the drone a frame is for", () => {
+  function open(target: string | null) {
+    const pilot = new PilotClient("mc");
+    const sent: PilotOutboundFrame[] = [];
+    pilot.target = target;
+    pilot.attach((f) => {
+      sent.push(f);
+      return true;
+    });
+    return { pilot, sent };
+  }
+  function sendAll(pilot: PilotClient) {
+    pilot.subscribe();
+    pilot.input([0, 0, 0, 0], 0);
+    pilot.release();
+    pilot.take();
+    pilot.heartbeat();
+    pilot.bye();
+    void pilot.action("pause");
+  }
+
+  it("is named on every frame of a ground station's stream", () => {
+    const { pilot, sent } = open("drone-0007");
+    sendAll(pilot);
+    expect(sent.map((f) => [f.op, f.target_device])).toEqual(
+      ["subscribe", "input", "release", "session.take", "hb", "bye", "action"].map((op) => [op, "drone-0007"]),
+    );
+  });
+
+  it("is absent on a drone's own stream, which needs no subscribe", () => {
+    const { pilot, sent } = open(null);
+    sendAll(pilot);
+    expect(sent.map((f) => f.op)).toEqual(["input", "release", "session.take", "hb", "bye", "action"]);
+    expect(sent.some((f) => "target_device" in f)).toBe(false);
+  });
+
+  it("none to name: nothing is sent and an action says why", async () => {
+    const { pilot, sent } = open(null);
+    pilot.blocked = TARGET_REQUIRED;
+    sendAll(pilot);
+    expect(await pilot.action("arm")).toEqual({ ok: false, err: TARGET_REQUIRED });
+    expect(sent).toEqual([]);
   });
 });
 

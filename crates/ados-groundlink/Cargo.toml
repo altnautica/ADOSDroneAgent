@@ -31,6 +31,8 @@ ados-radio-wire = { workspace = true, optional = true }
 ados-protocol = { workspace = true }
 ados-service = { workspace = true }
 ados-link-model = { workspace = true }
+# The client the hotspot drones are asked and dialled with.
+ados-fleet-link = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
 bytes = { workspace = true }
@@ -40,6 +42,7 @@ bytes = { workspace = true }
 # cannot drift from the air side the way two generators did.
 ados-video = { path = "../ados-video" }
 
+http = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 # Sets SO_RCVBUF on the aux consumer, mirroring the drone side, which sets it
@@ -51,16 +54,13 @@ tracing = { workspace = true }
 anyhow = { workspace = true }
 # ISO-8601 UTC timestamps for the link-stats `timestamp` field on the sidecar.
 time = { version = "0.3", features = ["std", "formatting"] }
-# Mesh pairing crypto. The session-key KDF is the CUSTOM 2-step HMAC-SHA256
-# construction (NOT rfc5869), built from the workspace hmac + sha2 deps; the
-# `hkdf` crate is deliberately NOT used.
-hmac = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 # base64 decode of the 64-byte wfb-ng key blob the pair-key install receives.
 base64 = { workspace = true }
 getrandom = { workspace = true }
-# X25519 ECDH for the invite key exchange (raw 32-byte public keys). Pure-Rust;
+# X25519 ECDH for the mesh invite (raw 32-byte public keys); its key derivation
+# is ados-link-model's. Pure-Rust;
 # `static_secrets` enables the owned-key API the pairing flow needs. No `ring`.
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
 # ChaCha20Poly1305 AEAD for the invite bundle. Pure-Rust (RustCrypto), no `ring`.
@@ -70,6 +70,9 @@ chacha20poly1305 = "0.11"
 # (no Avahi/Bonjour dependency); the `async` default feature gives the flume
 # `recv_async()` the browse loop awaits.
 mdns-sd = "0.13"
+# The messages of the hotspot leg to a drone's pilot stream.
+tokio-tungstenite = "0.29"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 
 [target.'cfg(unix)'.dependencies]
 # The installed-plugin inventory (id + contract version) the aux node-identity
@@ -79,5 +82,6 @@ mdns-sd = "0.13"
 ados-plugin-host = { path = "../ados-plugin-host", default-features = false }
 
 [dev-dependencies]
+http-body-util = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }

@@ -26,12 +26,12 @@ fn installer_prunes_retired_units() {
     ] {
         assert!(RETIRED_UNITS.contains(&unit), "{unit} must be retired");
         assert!(
-            !universal_units(HOST).contains(&unit),
+            !universal_units(HOST, false).contains(&unit),
             "{unit} must not be enabled"
         );
         for profile in ados_protocol::contracts::PROFILES {
             assert!(
-                !profile_enable_units(profile, HOST).contains(&unit),
+                !profile_enable_units(profile, HOST, false).contains(&unit),
                 "{unit} must not be enable-linked on {profile}"
             );
         }
@@ -115,10 +115,11 @@ fn hailo_unit_brought_up_on_drone() {
     let hailo = ados_protocol::units::find("ados-vision-hailo").unwrap();
     assert_eq!(hailo.install, ados_protocol::units::Install::Profile);
     assert!(hailo.on_profile("drone") && !hailo.on_profile("ground_station"));
-    assert!(!profile_enable_units("drone", HOST).contains(&"ados-vision-hailo.service"));
+    assert!(!profile_enable_units("drone", HOST, false).contains(&"ados-vision-hailo.service"));
     // A ground station that was ever a drone tears the sidecar down.
-    assert!(other_profile_units("ground_station", HOST).contains(&"ados-vision-hailo.service"));
-    assert!(!other_profile_units("drone", HOST).contains(&"ados-vision-hailo.service"));
+    let torn = |profile| other_profile_units(profile, HOST, false);
+    assert!(torn("ground_station").contains(&"ados-vision-hailo.service"));
+    assert!(!torn("drone").contains(&"ados-vision-hailo.service"));
 
     // The shipped unit mirrors the RKNN sidecar: gated on the device node
     // and serving the socket the vision engine's hailo backend dials.

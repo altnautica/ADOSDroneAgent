@@ -22,12 +22,14 @@ import { RebootBanner } from "@/components/shell/reboot-banner";
 import { StatusStrip } from "@/components/shell/status-strip";
 import { BannerHost } from "@/components/shell/banner-host";
 import { DirtyGuardDialog } from "@/components/shell/dirty-guard-dialog";
+import { DronePicker } from "@/components/shell/drone-picker";
 import { LazyOverlay } from "@/components/ui/lazy-overlay";
 import { verifyAccess } from "@ados/web-shared/api/access.ts";
 import { setAuthChallengeHandler } from "@ados/web-shared/api-fetch.ts";
 import { useReachStore } from "@/stores/reach-store";
 import { useStatusStore } from "@/stores/status-store";
 import { useFlightTelemetryPoll } from "@/hooks/use-flight-telemetry";
+import { useFleetPoll } from "@/hooks/use-fleet";
 import { usePilotLink } from "@/hooks/use-pilot-link";
 import { useStatusPoll } from "@/hooks/use-status-poll";
 import { BoxViewport, useBoxViewport } from "@/hooks/use-width-class";
@@ -95,6 +97,7 @@ export function CockpitShell({ input }: { input: InputStatus }) {
   // operator chose a tab this profile shows.
   const { profile, role } = useNodeIdentity();
   usePilotLink(profile);
+  useFleetPoll(profile === "ground_station");
   const fcFamily = useStatusStore((s) => s.status?.fc_family ?? null);
   const visibleTabIds = tabScreens(profile, role, fcFamily).map((t) => t.id);
   const visibleKey = visibleTabIds.join(",");
@@ -148,6 +151,7 @@ export function CockpitShell({ input }: { input: InputStatus }) {
           <BoxViewport.Provider value={feedViewport}>{body}</BoxViewport.Provider>
         </main>
         {quickMenu}
+        <DronePicker />
         <DirtyGuardDialog />
       </div>
     );
@@ -173,6 +177,7 @@ export function CockpitShell({ input }: { input: InputStatus }) {
           <ActionBar input={input} />
         </div>
         {quickMenu}
+        <DronePicker />
         <DirtyGuardDialog />
       </div>
     </>

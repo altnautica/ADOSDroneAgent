@@ -1,9 +1,10 @@
 //! WFB receiver: FEC-combine fragments from the local NIC + remote relays.
 //!
-//! `wfb_rx -a <listen_port> -c 127.0.0.1 -u 5600 -p 0` aggregates the fragments
+//! `wfb_rx -a <listen_port> -c 127.0.0.1 -u <port> -p 0` aggregates the fragments
 //! relays forward over batman-adv into its UDP port, FEC-combines them, and
-//! emits the decoded stream to localhost UDP 5600, where the ground media
-//! service publishes it. This node's own radio joins through a forwarder on
+//! emits the decoded stream to the loopback port of the drone's slot, where the
+//! ground media service publishes it. The drone is the one the station shows
+//! ([`crate::selection`]). This node's own radio joins through a forwarder on
 //! loopback (see the `local` module), since an aggregator opens no interface. The stdout `PKT` stats line drives
 //! `fragments_after_dedup` / `fec_repaired` / `output_kbps`; the `RX_ANT` lines
 //! before it drive the per-relay `fragments` (see the `rx_ant` module).
@@ -176,7 +177,7 @@ pub async fn run(
     // stalled stats stream tear it down and bring it up again on a fixed
     // interval.
     loop {
-        let Some(link_id) = crate::fleet_hero::served_video_link_id() else {
+        let Some(drone) = crate::selection::shown_video_link() else {
             // No registered drone: there is no link to aggregate.
             state.lock().await.set_down();
             tokio::select! {
@@ -185,8 +186,8 @@ pub async fn run(
             }
             continue;
         };
-        let epochs = crate::wfb_rx::ground_epochs().plane(link_id, 0);
-        match spawn_aggregator(listen_port, link_id, epochs.floor()) {
+        let epochs = crate::wfb_rx::ground_epochs().plane(drone.1, 0);
+        match spawn_aggregator(listen_port, drone, epochs.floor()) {
             Ok(mut aggregator) => {
                 let lines_seen = Arc::new(AtomicU64::new(0));
                 let tail_task = aggregator.take_stdout().map(|out| {
@@ -203,8 +204,8 @@ pub async fn run(
                         tracing::warn!(reason, "wfb_receiver_aggregator_down_respawning");
                         false
                     }
-                    _ = wait_for_link_change(link_id) => {
-                        tracing::info!(link_id, "wfb_receiver_served_drone_changed");
+                    _ = wait_for_link_change(drone) => {
+                        tracing::info!(slot = drone.0, "wfb_receiver_shown_drone_changed");
                         false
                     }
                 };

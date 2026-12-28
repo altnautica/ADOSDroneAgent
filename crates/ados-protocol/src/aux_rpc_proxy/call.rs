@@ -1,6 +1,7 @@
 //! Outbound calls: fragmenting, retrying and pending-call bookkeeping.
 
 use super::*;
+use crate::radio_groups::Addressee;
 
 impl AuxRpcProxy {
     /// Forward one HTTP-shaped request to the drone and await its response.
@@ -44,11 +45,15 @@ impl AuxRpcProxy {
 
     /// Send every fragment of one request, paced so a multi-fragment burst
     /// does not overrun the transmitter's ingress.
-    pub(super) async fn send_fragments(&self, fragments: &[Vec<u8>]) -> Result<(), String> {
+    pub(super) async fn send_fragments(
+        &self,
+        to: Addressee<'_>,
+        fragments: &[Vec<u8>],
+    ) -> Result<(), String> {
         let last = fragments.len().saturating_sub(1);
         for (index, fragment) in fragments.iter().enumerate() {
             self.egress
-                .send(AuxChannel::Request, fragment)
+                .send_to(to, AuxChannel::Request, fragment)
                 .await
                 .map_err(|e| e.to_string())?;
             if index < last {
@@ -79,6 +84,11 @@ impl AuxRpcProxy {
                 .into_owned()
                 .into_boxed_str()
         });
+        // Sent on the radio group that drone is on.
+        let to = match std::str::from_utf8(target) {
+            Ok(id) if !id.is_empty() => Addressee::Device(id),
+            _ => Addressee::Fleet,
+        };
 
         let (tx, rx) = oneshot::channel::<RpcResponseOwned>();
         {
@@ -109,7 +119,7 @@ impl AuxRpcProxy {
             armed: true,
         };
 
-        if let Err(e) = self.send_fragments(&fragments).await {
+        if let Err(e) = self.send_fragments(to, &fragments).await {
             guard.disarm();
             self.remove_pending(id).await;
             self.counters
@@ -186,7 +196,7 @@ impl AuxRpcProxy {
                         // transmitter — read exactly like a healthy radio the
                         // far end simply was not answering, which is the wrong
                         // half of the link to go looking at.
-                        match self.send_fragments(&fragments).await {
+                        match self.send_fragments(to, &fragments).await {
                             Ok(()) => {
                                 self.counters.retransmits.fetch_add(1, Ordering::Relaxed);
                             }

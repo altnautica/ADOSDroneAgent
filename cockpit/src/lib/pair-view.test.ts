@@ -11,7 +11,7 @@ describe("bound drone", () => {
       boundPeerId({
         slots: [
           { slot: 0, device_id: "a" },
-          { slot: 1, device_id: "b", video_hero: true },
+          { slot: 1, device_id: "b", shown: true },
         ],
       }),
     ).toBe("b");

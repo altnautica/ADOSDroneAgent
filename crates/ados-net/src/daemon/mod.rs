@@ -10,8 +10,14 @@
 //!     uplink and the cap level into one consistent NAT + shaping state,
 //!   - the cellular session reconciler, which re-dials on a fixed cadence
 //!     whenever the operator wants the modem up and the session is not,
-//!   - the hostapd AP manager (LAN side) and the USB-gadget tether manager,
-//!     each brought up at start and torn down on shutdown.
+//!   - the hotspot (LAN side) on its own loop, every radio of which keeps
+//!     running while this process restarts,
+//!   - the USB-gadget tether manager, brought up at start and torn down on
+//!     shutdown.
+//!
+//! On a computer somebody uses for everything else, the daemon is there for the
+//! hotspot alone: it reads the uplinks to know where to share the internet from,
+//! and leaves the routing table and the USB ports to their owner.
 //!
 //! Modeled on the `ados-supervisor` binary shape: journald logging on Linux with an
 //! fmt fallback. The modem manager (zbus/AT, HW-gated) lands in the last chunk.
@@ -19,6 +25,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ados_protocol::armed::StateSocketProbe;
 use ados_protocol::shutdown::Shutdown;
 use ados_service::{notify, signals::StopSignals};
 use anyhow::Result;
@@ -26,11 +33,12 @@ use tokio::sync::Mutex;
 
 use crate::cmd::TokioCmdRunner;
 use crate::data_cap::{DataCapTracker, SysfsUsageSource, DATA_CAP_INTERVAL};
+use crate::managers::ap_guard::HOTSPOT_INTERVAL;
 use crate::managers::{
     desired_modem_session, EthernetManager, HostapdManager, ModemConfig, ModemManager,
     ModemSession, SetupApGuard, UsbGadgetManager, WifiClientManager,
 };
-use crate::router::failover;
+use crate::router::{failover, HostRoutes, IpRouteApplier, RouteApplier};
 use crate::{run_firewall_reconciler, ShareUplinkFirewall, UplinkManager, UplinkRouter};
 
 /// Cadence of the cellular session reconcile: how soon a failed dial or a
@@ -70,12 +78,16 @@ pub fn run() -> std::process::ExitCode {
 #[tokio::main]
 async fn serve() -> Result<()> {
     ados_service::logging::init("ados-net");
+    // First: until it is registered, a reload ends the process.
+    let mut reload = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;
 
+    let personal = ados_protocol::host_kind::read_host_kind().is_personal();
     let runner = Arc::new(TokioCmdRunner);
     let device_id = ados_protocol::identity::device_id(None);
     let priority = failover::load_priority(crate::paths::gs_uplink_json());
     tracing::info!(
         priority = ?priority,
+        personal,
         "uplink router starting"
     );
 
@@ -88,10 +100,16 @@ async fn serve() -> Result<()> {
     let emitter = ados_protocol::logd::emitter::IngestEmitter::new("ados-net");
 
     let modem = Arc::new(ModemManager::new());
+    let routes: Arc<dyn RouteApplier> = if personal {
+        Arc::new(HostRoutes::default())
+    } else {
+        Arc::new(IpRouteApplier::new())
+    };
     let router = Arc::new(UplinkRouter::new_with_emitter(
         build_managers(runner.clone(), Arc::clone(&modem)),
         Some(priority),
         None,
+        routes,
         emitter.clone(),
     ));
 
@@ -211,31 +229,29 @@ async fn serve() -> Result<()> {
         })
     };
 
-    // Bring up the LAN-side AP and the USB-gadget tether. Both are best-effort:
-    // a board with no wlan0 or no configfs logs and continues. The AP manager is
-    // shared (behind a Mutex) with the operator command socket below so the AP
-    // PUT write drives this same live instance instead of a second hostapd owner.
-    // It starts on the operator's saved name, channel and passphrase
-    // (`network.hotspot`); a malformed section is logged by the reader and reads
-    // as unset.
-    let hotspot = ados_config::hotspot::hotspot_settings().unwrap_or_default();
-    let hostapd = Arc::new(Mutex::new(HostapdManager::new(
-        &device_id,
-        &hotspot,
-        runner.clone(),
-    )));
-    hostapd.lock().await.ensure_passphrase();
-
-    // The setup-AP guard reconciles the LAN-side AP against the single-radio +
-    // client-uplink collision: on a box whose sole wifi radio is already
-    // carrying a client uplink, the setup AP and the client cannot share the one
-    // radio, so the guard stands the AP down (and restores it when that uplink is
-    // gone). In every other case — multiple radios, no wifi, or no working
-    // client uplink — the AP comes up exactly as before, so a fresh headless GS
-    // whose only reachability is the setup AP keeps it. The initial reconcile
-    // replaces the old unconditional AP bring-up.
-    let ap_guard = SetupApGuard::new(Arc::clone(&hostapd), WifiClientManager::new(runner.clone()));
-    ap_guard.reconcile(true).await;
+    // The hotspot, on its own loop: a wedged uplink probe must not keep a
+    // returning adapter's drones waiting. The command socket shares the same
+    // owner, so an operator's change and the loop never race each other.
+    let hotspot = SetupApGuard::new(
+        HostapdManager::new(&device_id, runner.clone()),
+        StateSocketProbe::spawn(ados_protocol::paths::state_sock(), true),
+    );
+    hotspot.forget_stale_claim();
+    let hotspot_task = {
+        let hotspot = hotspot.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(HOTSPOT_INTERVAL);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    _ = tick.tick() => {}
+                    // A config write reloads the unit, to apply it at once.
+                    _ = reload.recv() => tracing::info!("hotspot_config_reload"),
+                }
+                hotspot.tick().await;
+            }
+        })
+    };
 
     // Operator uplink-matrix command socket. The REST `/network/*` write handlers
     // forward to this when the native daemon owns the uplink, so they never drive
@@ -255,7 +271,7 @@ async fn serve() -> Result<()> {
     let cmdsock_task = {
         let state = crate::CmdState {
             wifi: Arc::clone(&wifi_cmd),
-            hostapd: Arc::clone(&hostapd),
+            hotspot: hotspot.clone(),
             ethernet: Arc::clone(&eth_cmd),
             modem: Arc::clone(&modem),
             firewall: Arc::clone(&firewall),
@@ -270,12 +286,12 @@ async fn serve() -> Result<()> {
     };
 
     let mut usb_gadget = UsbGadgetManager::new();
-    if usb_gadget.configfs_available() {
+    if !personal && usb_gadget.configfs_available() {
         if !usb_gadget.setup().await {
             tracing::warn!("usb_gadget_setup_incomplete");
         }
     } else {
-        tracing::info!("usb_gadget_configfs_absent_skipping");
+        tracing::info!(personal, "usb_gadget_skipped");
     }
 
     notify::ready();
@@ -287,15 +303,6 @@ async fn serve() -> Result<()> {
         tokio::select! {
             _ = interval.tick() => {
                 router.tick().await;
-                // Reconcile the setup AP against the single-radio + client-uplink
-                // guard so a client link that comes up (or drops) after boot is
-                // followed within one health cycle.
-                ap_guard.reconcile(false).await;
-                // Then prove the AP the guard just decided to keep is actually
-                // on the air. `systemctl is-active` only says a process exists;
-                // this asks the radio and restarts hostapd when the phy is not
-                // serving the BSS. A probe that cannot be made never acts.
-                hostapd.lock().await.supervise().await;
                 // Keep the tethered host's DHCP server alive on usb0.
                 usb_gadget.supervise().await;
             }
@@ -307,8 +314,11 @@ async fn serve() -> Result<()> {
     }
 
     // Graceful shutdown: flush the data-cap counter, bring the modem down (only
-    // if it was dialed), tear down the gadget + AP, and stop the background
-    // tasks.
+    // if it was dialed), tear down the gadget, and stop the background tasks.
+    // The hotspot stays on the air: its radios are units of their own, stopped
+    // with the agent, and the next start of this process adopts them. A restart
+    // here must not drop every drone on it.
+    hotspot_task.abort();
     data_cap_task.abort();
     modem_task.abort();
     data_cap.lock().await.flush();
@@ -316,7 +326,6 @@ async fn serve() -> Result<()> {
         let _ = modem.bring_down().await;
     }
     usb_gadget.teardown().await;
-    hostapd.lock().await.stop().await;
     firewall_task.abort();
     cmdsock_task.abort();
 

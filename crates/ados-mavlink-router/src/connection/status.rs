@@ -300,6 +300,11 @@ impl FcConnection {
     pub async fn set_aux_uplink(&self, sender: crate::aux_uplink::AuxUplinkSender) {
         *self.aux_uplink.lock().await = Some(sender);
     }
+
+    /// The fleet this node relays; `None` on a node that relays none.
+    pub async fn fleet(&self) -> Option<std::sync::Arc<crate::fleet_lan::FleetLan>> {
+        Some(self.aux_uplink.lock().await.as_ref()?.lan().clone())
+    }
     pub fn param_priming(&self) -> bool {
         self.sched.param_priming.load(Ordering::Relaxed)
     }

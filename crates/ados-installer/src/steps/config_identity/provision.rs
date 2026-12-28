@@ -3,6 +3,8 @@
 use std::path::Path;
 
 use ados_config::store::update_config_text;
+use ados_protocol::fleet_join::rewrite_hosts_body;
+use ados_protocol::identity::{default_node_name, mint_device_id};
 use ados_term::exec;
 
 use crate::ctx::Ctx;
@@ -10,13 +12,12 @@ use crate::env::DEVICE_ID_FILE;
 
 use super::render::{
     cutover_note_body, default_config_yaml, default_display_arg, profile_conf_body,
-    rewrite_hosts_body, slugify_hostname, CUTOVER_NOTE_PATH,
+    slugify_hostname, CUTOVER_NOTE_PATH,
 };
 use super::set_mode;
 
 /// Mint or read the stable 12-hex device id. Never overwrites an existing id
-/// (the running agent's identity is derived from it). Prefers the kernel UUID
-/// source, falling back to `getrandom` so the mint works on any host.
+/// (the running agent's identity is derived from it).
 pub(super) fn ensure_device_id() -> anyhow::Result<String> {
     let path = Path::new(DEVICE_ID_FILE);
     if let Ok(existing) = std::fs::read_to_string(path) {
@@ -26,36 +27,13 @@ pub(super) fn ensure_device_id() -> anyhow::Result<String> {
             return Ok(trimmed.to_string());
         }
     }
-    let id = mint_device_id();
+    let id = mint_device_id()?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     ados_protocol::sidecar::write_atomic(path, format!("{id}\n").as_bytes(), 0o644)?;
     tracing::info!(device_id = %id, "device identity generated");
     Ok(id)
-}
-
-/// Generate a fresh 12-hex device id. Reads `/proc/sys/kernel/random/uuid`
-/// when present (matching the bash), else fills 6 bytes from `getrandom`.
-fn mint_device_id() -> String {
-    if let Ok(uuid) = std::fs::read_to_string("/proc/sys/kernel/random/uuid") {
-        let hex: String = uuid
-            .chars()
-            .filter(|c| c.is_ascii_hexdigit())
-            .take(12)
-            .collect();
-        if hex.len() == 12 {
-            return hex.to_ascii_lowercase();
-        }
-    }
-    let mut bytes = [0u8; 6];
-    if getrandom::fill(&mut bytes).is_ok() {
-        return hex::encode(bytes);
-    }
-    // Last-ditch deterministic-ish fallback (should never be reached): derive
-    // from the process id + a fixed salt so we still produce 12 hex chars.
-    let pid = std::process::id();
-    format!("{pid:012x}").chars().take(12).collect()
 }
 
 /// Auto-detect the FC serial port. Mirrors the bash glob order
@@ -80,13 +58,6 @@ fn detect_fc_port() -> String {
     String::new()
 }
 
-/// The default human-readable node name: `ados-` plus the first 8 hex of the
-/// device id. A label only; the identity is always the full id.
-pub(super) fn default_agent_name(device_id: &str) -> String {
-    let short: String = device_id.chars().take(8).collect();
-    format!("ados-{short}")
-}
-
 /// Write the default config (skip-if-exists, matching `generate_default_config`).
 /// A pre-existing config is left intact (an operator may have edited it / an
 /// `--upgrade` preserves it); we only mint a fresh one on a clean box. A short
@@ -94,7 +65,7 @@ pub(super) fn default_agent_name(device_id: &str) -> String {
 /// resolves the identity file first.
 ///
 /// `region` (an ISO country code, or `None` for the unrestricted default) comes
-/// from the operator's onboarding choice.
+/// from `--country` or the operator's onboarding choice.
 pub(super) fn write_default_config(
     path: &Path,
     device_id: &str,
@@ -111,7 +82,7 @@ pub(super) fn write_default_config(
     }
     let agent_name = name
         .map(|n| n.to_string())
-        .unwrap_or_else(|| default_agent_name(device_id));
+        .unwrap_or_else(|| default_node_name(device_id));
     let fc_port = detect_fc_port();
     if !fc_port.is_empty() {
         tracing::info!(fc_port = %fc_port, "detected flight controller serial port");
@@ -143,18 +114,20 @@ pub(super) fn write_profile_conf(
     ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644)
 }
 
-/// Persist the resolved host kind to `/etc/ados/host.conf`, beside
-/// `profile.conf` and with the same fsync'd write. Every later read of the host
-/// — the supervisor's catalog, the control surface's bind scope, an `--upgrade`
-/// with no flags — comes from this file, so it is written before any unit is
-/// deployed. Without it a workstation would come up as an appliance.
+/// Persist the resolved host kind, and whether this node runs the fleet hotspot,
+/// to `/etc/ados/host.conf`, beside `profile.conf` and with the same fsync'd
+/// write. Every later read of the host — the supervisor's catalog, the control
+/// surface's bind scope, an `--upgrade` with no flags — comes from this file, so
+/// it is written before any unit is deployed. Without it a workstation would
+/// come up as an appliance.
 pub(super) fn write_host_conf(
     path: &Path,
     host: ados_protocol::host_kind::HostKind,
+    hotspot: bool,
 ) -> std::io::Result<()> {
-    let body = ados_protocol::host_kind::conf_body(host);
+    let body = ados_protocol::host_kind::conf_body(host, hotspot);
     ados_protocol::sidecar::write_atomic(path, body.as_bytes(), 0o644)?;
-    tracing::info!(host = %host, "host kind recorded");
+    tracing::info!(host = %host, hotspot, "host kind recorded");
     Ok(())
 }
 

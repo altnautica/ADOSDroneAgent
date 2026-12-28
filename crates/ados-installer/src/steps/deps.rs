@@ -7,6 +7,7 @@
 //! a unit test can assert the set without invoking apt.
 
 mod apt_lock;
+mod hardware;
 
 use crate::ctx::Ctx;
 use crate::graph::{Step, StepKind, StepOutcome};
@@ -89,9 +90,9 @@ pub fn optional_packages() -> &'static [&'static str] {
 }
 
 /// The setup access-point packages, required on every profile that ships the
-/// AP units (ground station and visor).
+/// AP units (ground station and visor). `iw` is in the core set.
 pub fn access_point_packages() -> &'static [&'static str] {
-    &["hostapd", "dnsmasq"]
+    &["hostapd", "dnsmasq", "iproute2"]
 }
 
 /// Ground-station-only apt packages (bluetooth + kiosk compositor + mesh),
@@ -126,18 +127,16 @@ pub fn browser_packages() -> &'static [&'static str] {
 /// set, and a ground station the kiosk/mesh core too. Deduped +
 /// insertion-stable.
 ///
-/// On a personal computer only the cross-profile core is required. Everything
-/// the extras bring — `hostapd`, `dnsmasq`, `cage`, `wlr-randr`, `batctl` —
-/// serves a unit this host does not run (the access point, the kiosk, the
-/// mesh), and a laptop that installed them would still be running somebody
-/// else's packages on a machine they did not ask us to provision.
-pub fn required_packages(profile: &str, host: HostKind) -> Vec<&'static str> {
+/// On a personal computer only the cross-profile core is required, plus the
+/// access-point set when the install was told to run the fleet `hotspot`.
+/// Everything else the extras bring — `cage`, `wlr-randr`, `batctl` — serves a
+/// unit this host does not run (the kiosk, the mesh), and a laptop that
+/// installed them would still be running somebody else's packages on a machine
+/// they did not ask us to provision.
+pub fn required_packages(profile: &str, host: HostKind, hotspot: bool) -> Vec<&'static str> {
     let mut pkgs: Vec<&'static str> = core_packages().to_vec();
-    if host.is_personal() {
-        return pkgs;
-    }
-    let ap = matches!(profile, "ground_station" | "visor");
-    let gs = profile == "ground_station";
+    let ap = runs_access_point(profile, host, hotspot);
+    let gs = profile == "ground_station" && !host.is_personal();
     let extras = access_point_packages()
         .iter()
         .filter(|_| ap)
@@ -148,6 +147,11 @@ pub fn required_packages(profile: &str, host: HostKind) -> Vec<&'static str> {
         }
     }
     pkgs
+}
+
+/// Whether this install runs an access point. Pure.
+fn runs_access_point(profile: &str, host: HostKind, hotspot: bool) -> bool {
+    matches!(profile, "ground_station" | "visor") && (!host.is_personal() || hotspot)
 }
 
 /// Run `apt-get` with `DEBIAN_FRONTEND=noninteractive` forced into the
@@ -182,7 +186,11 @@ pub(crate) fn apt_update(sink: &ProgressSink) -> anyhow::Result<()> {
 
 /// Install a package set in one `apt-get install` invocation. `required`
 /// controls whether a non-zero exit is fatal (Err) or tolerated (warn).
-fn apt_install(pkgs: &[&str], required: bool, sink: &ProgressSink) -> anyhow::Result<()> {
+pub(crate) fn apt_install(
+    pkgs: &[&str],
+    required: bool,
+    sink: &ProgressSink,
+) -> anyhow::Result<()> {
     if pkgs.is_empty() {
         return Ok(());
     }
@@ -322,7 +330,7 @@ impl Step for Deps {
             return StepOutcome::Failed(e.to_string());
         }
 
-        let required = required_packages(&ctx.profile, ctx.host);
+        let required = required_packages(&ctx.profile, ctx.host, ctx.hotspot);
         if let Err(e) = apt_install(&required, true, &sink) {
             return StepOutcome::Failed(e.to_string());
         }
@@ -340,6 +348,14 @@ impl Step for Deps {
         // Optional headers tolerate failure (wfb_rtsp demo target only).
         if let Err(e) = apt_install(optional_packages(), false, &sink) {
             tracing::warn!(error = %e, "optional dev headers not installed; wfb_rtsp build skipped");
+        }
+
+        // Hardware support whose packages differ between distributions.
+        if runs_access_point(&ctx.profile, ctx.host, ctx.hotspot) {
+            hardware::install_access_point_firmware(&sink);
+        }
+        if matches!(ctx.profile.as_str(), "drone" | "visor") {
+            hardware::install_ribbon_camera_tools(&sink);
         }
 
         // The ground-station HDMI kiosk needs a Chromium browser, whose apt package
@@ -446,7 +462,7 @@ mod tests {
         for host in [HostKind::Appliance, HostKind::Personal] {
             for profile in ["drone", "ground_station", "compute", "workstation", "visor"] {
                 assert!(
-                    required_packages(profile, host).contains(&"minisign"),
+                    required_packages(profile, host, false).contains(&"minisign"),
                     "{profile} on {host} must install minisign"
                 );
             }
@@ -456,7 +472,7 @@ mod tests {
 
     #[test]
     fn drone_profile_excludes_ground_station_extras() {
-        let drone = required_packages("drone", HostKind::Appliance);
+        let drone = required_packages("drone", HostKind::Appliance, false);
         assert!(!drone.contains(&"hostapd"));
         assert!(!drone.contains(&"dnsmasq"));
         assert!(!drone.contains(&"cage"));
@@ -470,7 +486,7 @@ mod tests {
     /// a machine it was told not to provision.
     #[test]
     fn a_personal_ground_station_installs_only_the_core() {
-        let gs = required_packages("ground_station", HostKind::Personal);
+        let gs = required_packages("ground_station", HostKind::Personal, false);
         for absent in [
             "hostapd",
             "dnsmasq",
@@ -494,8 +510,19 @@ mod tests {
     }
 
     #[test]
+    fn a_personal_hotspot_adds_only_the_access_point_set() {
+        let gs = required_packages("ground_station", HostKind::Personal, true);
+        for p in access_point_packages() {
+            assert!(gs.contains(p), "{p}");
+        }
+        for p in ground_station_core_packages() {
+            assert!(!gs.contains(p), "{p}");
+        }
+    }
+
+    #[test]
     fn visor_adds_only_the_access_point_set() {
-        let visor = required_packages("visor", HostKind::Appliance);
+        let visor = required_packages("visor", HostKind::Appliance, false);
         assert!(visor.contains(&"hostapd"));
         assert!(visor.contains(&"dnsmasq"));
         for p in ground_station_core_packages() {
@@ -505,7 +532,7 @@ mod tests {
 
     #[test]
     fn ground_station_adds_ap_kiosk_core() {
-        let gs = required_packages("ground_station", HostKind::Appliance);
+        let gs = required_packages("ground_station", HostKind::Appliance, false);
         for p in [
             "hostapd",
             "dnsmasq",

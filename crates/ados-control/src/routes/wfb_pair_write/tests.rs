@@ -44,6 +44,7 @@ async fn disable_on_an_unpaired_drone_persists_false_and_echoes_status() {
         body,
         json!({
             "paired": false,
+            "awaiting_drone": false,
             "paired_with_device_id": null,
             "paired_at": null,
             "fingerprint": null,
@@ -123,6 +124,7 @@ async fn rearm_on_a_paired_drone_is_blocked_and_does_not_persist() {
         body,
         json!({
             "paired": true,
+            "awaiting_drone": false,
             "paired_with_device_id": "peer-xyz",
             "paired_at": null,
             "fingerprint": fp,

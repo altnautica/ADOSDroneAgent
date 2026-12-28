@@ -28,6 +28,8 @@ pub struct Inputs<'a> {
     pub display_skipped: bool,
     /// A ground station holds a drone's receive key.
     pub radio_bound: bool,
+    /// Its radio is ready and no drone has its key yet.
+    pub radio_ready: bool,
     /// A ground station's media server is up: it serves the video it receives.
     pub ground_video: bool,
     pub mission_control: &'a str,
@@ -171,10 +173,12 @@ fn receiver(on: &Inputs<'_>) -> SetupStep {
         "Receiving WFB video."
     } else if on.radio_bound {
         "Bound to a drone."
+    } else if on.radio_ready {
+        "Ready, no drone yet. Add one from the join file or bind it over the radio."
     } else {
         "Configure the WFB receiver and mesh role, then bind to a drone."
     };
-    let state = done_or(on.radio_bound || live, State::NeedsAction);
+    let state = done_or(on.radio_bound || on.radio_ready || live, State::NeedsAction);
     let action = ("Open Ground station", "/ground.html");
     step("ground_receiver", "Ground receiver", state, detail, action)
 }
@@ -282,6 +286,7 @@ mod tests {
             hardware,
             display_skipped: false,
             radio_bound: false,
+            radio_ready: false,
             ground_video: false,
             mission_control: "https://gcs.example.com",
         }
@@ -324,6 +329,14 @@ mod tests {
         );
         assert_eq!(state(&steps, "ground_receiver"), State::NeedsAction);
         assert_eq!(state(&steps, "display"), State::NeedsAction);
+        // Its own key and no drone yet: nothing is wrong and nothing is left
+        // to do on the station.
+        on.radio_ready = true;
+        let steps = all(&on);
+        assert_eq!(state(&steps, "ground_receiver"), State::Complete);
+        let step = steps.iter().find(|s| s.id == "ground_receiver").unwrap();
+        assert!(step.detail.starts_with("Ready, no drone yet"));
+        on.radio_ready = false;
         // Bound and serving: done without a camera of its own.
         on.radio_bound = true;
         on.ground_video = true;

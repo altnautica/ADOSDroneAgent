@@ -143,6 +143,29 @@ impl RouteApplier for IpRouteApplier {
     }
 }
 
+/// The route applier of a computer somebody uses for everything else: its own
+/// network manager owns the routing table, so a pick is only remembered. The
+/// router still says which uplink is active, which is where the hotspot's
+/// clients are given internet from.
+#[derive(Debug, Default)]
+pub struct HostRoutes {
+    picked: std::sync::Mutex<Option<String>>,
+}
+
+#[async_trait]
+impl RouteApplier for HostRoutes {
+    async fn apply(&self, iface: &str, _gateway: Option<&str>) -> bool {
+        *self.picked.lock().unwrap_or_else(|e| e.into_inner()) = Some(iface.to_string());
+        true
+    }
+    async fn installed_iface(&self) -> Option<String> {
+        self.picked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
 /// Live router state, guarded by a single async mutex so a manager-event tick
 /// and the health-loop tick never interleave (matches the Python `self._lock`).
 #[derive(Debug, Default)]
@@ -205,7 +228,8 @@ impl UplinkRouter {
         )
     }
 
-    /// Like [`new`](Self::new) but attaches a durable-store emitter to the
+    /// Like [`new`](Self::new) but over an explicit `route` applier and with a
+    /// durable-store emitter attached to the
     /// active-uplink flag writer, so each flag change also ships a
     /// `net.uplink_active` event to the logging store. The daemon wires this so a
     /// store-first reader sees the router's truth instead of a dead
@@ -215,6 +239,7 @@ impl UplinkRouter {
         managers: HashMap<String, Arc<dyn UplinkManager>>,
         priority: Option<Vec<String>>,
         priority_config_path: Option<std::path::PathBuf>,
+        route: Arc<dyn RouteApplier>,
         emitter: ados_protocol::logd::emitter::IngestEmitter,
     ) -> Self {
         Self::with_seams(
@@ -222,7 +247,7 @@ impl UplinkRouter {
             priority,
             priority_config_path,
             Arc::new(CloudProber),
-            Arc::new(IpRouteApplier::new()),
+            route,
             ActiveFlagWriter::new().with_emitter(emitter),
         )
     }

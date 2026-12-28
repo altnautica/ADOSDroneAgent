@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ._bounds import I8_MAX, I8_MIN, U16_MAX
 
@@ -162,6 +162,9 @@ class TunnelConfig(BaseModel):
     rx_port: int = Field(default=5820, ge=0, le=U16_MAX)
 
 
+RadioGroupId = Literal["g1", "g2", "g3", "g4"]
+
+
 class RadioAdapterMatch(BaseModel):
     """How a ``radio.adapters[]`` entry names a detected WFB adapter: by MAC
     address (case-insensitive) or by USB device path (``1-1.2``). Interface
@@ -177,12 +180,29 @@ class RadioAdapterEntry(BaseModel):
     ``role`` is ``rxtx`` (receives and carries the transmit lanes), ``rx``
     (receives only), ``tx`` (transmits only), ``mesh`` (left out of WFB for
     the mesh carrier), ``survey`` (measures channel activity for the hop target
-    on the userspace radio driver) or ``idle`` (left untouched). ``antenna`` is a free-form label surfaced per adapter.
+    on the userspace radio driver) or ``idle`` (left untouched). ``antenna`` is
+    a free-form label surfaced per adapter. ``group`` puts the adapter on one
+    radio group (``radio.groups[].id``); ``None`` pairs it automatically.
     """
 
     match: RadioAdapterMatch = RadioAdapterMatch()
     role: Literal["rxtx", "rx", "tx", "mesh", "survey", "idle"]
     antenna: str | None = None
+    group: RadioGroupId | None = None
+
+
+class RadioGroup(BaseModel):
+    """One radio group of a ground station (``radio.groups[]``): a WFB channel
+    and the adapters tuned to it. ``channel: null`` puts ``g1`` on the station's
+    own channel, ``video.wfb.channel``; every other group needs one."""
+
+    id: RadioGroupId
+    channel: Literal[36, 40, 44, 48, 149, 153, 157, 161, 165] | None = None
+
+
+def _default_radio_groups() -> list[RadioGroup]:
+    channels = (("g1", None), ("g2", 153), ("g3", 161), ("g4", 165))
+    return [RadioGroup(id=group, channel=channel) for group, channel in channels]
 
 
 class RadioConfig(BaseModel):
@@ -192,3 +212,25 @@ class RadioConfig(BaseModel):
     # is rxtx and the rest rx, with the last left to the mesh carrier when the
     # node runs a mesh role. Adapters no entry matches receive.
     adapters: list[RadioAdapterEntry] = []
+    # The channels a ground station can serve at once. How many run is decided
+    # by its adapters: one group for every two, and at least one. While one runs
+    # it is on ``video.wfb.channel`` and hops as configured there. When several
+    # run each stays on its own channel here, 20 MHz wide, and hopping is off.
+    # ``g1`` is the one drones pair on and stays on ``video.wfb.channel`` unless
+    # it is given another here; a group left on that same channel does not run.
+    groups: list[RadioGroup] = Field(default_factory=_default_radio_groups)
+
+    @field_validator("groups")
+    @classmethod
+    def _one_group_per_channel(cls, groups: list[RadioGroup]) -> list[RadioGroup]:
+        ids = [g.id for g in groups]
+        channels = [g.channel for g in groups if g.channel is not None]
+        if len(set(ids)) != len(ids):
+            raise ValueError("radio.groups names a group twice")
+        if len(set(channels)) != len(channels):
+            raise ValueError("two radio groups cannot share a channel")
+        if any(g.channel is None and g.id != "g1" for g in groups):
+            raise ValueError("only radio group g1 can use the station's own channel")
+        if groups and "g1" not in ids:
+            raise ValueError("radio.groups needs g1, the group drones pair on")
+        return groups

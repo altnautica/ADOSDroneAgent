@@ -1,0 +1,5 @@
+# fleet.policy.busy_low_pct must stay below fleet.policy.busy_high_pct.
+fleet:
+  policy:
+    busy_high_pct: 60
+    busy_low_pct: 60

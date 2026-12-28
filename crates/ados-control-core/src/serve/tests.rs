@@ -194,6 +194,7 @@ fn mcp_edge(dir: &Path, accept_enabled: bool) -> (EdgeAuth, String) {
     let edge = EdgeAuth {
         pairing: Arc::new(PairingState::with_path(pairing_path)),
         rate: Arc::new(RateLimiter::default_control()),
+        proven_rate: Arc::new(RateLimiter::default_proven()),
         proxied: Arc::new(ProxiedAuth::new(crate::config::SecuritySection::default())),
         dashboard_pin: Arc::new(crate::dashboard_pin::DashboardPin::with_path(
             dir.join("dashboard-pin.json"),
@@ -281,6 +282,7 @@ fn unpaired_edge(dir: &std::path::Path) -> (EdgeAuth, crate::dashboard_pin::Dash
     let edge = EdgeAuth {
         pairing: Arc::new(PairingState::with_path(pairing_path)),
         rate: Arc::new(RateLimiter::default_control()),
+        proven_rate: Arc::new(RateLimiter::default_proven()),
         proxied: Arc::new(ProxiedAuth::new(crate::config::SecuritySection::default())),
         dashboard_pin: dashboard_pin.clone(),
         mcp_tokens: Arc::new(McpTokenStore::with_path(dir.join("mcp-token.json"))),
@@ -478,6 +480,7 @@ fn paired_edge(dir: &std::path::Path) -> EdgeAuth {
     EdgeAuth {
         pairing: Arc::new(PairingState::with_path(pairing_path)),
         rate: Arc::new(RateLimiter::default_control()),
+        proven_rate: Arc::new(RateLimiter::default_proven()),
         proxied: Arc::new(ProxiedAuth::new(crate::config::SecuritySection::default())),
         dashboard_pin: Arc::new(crate::dashboard_pin::DashboardPin::with_path(
             dir.join("dashboard-pin.json"),
@@ -639,6 +642,70 @@ async fn the_proxied_media_plane_accepts_a_query_session_and_refuses_no_credenti
         status("GET", format!("/api/status?ados_session={sess_q}"), None).await,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// A stream on a linked drone is dialled with a ticket this node cannot check.
+/// Only that upgrade gets past the edge without a credential, and it arrives at
+/// the route marked as unauthenticated.
+#[tokio::test]
+async fn only_a_relayed_upgrade_with_a_ticket_reaches_its_route_marked_unverified() {
+    use tower::util::ServiceExt;
+    let dir = tempfile::tempdir().unwrap();
+    let edge = paired_edge(dir.path());
+    const RELAY: &str = "/api/v1/ground-station/relay-proxy/drone-0001/api/nav";
+    let marked = |marker: Option<axum::Extension<crate::routes::ws::DroneTicketUnverified>>| async move {
+        if marker.is_some() {
+            "unverified"
+        } else {
+            "admitted"
+        }
+    };
+    let app = axum::Router::new()
+        .route(RELAY, axum::routing::any(marked))
+        .layer(axum::middleware::from_fn_with_state(edge.clone(), tcp_edge))
+        .with_state(edge);
+    let send = |method: &str, upgrade: bool, ticket: bool, key: bool| {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(RELAY)
+            .extension(PeerAddr(SocketAddr::from(([192, 168, 1, 50], 45678))));
+        if upgrade {
+            request = request
+                .header("connection", "upgrade")
+                .header("upgrade", "websocket");
+        }
+        if ticket {
+            request = request.header("sec-websocket-protocol", "ados-ws-ticket, v2|x");
+        }
+        if key {
+            request = request.header("x-ados-key", "ados_secret");
+        }
+        let response = app.clone().oneshot(request.body(Body::empty()).unwrap());
+        async move {
+            let response = response.await.unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            (status, String::from_utf8(body.to_vec()).unwrap())
+        }
+    };
+    let (status, body) = send("GET", true, true, false).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "unverified"));
+    let (status, body) = send("GET", true, true, true).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "admitted"));
+    for (method, upgrade, ticket) in [
+        ("GET", true, false),
+        ("GET", false, true),
+        ("POST", true, true),
+    ] {
+        let (status, _) = send(method, upgrade, ticket, false).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "{method} {upgrade} {ticket}"
+        );
+    }
 }
 
 /// The same table against the RADIO RELAY denylist. A relayed caller is

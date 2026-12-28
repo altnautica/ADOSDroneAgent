@@ -65,7 +65,7 @@ def test_config_extra_ignored():
         "agent": {"name": "test"},
         "unknown_section": {"foo": "bar"},
         "logging": {"level": "debug", "max_size_mb": 50, "keep_count": 5},
-        "network": {"cellular": {"enabled": True, "apn": "x"}, "hotspot": {"channel": 11}},
+        "network": {"cellular": {"enabled": True, "apn": "x"}, "hotspot": {"channel": 11, "ssid": "ADOS-GS-FIELD"}},
         "video": {"lcd_fps_cap": 15, "wfb": {"auto_channel_enabled": True, "channel": 157}},
         "swarm": {"wifi_direct": {"enabled": True}, "mode": "flocking"},
     }
@@ -75,7 +75,8 @@ def test_config_extra_ignored():
         cfg = load_config(f.name)
     assert cfg.agent.name == "test"
     assert cfg.logging.level == "debug"
-    assert cfg.network.hotspot.channel == 11
+    assert cfg.network.hotspot.ssid == "ADOS-GS-FIELD"
+    assert not hasattr(cfg.network.hotspot, "channel")
     assert cfg.video.wfb.channel == 157
     assert cfg.swarm.mode == "flocking"
 
@@ -516,23 +517,13 @@ def test_swarm_has_no_lora_subtree():
     assert "lora" not in ADOSConfig.model_fields["swarm"].annotation.model_fields
 
 
-def test_camera_hero_defaults_are_unchanged_and_thumbnail_is_the_small_profile():
-    """The fleet shares one 20 MHz channel, so exactly one drone streams full
-    video. The top-level camera fields ARE the hero profile and must not have
-    moved; the new ``thumbnail`` block is what every other drone runs."""
-    cam = ADOSConfig().video.camera
+def test_camera_defaults_are_the_main_tier_and_the_lower_tiers_have_no_key():
+    """The camera fields ARE the ``main`` video tier and must not move. The lower
+    tiers are fixed in the video service, so a leftover ``thumbnail:`` block in an
+    old file loads and is dropped."""
+    cam = ADOSConfig(video={"camera": {"thumbnail": {"fps": 2}}}).video.camera
     assert (cam.width, cam.height, cam.fps, cam.bitrate_kbps) == (1280, 720, 30, 4000)
-    thumb = cam.thumbnail
-    assert (thumb.width, thumb.height, thumb.fps, thumb.bitrate_kbps) == (320, 180, 1, 50)
-
-
-def test_camera_thumbnail_is_overridable_per_field():
-    """A partial ``thumbnail:`` block keeps the remaining defaults, so an
-    operator tuning one knob never silently resets the other three."""
-    cfg = ADOSConfig(video={"camera": {"thumbnail": {"fps": 2}}})
-    thumb = cfg.video.camera.thumbnail
-    assert thumb.fps == 2
-    assert (thumb.width, thumb.height, thumb.bitrate_kbps) == (320, 180, 50)
+    assert "thumbnail" not in cam.model_dump()
 
 
 # ---------------------------------------------------------------------------

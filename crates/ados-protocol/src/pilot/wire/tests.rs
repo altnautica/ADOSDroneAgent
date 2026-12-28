@@ -327,15 +327,16 @@ fn wire_floats_are_short_decimals() {
 }
 
 #[test]
-fn the_registry_version_records_the_nullable_fc_state_the_vel_mode_the_subject_sigma_and_intents() {
+fn the_registry_version_records_every_change_of_the_messages() {
     // `state.armed`, `state.landed` (v2), `state.fc_mode` and
     // `state.fc_mode_name` (v3) are null while the FC link is down: changes
     // of the state message's shape, so the contract version moved with them
     // and the registry describes them. v4: a goal's velocity may be the
     // whole commanded velocity (`goal.vel_mode`). v5: a goal's subject
     // carries its error (`goal.subject_sigma_m`). v6: the `follow_intent`
-    // goal kind.
-    assert_eq!(crate::pilot::PILOT_V1_VERSION, 6);
+    // goal kind. v7: a surface's frame names the drone it is for. v8: by device
+    // id (`target_device`).
+    assert_eq!(crate::pilot::PILOT_V1_VERSION, 8);
     let meta = crate::contracts::CONTRACTS
         .iter()
         .find(|c| c.id == "pilot.v1")
@@ -351,6 +352,9 @@ fn the_registry_version_records_the_nullable_fc_state_the_vel_mode_the_subject_s
         "height_band_m",
         "subject_ref",
         "require_los",
+        "target_device",
+        "target_required",
+        "delivery_unknown",
     ] {
         assert!(meta.description.contains(text), "{}", meta.description);
     }

@@ -4,6 +4,10 @@
 //! pilot state, and the binding file from Settings › Controls drives the
 //! native gestures.
 //!
+//! The pad flies the drone selected on the ground station
+//! ([`ados_link_model::pilot_target`]), and every frame names it. With no
+//! certain drone nothing is sent, and the runtime sidecar says why.
+//!
 //! * [`spec`] — the cockpit-spec controller table, compiled in.
 //! * [`pad`] — evdev state onto controls, conditioning, the `buttons` bitfield.
 //! * [`gestures`] — tap/hold bindings with combos and conditions.
@@ -14,11 +18,13 @@
 //! * [`wire`] — `pilot.v1` frames.
 //! * [`repeat`] — each action again until the drone echoes it.
 //! * [`stream`] — the pad's stick session.
+//! * [`link`] — the relay socket and the drone it is about.
 //! * `linux`, `runner` — the device IO and the 50 Hz loop (Linux only).
 
 pub mod bindings;
 pub mod feedback;
 pub mod gestures;
+pub mod link;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod pad;

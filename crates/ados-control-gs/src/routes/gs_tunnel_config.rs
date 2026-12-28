@@ -278,6 +278,7 @@ mod tests {
             device_id: id.to_string(),
             paired_at_ms: 0,
             relay_secret: Some(secret.to_string()),
+            ..Default::default()
         }
     }
 

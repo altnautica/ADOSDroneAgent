@@ -56,6 +56,7 @@ async fn whole_frames_reach_the_pipe_and_foreign_frames_do_not() {
 
     let spec = FeedSpec {
         camera_id: "cam_fl".to_string(),
+        output: None,
         format: FrameFormat::Gray8,
         width: W,
         height: H,
@@ -143,6 +144,7 @@ async fn renew_replaces_the_pipe_so_a_new_reader_starts_clean() {
     let dir = tempfile::tempdir().unwrap();
     let spec = FeedSpec {
         camera_id: "cam_fl".to_string(),
+        output: None,
         format: FrameFormat::Gray8,
         width: W,
         height: H,
@@ -178,6 +180,7 @@ async fn renew_releases_a_reader_blocked_on_a_silent_pipe() {
     let dir = tempfile::tempdir().unwrap();
     let spec = FeedSpec {
         camera_id: "cam_fr".to_string(),
+        output: None,
         format: FrameFormat::Gray8,
         width: W,
         height: H,
@@ -222,6 +225,7 @@ fn ring_fixture(slots: u32) -> (tempfile::TempDir, memmap2::MmapMut, RingLayout,
     layout.write_header(&mut region).unwrap();
     let spec = FeedSpec {
         camera_id: "cam_fl".to_string(),
+        output: None,
         format: FrameFormat::Gray8,
         width: W,
         height: H,

@@ -1,5 +1,10 @@
-use super::{path_is_safe, raw_forward_path, relayed_response};
+use super::radio::relayed_response;
+use super::{dispatch, path_is_safe, raw_forward_path, Links};
+use crate::routes::gs_fleet_slot::test_drone::{self, TestDrone, SECRET};
 use ados_protocol::aux_rpc_proxy::RpcResponseOwned;
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::StatusCode;
 
 fn relayed(status: u16, headers: &[(&str, &str)], body: &[u8]) -> axum::response::Response {
     relayed_response(RpcResponseOwned {
@@ -140,83 +145,76 @@ fn registered(device_id: &str, secret: Option<&str>) -> Vec<ados_groundlink::Fle
         device_id: device_id.to_string(),
         paired_at_ms: 0,
         relay_secret: secret.map(str::to_string),
+        ..Default::default()
     }]
+}
+
+/// Send a request for `path` on `peer` over the radio lane `drone` is on.
+async fn call(
+    drone: &TestDrone,
+    slots: &[ados_groundlink::FleetSlot],
+    peer: &str,
+    method: &str,
+    path: &str,
+    body: &'static str,
+) -> (StatusCode, String) {
+    let request = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1/ground-station/relay-proxy/{peer}{path}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let links = Links {
+        radio: Some(&drone.proxy),
+        lan: &Default::default(),
+        station: &Default::default(),
+        drone_port: 0,
+    };
+    let response = dispatch(&links, slots, peer, request).await;
+    let status = response.status();
+    let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    (status, String::from_utf8(body.to_vec()).unwrap())
 }
 
 #[tokio::test]
 async fn a_relayed_call_carries_a_ticket_the_drone_admits() {
-    use crate::routes::gs_fleet_slot::test_drone::{self, SECRET};
-    use ados_protocol::aux_rpc::RpcMethod;
-
     const DRONE: &str = "ados-relay-01";
     let drone = test_drone::spawn(DRONE, Some(SECRET)).await;
+    let slots = registered(DRONE, Some(SECRET));
 
-    let resp = super::forward(
-        &drone.proxy,
-        &registered(DRONE, Some(SECRET)),
-        DRONE,
-        RpcMethod::Get,
-        b"/api/version",
-        b"",
-        b"",
-    )
-    .await
-    .expect("the drone answers");
-    assert_eq!(resp.status, 200, "the drone must admit the relayed call");
-    assert_eq!(drone.seen.lock().last().unwrap().path, b"/api/version");
+    let (status, _) = call(&drone, &slots, DRONE, "GET", "/api/version?full=1", "").await;
+    assert_eq!(status, 200, "the drone must admit the relayed call");
+    assert_eq!(
+        drone.seen.lock().last().unwrap().path,
+        b"/api/version?full=1"
+    );
 
     // A body and a PATCH cross too, bound into the ticket.
-    let resp = super::forward(
-        &drone.proxy,
-        &registered(DRONE, Some(SECRET)),
-        DRONE,
-        RpcMethod::Patch,
-        b"/api/plugins/com.example.tool/x/state",
-        b"application/json",
-        br#"{"on":true}"#,
-    )
-    .await
-    .expect("the drone answers");
-    assert_eq!(resp.status, 200);
+    let path = "/api/plugins/com.example.tool/x/state";
+    let (status, _) = call(&drone, &slots, DRONE, "PATCH", path, r#"{"on":true}"#).await;
+    assert_eq!(status, 200);
+    assert_eq!(drone.seen.lock().last().unwrap().body, br#"{"on":true}"#);
 }
 
 #[tokio::test]
 async fn a_peer_with_no_secret_is_refused_without_spending_airtime() {
-    use crate::routes::gs_fleet_slot::test_drone::{self, SECRET};
-    use ados_protocol::aux_rpc::RpcMethod;
-
     const DRONE: &str = "ados-relay-02";
     let drone = test_drone::spawn(DRONE, Some(SECRET)).await;
-    let got = super::forward(
-        &drone.proxy,
-        &registered(DRONE, None),
-        DRONE,
-        RpcMethod::Get,
-        b"/api/version",
-        b"",
-        b"",
-    )
-    .await;
-    assert!(matches!(got, Err(super::Refusal::Ticket("no_secret"))));
+    let slots = registered(DRONE, None);
+    let (status, body) = call(&drone, &slots, DRONE, "GET", "/api/version", "").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(body.contains("E_RELAY_TICKET") && body.contains("no_secret"));
     assert!(drone.seen.lock().is_empty(), "nothing crossed the radio");
 }
 
 #[tokio::test]
 async fn an_unregistered_peer_is_not_linked_rather_than_a_radio_round_trip() {
-    use crate::routes::gs_fleet_slot::test_drone::{self, SECRET};
-    use ados_protocol::aux_rpc::RpcMethod;
-
     let drone = test_drone::spawn("ados-relay-03", Some(SECRET)).await;
-    let got = super::forward(
-        &drone.proxy,
-        &registered("ados-relay-03", Some(SECRET)),
-        "ados-relay-typo",
-        RpcMethod::Get,
-        b"/api/version",
-        b"",
-        b"",
-    )
-    .await;
-    assert!(matches!(got, Err(super::Refusal::NotLinked)));
+    let slots = registered("ados-relay-03", Some(SECRET));
+    let (status, body) = call(&drone, &slots, "ados-relay-typo", "GET", "/api/x", "").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body.contains("E_PEER_NOT_LINKED"));
     assert!(drone.seen.lock().is_empty());
 }

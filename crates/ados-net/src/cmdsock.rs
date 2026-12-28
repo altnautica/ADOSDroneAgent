@@ -26,8 +26,8 @@
 //!     -> {"ok":true,"networks":[{"ssid":"Net","bssid":"..","signal":-48,"frequency_mhz":2437,"channel":6,"security":"wpa2"}]}
 //! {"op":"wifi_autoconnect","name":"Net","enabled":true}
 //!     -> {"ok":true,"autoconnect":true,"name":"Net","error":null}
-//! {"op":"ap_config","ssid":"ADOS-GS-1234","passphrase":"pw","channel":6,"enabled":true}
-//!     -> {"ok":true,"enabled":true,"running":true,"ssid":"...","channel":6,...}
+//! {"op":"ap_config","passphrase":"pw"}
+//!     -> {"ok":true}     (the saved settings are on the air; the passphrase is optional)
 //! {"op":"eth_config","mode":"static","ip":"10.0.0.5/24","gateway":"10.0.0.1","dns":["8.8.8.8"]}
 //!     -> {"ok":true,"mode":"static","connection_name":"Wired","ip":"...",...}
 //! {"op":"eth_config","mode":"dhcp"}
@@ -47,8 +47,8 @@
 //! daemon; the AP / WiFi-client ops drive the radio, the Ethernet / modem ops the
 //! profiles, the share-uplink op the NAT firewall on the active uplink, and the
 //! modem op only PERSISTS the sidecar (the daemon's poll loop reconciles the live
-//! session) — the REST layer owns the config-file persistence the AP
-//! channel/ssid + the share-uplink flag need.
+//! session) — the REST layer owns the config-file persistence the AP settings +
+//! the share-uplink flag need, and `ap_config` applies what it saved.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -60,13 +60,13 @@ use tokio::sync::Mutex;
 
 use crate::data_cap::DataCapTracker;
 use crate::firewall::ShareUplinkFirewall;
-use crate::managers::{EthernetManager, HostapdManager, ModemManager, WifiClientManager};
+use crate::managers::{EthernetManager, ModemManager, SetupApGuard, WifiClientManager};
 use crate::router::UplinkRouter;
 
 mod apply;
 mod parse;
 #[cfg(test)]
-use apply::{ap_view, with_ok};
+use apply::with_ok;
 use apply::{apply, apply_wifi};
 use parse::{parse_command, Command, Parsed};
 
@@ -84,8 +84,8 @@ pub struct CmdState {
     /// `wifi_join` / `wifi_forget` / `wifi_leave` / `wifi_status` /
     /// `wifi_autoconnect`.
     pub wifi: Arc<Mutex<WifiClientManager>>,
-    /// The live hostapd AP manager the daemon brought up; drives `ap_config`.
-    pub hostapd: Arc<Mutex<HostapdManager>>,
+    /// The hotspot's owner; drives `ap_config`.
+    pub hotspot: SetupApGuard,
     /// The Ethernet manager (stateless nmcli apply peer); drives `eth_config`.
     pub ethernet: Arc<EthernetManager>,
     /// The live cellular modem manager the daemon owns; drives `modem_config`

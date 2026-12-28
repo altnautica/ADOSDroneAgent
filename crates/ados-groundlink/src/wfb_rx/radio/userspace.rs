@@ -1,4 +1,5 @@
-//! The receive plane on the radio driver daemon. One controller connection
+//! The receive plane on the radio driver daemon. Each radio group has its own
+//! controller connection, so one that breaks takes no other group with it. It
 //! opens every adapter of the group (the transmit adapter for transmit, so
 //! it controls the settings) and applies regulatory, power and channel; the
 //! plane processes attach to the same adapters by USB path.
@@ -7,18 +8,17 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use ados_link_model::config::RadioAdaptersConfig;
 use ados_link_model::hop::caps::LocalCaps;
+use ados_radio::adapter::{DetectedAdapter, DetectionOutcome};
 use ados_radio::backend::userspace::backend::{
     daemon_adapters, detected, radiod_socket, scanned_record,
 };
 use ados_radio::backend::userspace::{RTL8812EU_PID, RTL8812EU_VID};
 use ados_radio::backend::BackendKind;
-use ados_radio_wire::Msg;
+use ados_radio_wire::{AdapterInfo, Msg};
 
 use super::{log_channel_set, BoxFuture, GroundRadio, IfaceBringUp, Program};
 use crate::acquire::ChannelSetter;
-use crate::adapter_plan::Resolution;
 
 mod controller;
 use controller::{held, Inner};
@@ -46,27 +46,38 @@ impl UserspaceRadio {
     }
 }
 
+/// The adapters of `list` that carry the link.
+fn link_adapters(list: &[AdapterInfo]) -> impl Iterator<Item = &AdapterInfo> {
+    list.iter()
+        .filter(|a| a.vid == RTL8812EU_VID && a.pid == RTL8812EU_PID)
+}
+
 impl GroundRadio for UserspaceRadio {
     fn kind(&self) -> BackendKind {
         BackendKind::UserspaceUsb
     }
 
-    /// Every RTL8812EU adapter the daemon lists is a candidate; the roles
-    /// come from `radio.adapters` as on the kernel path. The pin names a
-    /// kernel interface and does not apply.
-    fn resolve<'a>(&'a self, _pin: &'a str, mesh: bool) -> BoxFuture<'a, Resolution> {
+    /// Every RTL8812EU adapter the daemon lists is a candidate, whether or not
+    /// a client holds it: looking opens nothing. The pin names a kernel
+    /// interface and does not apply.
+    fn detect<'a>(
+        &'a self,
+        _pin: &'a str,
+        _in_use: &'a [DetectedAdapter],
+    ) -> BoxFuture<'a, DetectionOutcome> {
         Box::pin(async move {
             let list = daemon_adapters().await;
-            let outcome = ados_radio::adapter::DetectionOutcome {
+            DetectionOutcome {
                 scanned: list.iter().map(scanned_record).collect(),
-                candidates: list
-                    .iter()
-                    .filter(|a| a.vid == RTL8812EU_VID && a.pid == RTL8812EU_PID)
-                    .map(detected)
-                    .collect(),
-            };
-            let cfg = RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path());
-            crate::adapter_plan::classify(&outcome, &cfg, mesh)
+                candidates: link_adapters(&list).map(detected).collect(),
+            }
+        })
+    }
+
+    fn present(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async {
+            let list = daemon_adapters().await;
+            link_adapters(&list).map(|a| a.bus_path.clone()).collect()
         })
     }
 

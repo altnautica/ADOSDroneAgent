@@ -37,11 +37,9 @@ export function NetworkSettings() {
     if (reported !== undefined) setHotspot(reported);
   }, [reported]);
 
-  // A ground station runs its AP on its own interface (never the WFB radio)
-  // under its own name; its live AP leg names both. While the profile is
-  // still loading (`auto`), nothing but that leg may name the network.
-  const profile = useNodeIdentity().profile;
-  const isGround = profile === "ground_station";
+  // A ground station's live AP leg also names the interfaces its hotspot runs
+  // on (never the WFB radio).
+  const isGround = useNodeIdentity().profile === "ground_station";
   const gsNet = useQuery({
     queryKey: ["gs-network"],
     queryFn: () => getGsNetwork(),
@@ -49,11 +47,7 @@ export function NetworkSettings() {
     enabled: isGround,
   });
   const gsAp = isGround ? gsNet.data?.ap : null;
-  const profileKnown = profile !== "auto";
-  const hotspotSsid = useMemo(
-    () => resolveHotspotSsid(status.data?.network, gsAp, profileKnown ? isGround : null),
-    [status.data?.network, gsAp, profileKnown, isGround],
-  );
+  const hotspotSsid = useMemo(() => resolveHotspotSsid(status.data?.network, gsAp), [status.data?.network, gsAp]);
 
   async function commitHotspot(next: boolean) {
     setBusy(true);

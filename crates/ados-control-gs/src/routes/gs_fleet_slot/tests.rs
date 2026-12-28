@@ -13,6 +13,7 @@ fn slot(device_id: &str, slot: u8) -> FleetSlot {
         device_id: device_id.to_string(),
         paired_at_ms: 0,
         relay_secret: None,
+        ..Default::default()
     }
 }
 
@@ -220,25 +221,15 @@ async fn an_address_reaches_a_drone_that_hears_only_the_provisional_uplink() {
     assert_eq!(body["value"], 2);
     assert_eq!(body["fleet_id"], 7);
 
-    // The relay secret offer reaches it the same way. (This stand-in drone
-    // runs only the relay ticket check, which refuses the ticketless offer:
-    // an answer at all is the proof it heard the provisional uplink.)
+    // Asking after its relay secret reaches it the same way.
     let secret = SecretDelivery {
         device_id: DRONE.into(),
         secret: test_drone::SECRET.into(),
     };
     assert_eq!(
-        deliver_secret(uplinks.lanes(7, true), &secret).await,
-        Err("drone answered HTTP 401".to_string())
+        deliver_secret(uplinks.lanes(7, true), &slots, &secret).await,
+        Ok(SecretOutcome::Held)
     );
-    let seen = drone
-        .seen
-        .lock()
-        .last()
-        .cloned()
-        .expect("the drone was called");
-    assert_eq!(seen.method, RpcMethod::Post);
-    assert_eq!(seen.path, DRONE_RELAY_SECRET_PATH);
 
     // A ground on the default fleet does not use the provisional uplink, so
     // this drone (not on its fleet lane) is not reached and is retried.
@@ -257,6 +248,7 @@ fn slot_with_secret(device_id: &str, slot: u8, secret: &str) -> FleetSlot {
         device_id: device_id.to_string(),
         paired_at_ms: 0,
         relay_secret: Some(secret.to_string()),
+        ..Default::default()
     }
 }
 
@@ -281,6 +273,61 @@ fn a_credential_is_not_restated_forever() {
     let slots = vec![slot_with_secret("aaaa", 1, "ff")];
     let acked = std::collections::BTreeSet::from(["aaaa".to_string()]);
     assert!(decide_secret_tick(&slots, &acked).is_empty());
+}
+
+/// After a restart of the station's service every drone is asked again. The
+/// whole fleet hears that, so the secret must not be in it.
+#[tokio::test]
+async fn a_restart_puts_no_secret_on_the_air() {
+    const DRONE: &str = "restart0drone";
+    let drone = test_drone::spawn(DRONE, None).await;
+    let uplinks = Uplinks {
+        fleet: Arc::clone(&drone.proxy),
+        provisional: None,
+    };
+    let slots = vec![slot_with_secret(DRONE, 2, test_drone::SECRET)];
+    let nobody = std::collections::BTreeSet::new();
+    // First contact: asked, offered sealed, then given its slot with a ticket.
+    let mut first = SlotReconciler::default();
+    first.tick(&uplinks, &slots, Some(7), &nobody).await;
+    assert_eq!(relay_secret_state(DRONE), RelaySecretState::Held);
+    assert!(first.confirmed.contains_key(DRONE), "it checks tickets now");
+    let methods = |from: usize| -> Vec<_> {
+        let seen = drone.seen.lock();
+        seen[from..].iter().map(|s| (s.method, s.status)).collect()
+    };
+    assert_eq!(
+        methods(0),
+        [
+            (RpcMethod::Get, 200),
+            (RpcMethod::Post, 200),
+            (RpcMethod::Put, 200)
+        ]
+    );
+    // The service restarts: it asks, and offers nothing.
+    let mut restarted = SlotReconciler::default();
+    restarted.tick(&uplinks, &slots, Some(7), &nobody).await;
+    assert_eq!(methods(3), [(RpcMethod::Get, 200), (RpcMethod::Put, 200)]);
+    assert!(restarted.secret_acked.contains(DRONE));
+    for seen in drone.seen.lock().iter() {
+        let body = String::from_utf8_lossy(&seen.body);
+        assert!(!body.contains(test_drone::SECRET), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn a_drone_holding_another_stations_secret_is_offered_nothing() {
+    const DRONE: &str = "foreign0drone";
+    let drone = test_drone::spawn(DRONE, Some(test_drone::SECRET)).await;
+    let ours = "11".repeat(32);
+    let delivery = SecretDelivery {
+        device_id: DRONE.into(),
+        secret: ours.clone(),
+    };
+    let slots = [slot_with_secret(DRONE, 2, &ours)];
+    let outcome = deliver_secret(vec![Arc::clone(&drone.proxy)], &slots, &delivery).await;
+    assert_eq!(outcome, Ok(SecretOutcome::Conflict));
+    assert_eq!(drone.seen.lock().len(), 1, "asked, not offered");
 }
 
 #[test]
@@ -311,4 +358,45 @@ fn the_cadence_is_slow_enough_to_be_free_and_fast_enough_to_matter() {
     // was unreachable then — a per-boot event.
     assert!(SLOT_RECONCILE_INTERVAL >= Duration::from_secs(10));
     assert!(SLOT_RECONCILE_INTERVAL <= Duration::from_secs(120));
+}
+
+#[test]
+fn a_station_offers_addresses_only_while_a_radio_runs() {
+    use ados_protocol::radio_groups::{
+        GroupState, RadioGroupStatus, RadioGroupsDoc, RADIO_GROUPS_FILE, RADIO_GROUPS_VERSION,
+    };
+    use std::time::SystemTime;
+    let dir = tempfile::tempdir().unwrap();
+    let now = SystemTime::now();
+    let runs = || reconcile::radio_runs(dir.path(), now);
+    assert!(!runs(), "no receive plane");
+    let write = |states: &[GroupState]| {
+        let doc = RadioGroupsDoc {
+            groups: states
+                .iter()
+                .map(|state| RadioGroupStatus {
+                    id: "g1".into(),
+                    state: *state,
+                    ..Default::default()
+                })
+                .collect(),
+            v: RADIO_GROUPS_VERSION,
+            ..Default::default()
+        };
+        let body = serde_json::to_vec(&doc).unwrap();
+        std::fs::write(dir.path().join(RADIO_GROUPS_FILE), body).unwrap();
+    };
+    for (states, want) in [
+        (&[][..], false),
+        (&[GroupState::Starting], false),
+        (&[GroupState::Down], false),
+        // Ready with no drone on it yet: the one that is owed its address.
+        (&[GroupState::Idle], true),
+        (&[GroupState::Down, GroupState::Up], true),
+    ] {
+        write(states);
+        assert_eq!(runs(), want, "{states:?}");
+    }
+    let later = now + Duration::from_secs(60);
+    assert!(!reconcile::radio_runs(dir.path(), later), "it stopped");
 }

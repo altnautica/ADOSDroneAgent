@@ -67,8 +67,9 @@ async fn perform_restart_emits_a_spawn_error_body_when_systemctl_is_absent() {
 
 #[test]
 fn allowed_units_derived() {
-    // Every shipped unit except the six with nothing to restart through
-    // this route: this process, the supervisor and the boot oneshots.
+    // Every shipped unit except the seven with nothing to restart through
+    // this route: this process, the supervisor, the boot oneshots and the
+    // hotspot's template, whose instances the network daemon runs.
     let refused: Vec<&str> = ados_protocol::units::UNITS
         .iter()
         .map(|u| u.stem())
@@ -83,11 +84,12 @@ fn allowed_units_derived() {
             "ados-display-probe",
             "ados-camera-probe",
             "ados-usb-otg-host",
+            "ados-hostapd@",
         ]
     );
     assert_eq!(
         allowed_units().count(),
-        ados_protocol::units::UNITS.len() - 6
+        ados_protocol::units::UNITS.len() - 7
     );
     assert!(restart_allowed("ados-mesh-pairing"));
     assert!(!restart_allowed("ados-sshd"));

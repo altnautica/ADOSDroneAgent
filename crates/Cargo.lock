@@ -73,6 +73,7 @@ dependencies = [
  "nix 0.29.0",
  "parking_lot",
  "regex",
+ "schemars",
  "serde",
  "serde_json",
  "serde_norway",
@@ -130,6 +131,7 @@ dependencies = [
  "ados-video",
  "ados-vision-models",
  "anyhow",
+ "async-trait",
  "axum",
  "bytes",
  "getrandom 0.4.3",
@@ -166,6 +168,7 @@ name = "ados-control-core"
 version = "0.129.0"
 dependencies = [
  "ados-config",
+ "ados-fleet-link",
  "ados-proc",
  "ados-protocol",
  "anyhow",
@@ -204,6 +207,7 @@ name = "ados-control-flight"
 version = "0.129.0"
 dependencies = [
  "ados-control-core",
+ "ados-link-model",
  "ados-protocol",
  "ados-vision-models",
  "axum",
@@ -226,6 +230,7 @@ version = "0.129.0"
 dependencies = [
  "ados-config",
  "ados-control-core",
+ "ados-fleet-link",
  "ados-groundlink",
  "ados-hid",
  "ados-link-model",
@@ -233,6 +238,7 @@ dependencies = [
  "ados-net",
  "ados-proc",
  "ados-protocol",
+ "ados-radio",
  "ados-swarm",
  "ados-tailscale",
  "ados-video",
@@ -240,6 +246,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
+ "futures-util",
  "getrandom 0.4.3",
  "hex",
  "hmac",
@@ -257,6 +264,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
 ]
 
@@ -357,6 +365,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ados-fleet-link"
+version = "0.129.0"
+dependencies = [
+ "ados-protocol",
+ "bytes",
+ "futures-util",
+ "hex",
+ "hmac",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "parking_lot",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
 name = "ados-gnss"
 version = "0.129.0"
 dependencies = [
@@ -397,6 +427,7 @@ name = "ados-groundlink"
 version = "0.129.0"
 dependencies = [
  "ados-config",
+ "ados-fleet-link",
  "ados-link-model",
  "ados-plugin-host",
  "ados-proc",
@@ -409,9 +440,11 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "chacha20poly1305",
+ "futures-util",
  "getrandom 0.4.3",
  "hex",
- "hmac",
+ "http",
+ "http-body-util",
  "mdns-sd",
  "serde",
  "serde_json",
@@ -421,6 +454,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "x25519-dalek",
 ]
@@ -489,9 +523,9 @@ dependencies = [
  "ados-protocol",
  "ados-tailscale",
  "ados-term",
+ "ados-video",
  "ados-vision-models",
  "anyhow",
- "getrandom 0.4.3",
  "hex",
  "nix 0.29.0",
  "ratatui",
@@ -517,6 +551,10 @@ dependencies = [
  "ados-protocol",
  "ados-swarm",
  "anyhow",
+ "base64 0.23.1",
+ "chacha20poly1305",
+ "getrandom 0.4.3",
+ "hex",
  "hmac",
  "schemars",
  "serde",
@@ -527,6 +565,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "x25519-dalek",
 ]
 
 [[package]]
@@ -630,6 +669,7 @@ version = "0.129.0"
 dependencies = [
  "ados-clock",
  "ados-config",
+ "ados-fleet-link",
  "ados-hal-probe",
  "ados-link-model",
  "ados-protocol",
@@ -947,9 +987,11 @@ name = "ados-supervisor"
 version = "0.129.0"
 dependencies = [
  "ados-config",
+ "ados-control-core",
  "ados-hal-probe",
  "ados-link-model",
  "ados-macpin",
+ "ados-net",
  "ados-plugin-host",
  "ados-proc",
  "ados-protocol",
@@ -968,11 +1010,12 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "x25519-dalek",
 ]
 
 [[package]]
 name = "ados-swarm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",

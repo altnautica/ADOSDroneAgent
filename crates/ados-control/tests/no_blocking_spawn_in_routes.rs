@@ -117,7 +117,7 @@ const SCAN_ROOTS: &[&str] = &[
     "ados-video/src/mediamtx",
     "ados-groundlink/src/lib.rs",
     "ados-groundlink/src/fleet.rs",
-    "ados-groundlink/src/fleet_hero.rs",
+    "ados-groundlink/src/selection.rs",
     "ados-groundlink/src/fleet_identity_policy.rs",
     "ados-groundlink/src/aux_peers.rs",
     "ados-groundlink/src/paths.rs",

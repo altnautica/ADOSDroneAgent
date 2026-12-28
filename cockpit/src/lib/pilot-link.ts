@@ -7,6 +7,10 @@
 // The server pushes the `pilot` state at 10 Hz; it lands in the nav-stream
 // store through the same parser the nav stream uses, so every reader sees one
 // pilot state whichever socket delivered it.
+//
+// On a ground station the link is to one drone of its fleet, named on every
+// frame; while it is not known for certain which, nothing is sent and an action
+// answers with the reason.
 
 import { create } from "zustand";
 
@@ -96,10 +100,23 @@ export function pilotLinkSource(i: { flies: boolean; groundStation: boolean; kio
   return i.kiosk && i.groundStation ? "kiosk" : "cockpit";
 }
 
-/** Open the pilot link. Returns a cleanup that releases input and closes. */
-export function connectPilotLink(source: PilotSource): () => void {
+/** The drone a link is to: a ground station's selection, or nobody named on a
+ *  drone's own cockpit. */
+export interface PilotLinkTarget {
+  deviceId: string | null;
+  /** Why nothing may be sent (a refusal code), or null. */
+  block: string | null;
+}
+
+const OWN_DRONE: PilotLinkTarget = { deviceId: null, block: null };
+
+/** Open the pilot link. Returns a cleanup that releases input and closes: the
+ *  drone it was to is told, and its state goes with it. */
+export function connectPilotLink(source: PilotSource, target: PilotLinkTarget = OWN_DRONE): () => void {
   if (typeof window === "undefined") return () => {};
   pilot.src = source;
+  pilot.target = target.deviceId;
+  pilot.blocked = target.block;
   const store = usePilotLinkStore.getState();
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const url = `${proto}//${location.host}${PILOT_STREAM_PATH}`;
@@ -140,6 +157,7 @@ export function connectPilotLink(source: PilotSource): () => void {
     socket.onopen = () => {
       backoff.opened();
       armSilence();
+      pilot.subscribe();
       store.setLink("connected");
     };
     socket.onmessage = (msg) => {
@@ -201,6 +219,7 @@ export function connectPilotLink(source: PilotSource): () => void {
       socket = null;
       pilot.attach(null);
     }
+    if (target.deviceId !== null) useNavStreamStore.setState({ pilot: null, pilotRaw: null });
     usePilotLinkStore.getState().setLink("closed");
   };
 }

@@ -126,6 +126,7 @@ pub(super) fn paired_drone_ctx(v: Option<&Value>) -> PairedDroneCtx {
         paired_at_seconds: f64_field(v, "paired_at_seconds"),
         paired_at: f64_field(v, "paired_at"),
         auto_pair_enabled: None,
+        awaiting_drone: v.get("awaiting_drone").and_then(Value::as_bool) == Some(true),
     }
 }
 

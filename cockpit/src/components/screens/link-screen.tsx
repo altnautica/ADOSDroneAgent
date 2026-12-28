@@ -159,13 +159,6 @@ export function LinkScreen() {
             hint={t("cockpit.link.decryptErrorsHint")}
             tone={(w?.decrypt_errors ?? 0) > 0 ? "warn" : undefined}
           />
-          {w?.fanout_forwarded != null ? (
-            <Row
-              label={t("cockpit.link.forwarded")}
-              value={t("cockpit.link.total", { n: fmtInt(w.fanout_forwarded) })}
-              hint={t("cockpit.link.forwardedHint")}
-            />
-          ) : null}
 
           <SectionHeader>{t("cockpit.link.signal")}</SectionHeader>
           <TileGrid>
@@ -227,9 +220,17 @@ export function LinkScreen() {
           <SectionHeader>{t("cockpit.link.pair")}</SectionHeader>
           <Row
             label={t("cockpit.link.paired")}
-            left={<Dot tone={p == null ? "warn" : p.paired ? "ok" : "muted"} />}
-            value={p == null ? DASH : p.paired ? t("cockpit.pair.bound") : t("cockpit.link.notPaired")}
-            tone={p?.paired ? "ok" : "muted"}
+            left={<Dot tone={p == null ? "warn" : p.paired || p.awaiting_drone ? "ok" : "muted"} />}
+            value={
+              p == null
+                ? DASH
+                : p.paired
+                  ? t("cockpit.pair.bound")
+                  : p.awaiting_drone
+                    ? t("cockpit.pair.awaitingDrone")
+                    : t("cockpit.link.notPaired")
+            }
+            tone={p?.paired || p?.awaiting_drone ? "ok" : "muted"}
           />
           {p?.paired_with_device_id ? (
             <Row label={t("cockpit.link.peer")} value={p.paired_with_device_id} />

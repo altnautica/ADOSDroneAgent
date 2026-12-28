@@ -1,8 +1,7 @@
-//! The `video.camera:` block: capture/encode settings and the thumbnail
-//! attention profile.
+//! The `video.camera:` block: capture/encode settings. Its geometry, frame rate
+//! and bitrate are the `main` tier.
 
 use ados_config::camera_source::is_network_url;
-use ados_link_model::encoder::EncoderSettings;
 use serde::{Deserialize, Serialize};
 
 pub(super) fn default_source() -> String {
@@ -80,11 +79,6 @@ pub struct CameraConfig {
     pub fps: u32,
     #[serde(default = "default_bitrate_kbps")]
     pub bitrate_kbps: u32,
-    /// The non-hero encoder profile (`video.camera.thumbnail:`). The fields
-    /// above ARE the hero profile; this is what the drone falls back to while
-    /// the operator's attention is on a different aircraft.
-    #[serde(default)]
-    pub thumbnail: EncoderSettings,
     /// Clockwise image rotation in degrees — 0 | 90 | 180 | 270, default 0.
     /// This is an IMAGE transform applied before encode, distinct from the
     /// coarse physical-mount `orientation` metadata (which the pipeline ignores).
@@ -128,7 +122,6 @@ impl Default for CameraConfig {
             height: default_height(),
             fps: default_fps(),
             bitrate_kbps: default_bitrate_kbps(),
-            thumbnail: EncoderSettings::default(),
             rotation: default_rotation(),
             hflip: default_flip(),
             vflip: default_flip(),

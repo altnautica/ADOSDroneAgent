@@ -1,6 +1,6 @@
 //! Which component on a link is the vehicle.
 
-use ados_protocol::mavlink::ardupilotmega::{MavAutopilot, MavMessage};
+use ados_protocol::mavlink::ardupilotmega::{MavAutopilot, MavMessage, MavType};
 
 /// Which component on a MAVLink link is the vehicle, and whether a frame
 /// describes it.
@@ -12,7 +12,8 @@ use ados_protocol::mavlink::ardupilotmega::{MavAutopilot, MavMessage};
 /// (`MAV_TYPE_GCS`, base mode 0) overwrite armed, mode and type once a second
 /// and re-point every request at the ground station's system id.
 ///
-/// The vehicle is the component whose HEARTBEAT names an autopilot. Its
+/// The vehicle is the component whose HEARTBEAT names an autopilot and is not a
+/// ground station's, whatever autopilot that one claims. Its
 /// `(system_id, component_id)` is latched from that HEARTBEAT, and every other
 /// frame is admitted only when it comes from the same component, so a PARAM_VALUE
 /// from a gimbal or a status message from another companion never lands in the
@@ -30,7 +31,9 @@ impl VehicleSource {
     pub fn admit(&mut self, system_id: u8, component_id: u8, msg: &MavMessage) -> bool {
         match msg {
             MavMessage::HEARTBEAT(hb) => {
-                if hb.autopilot == MavAutopilot::MAV_AUTOPILOT_INVALID {
+                if hb.autopilot == MavAutopilot::MAV_AUTOPILOT_INVALID
+                    || hb.mavtype == MavType::MAV_TYPE_GCS
+                {
                     return false;
                 }
                 self.vehicle = Some((system_id, component_id));

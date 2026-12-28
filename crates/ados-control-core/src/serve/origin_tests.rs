@@ -27,6 +27,7 @@ fn app(dir: &Path, paired: bool, config: &str) -> Router {
     let edge = EdgeAuth {
         pairing: Arc::new(PairingState::with_path(pairing_path)),
         rate: Arc::new(RateLimiter::default_control()),
+        proven_rate: Arc::new(RateLimiter::default_proven()),
         proxied: Arc::new(ProxiedAuth::live(security.clone())),
         dashboard_pin: Arc::new(crate::dashboard_pin::DashboardPin::with_path(
             dir.join("dashboard-pin.json"),

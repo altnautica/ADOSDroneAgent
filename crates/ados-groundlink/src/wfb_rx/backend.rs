@@ -206,10 +206,10 @@ impl GroundBackend for DirectGroundBackend {
     }
 }
 
-/// The receive plane's backend for `cfg`, retuning the adapters in `group`.
-/// `auto` takes the radio driver when it offers a free adapter; `userspace`
-/// stays on it and retries until it does.
-pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> DirectGroundBackend {
+/// The backend `cfg` selects, decided once for every radio group. `auto` takes
+/// the radio driver when it offers a free adapter; `userspace` stays on it and
+/// retries until it does.
+pub fn select_ground_kind(cfg: &WfbConfig) -> BackendKind {
     #[cfg(feature = "userspace-usb")]
     let userspace = (cfg.backend != ados_config::radio_backend::BackendChoice::Kernel)
         .then(|| ados_radio::backend::userspace::backend::probe_userspace(cfg));
@@ -220,22 +220,28 @@ pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> DirectGround
         userspace,
         ados_radio::backend::select::KERNEL_HOST,
     );
-    let radio: Arc<dyn GroundRadio> = match sel.kind {
+    let chosen = match sel.kind {
+        BackendKind::UserspaceUsb => userspace.unwrap_or(BackendAvailability::Ready),
+        _ => probe_kernel_monitor(cfg),
+    };
+    log_resolved(cfg.backend, sel, chosen);
+    sel.kind
+}
+
+/// One radio group's backend of `kind`, retuning the adapters in `group`. Each
+/// has a radio of its own, so nothing one group does to its connection reaches
+/// another.
+pub fn ground_backend(
+    cfg: &WfbConfig,
+    kind: BackendKind,
+    group: RadioGroup,
+) -> DirectGroundBackend {
+    let radio: Arc<dyn GroundRadio> = match kind {
         #[cfg(feature = "userspace-usb")]
-        BackendKind::UserspaceUsb => {
-            log_resolved(
-                cfg.backend,
-                sel,
-                userspace.unwrap_or(BackendAvailability::Ready),
-            );
-            Arc::new(super::radio::UserspaceRadio::new(
-                ados_radio::backend::userspace::base_width(cfg),
-            ))
-        }
-        _ => {
-            log_resolved(cfg.backend, sel, probe_kernel_monitor(cfg));
-            Arc::new(KernelRadio)
-        }
+        BackendKind::UserspaceUsb => Arc::new(super::radio::UserspaceRadio::new(
+            ados_radio::backend::userspace::base_width(cfg),
+        )),
+        _ => Arc::new(KernelRadio),
     };
     DirectGroundBackend::new(cfg.clone(), group, radio)
 }
@@ -250,7 +256,7 @@ mod tests {
             backend: choice,
             ..WfbConfig::default()
         };
-        select_ground_backend(&cfg, RadioGroup::default()).kind()
+        ground_backend(&cfg, select_ground_kind(&cfg), RadioGroup::default()).kind()
     }
 
     /// No radio driver daemon runs here: `auto` falls back to the kernel

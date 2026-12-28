@@ -20,8 +20,10 @@ use tokio::sync::Mutex;
 use super::bind_event::BindFailReason;
 use super::fsm::BindSession;
 
+mod create;
 mod error;
 mod host;
+mod install;
 mod peer;
 mod prep;
 mod session;
@@ -97,8 +99,8 @@ pub struct BindOrchestrator {
     /// keygen, interfaces, the regulatory domain and the sentinel.
     host: Arc<dyn BindHost>,
     /// A ground station's upstream key pair as this session found it, saved
-    /// before its keygen and restored unless the session reaches its key
-    /// apply (see [`upstream`]).
+    /// before a keygen and restored unless the session reaches its key
+    /// apply (see [`upstream`]). `None` for a session that generated nothing.
     upstream_pair: std::sync::Mutex<Option<upstream::UpstreamPair>>,
 }
 

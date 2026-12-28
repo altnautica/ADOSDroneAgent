@@ -7,10 +7,10 @@ use ados_link_model::hop::caps::{
     device_id_hash, slot_clock_us, LocalCaps, RadioCaps, FLAG_KEYED_HOP, FLAG_PEER_HEARD,
 };
 use ados_link_model::hop::keyed::START_LEAD;
+use ados_radio::adapter::{DetectedAdapter, DetectionOutcome};
 use ados_radio::backend::BackendKind;
 
 use super::*;
-use crate::adapter_plan::Resolution;
 use crate::wfb_rx::{IfaceBringUp, KernelRadio, Program};
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -30,8 +30,15 @@ impl GroundRadio for AdvertisingRadio {
     fn kind(&self) -> BackendKind {
         KernelRadio.kind()
     }
-    fn resolve<'a>(&'a self, pin: &'a str, mesh: bool) -> BoxFuture<'a, Resolution> {
-        KernelRadio.resolve(pin, mesh)
+    fn detect<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a [DetectedAdapter],
+    ) -> BoxFuture<'a, DetectionOutcome> {
+        Box::pin(async { Default::default() })
+    }
+    fn present(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async { Vec::new() })
     }
     fn channel_sets<'a>(&'a self, _: &'a str) -> BoxFuture<'a, (BTreeSet<u8>, BTreeSet<u8>)> {
         Box::pin(async { Default::default() })

@@ -18,6 +18,12 @@ impl AuxCounters {
             .fetch_add(n, Ordering::Relaxed);
     }
 
+    /// Count operator pilot frames the pilot relay did not send.
+    #[cfg(unix)]
+    pub(crate) fn note_pilot_frames_unsent(&self, n: u64) {
+        self.0.pilot_frames_unsent.fetch_add(n, Ordering::Relaxed);
+    }
+
     /// A point-in-time copy for the sidecar and the periodic log line.
     pub fn snapshot(&self) -> AuxCountersSnapshot {
         let c = &self.0;
@@ -60,6 +66,10 @@ impl AuxCounters {
             pilot_state_subscriber_dropped: c
                 .pilot_state_subscriber_dropped
                 .load(Ordering::Relaxed),
+            detections: c.detections.load(Ordering::Relaxed),
+            detections_undecodable: c.detections_undecodable.load(Ordering::Relaxed),
+            detections_undelivered: c.detections_undelivered.load(Ordering::Relaxed),
+            pilot_frames_unsent: c.pilot_frames_unsent.load(Ordering::Relaxed),
             provisional_dropped: c.provisional_dropped.load(Ordering::Relaxed),
             recv_errors: c.recv_errors.load(Ordering::Relaxed),
             bind_failures: c.bind_failures.load(Ordering::Relaxed),
@@ -105,6 +115,7 @@ impl AuxCountersSnapshot {
             + self.app_stream
             + self.app_command_unexpected
             + self.pilot_state
+            + self.detections
             + self.provisional_dropped
     }
 }

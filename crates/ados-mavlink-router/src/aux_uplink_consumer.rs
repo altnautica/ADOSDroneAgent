@@ -16,6 +16,15 @@
 //! batches a client's outbound bytes for the same packet-rate reason, so
 //! frames are split on the header-derived boundary before injection.
 //!
+//! ## Only what is addressed to this drone moves it
+//!
+//! Every drone on the radio channel hears the uplink, and a MAVLink system id does
+//! not say which of them is meant: several may use the same one. A command, a
+//! stick frame or a pilot request is obeyed only on [`AuxChannel::ToDrone`], with
+//! this drone's own [`DroneAddress`]. The shared MAVLink channel carries the four
+//! messages meant for everyone and nothing else. A sender that still puts commands
+//! there is told so, in a STATUSTEXT its operator sees.
+//!
 //! ## Decode failures are not all alike
 //!
 //! The lane is a shared, general-purpose application channel, so a datagram
@@ -26,8 +35,8 @@
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use ados_protocol::aux_egress::AuxEgress;
 use ados_protocol::aux_mux::{self, AuxChannel, AuxDecodeError};
@@ -87,16 +96,19 @@ struct CountersInner {
     mavlink_write_timeouts: AtomicU64,
     /// FC-bound frames addressed to another aircraft's system id and dropped.
     ///
-    /// The ground station transmits the uplink once for the whole fleet, so
-    /// every drone hears every operator command. A frame whose `target_system`
-    /// is neither broadcast (0) nor this drone's own flight controller is for
-    /// a different aircraft; handing it to this FC is how one ARM became an
-    /// ARM on every drone that shared the system id.
+    /// They carried this drone's address, so this counts frames for an id its
+    /// autopilot has left.
     mavlink_foreign_target_dropped: AtomicU64,
     /// FC-bound frames with a non-broadcast `target_system` dropped because
     /// this drone has not yet latched its flight controller's system id from a
     /// HEARTBEAT. Without that id the frame cannot be proven to be ours.
     mavlink_target_unknown_dropped: AtomicU64,
+    /// Command frames that came without a drone's address, on the channels every
+    /// drone hears. Nobody obeys them: a sender that does this is older than the
+    /// addressed channel ([`AuxChannel::ToDrone`]).
+    unaddressed_dropped: AtomicU64,
+    /// When the sender of such frames was last told.
+    old_sender_told: Mutex<Option<Instant>>,
     decode_foreign: AtomicU64,
     decode_damaged: AtomicU64,
     non_mavlink_channel: AtomicU64,
@@ -135,6 +147,9 @@ struct CountersInner {
     /// own. A drone whose accepted count stays 0 while this climbs is simply
     /// not the slot the ground station is measuring.
     link_feedback_not_for_us: AtomicU64,
+    /// Datagrams addressed to another drone. Normal and expected:
+    /// every drone hears the one uplink and keeps only its own.
+    datagrams_for_other_drones: AtomicU64,
     /// Responses abandoned because the process-wide send slot did not free up
     /// inside the ground's call bound. Non-zero means concurrent relay traffic
     /// is queueing deeper than the uplink can drain, which is a capacity
@@ -195,6 +210,7 @@ pub struct AuxUplinkConsumerSnapshot {
     pub mavlink_write_timeouts: u64,
     pub mavlink_foreign_target_dropped: u64,
     pub mavlink_target_unknown_dropped: u64,
+    pub unaddressed_dropped: u64,
     pub decode_foreign: u64,
     pub decode_damaged: u64,
     pub non_mavlink_channel: u64,
@@ -206,6 +222,7 @@ pub struct AuxUplinkConsumerSnapshot {
     pub link_feedback_undecodable: u64,
     pub link_feedback_write_errors: u64,
     pub link_feedback_not_for_us: u64,
+    pub datagrams_for_other_drones: u64,
     pub rpc_requests_shed: u64,
     pub rpc_response_abandoned: u64,
     pub rpc_requests_duplicate: u64,
@@ -235,6 +252,7 @@ impl AuxUplinkConsumerCounters {
             mavlink_target_unknown_dropped: c
                 .mavlink_target_unknown_dropped
                 .load(Ordering::Relaxed),
+            unaddressed_dropped: c.unaddressed_dropped.load(Ordering::Relaxed),
             decode_foreign: c.decode_foreign.load(Ordering::Relaxed),
             decode_damaged: c.decode_damaged.load(Ordering::Relaxed),
             non_mavlink_channel: c.non_mavlink_channel.load(Ordering::Relaxed),
@@ -246,6 +264,7 @@ impl AuxUplinkConsumerCounters {
             link_feedback_undecodable: c.link_feedback_undecodable.load(Ordering::Relaxed),
             link_feedback_write_errors: c.link_feedback_write_errors.load(Ordering::Relaxed),
             link_feedback_not_for_us: c.link_feedback_not_for_us.load(Ordering::Relaxed),
+            datagrams_for_other_drones: c.datagrams_for_other_drones.load(Ordering::Relaxed),
             rpc_requests_shed: c.rpc_requests_shed.load(Ordering::Relaxed),
             rpc_response_abandoned: c.rpc_response_abandoned.load(Ordering::Relaxed),
             rpc_requests_duplicate: c.rpc_requests_duplicate.load(Ordering::Relaxed),
@@ -402,12 +421,15 @@ pub struct UplinkDeps {
     pub fc: Arc<FcConnection>,
     pub egress: Option<Arc<AuxEgress>>,
     pub own_device_id: Arc<str>,
+    pub own_address: OwnAddress,
     pub dedupe: Arc<RequestDedupe>,
     pub config_tunnel: Option<Arc<ados_protocol::config_tunnel_ingest::ConfigTunnelIngest>>,
 }
 
 mod dispatch;
+mod own_address;
 use dispatch::*;
+pub use own_address::OwnAddress;
 
 #[cfg(test)]
 mod tests;

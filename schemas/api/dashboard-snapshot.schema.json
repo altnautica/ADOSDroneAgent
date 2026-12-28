@@ -89,6 +89,13 @@
             "null"
           ]
         },
+        "system_id_note": {
+          "description": "How far the autopilot is with the system id of its fleet slot; null when\nthere is nothing to know.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "vehicle": {
           "type": [
             "string",
@@ -116,7 +123,8 @@
         "fc_port",
         "fc_baud",
         "connected",
-        "last_heartbeat"
+        "last_heartbeat",
+        "system_id_note"
       ],
       "type": "object"
     },

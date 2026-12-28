@@ -63,9 +63,10 @@ pub(crate) use telemetry::*;
 /// mavlink_alive / heartbeat_age_s / fc_source / fc_link_hint). set. `batteries` is the per-pack
 /// BATTERY_STATUS list the battery engine reads and `/api/v1/battery` serves; the telemetry shape
 /// keeps its single-pack `battery` block. `fc_frames_decoded` is the cumulative FC frame counter
-/// the supervisor judges the router's work on. `fc_device` is the canonical
+/// the supervisor judges the router's work on. `fc_client_use` says when somebody last used the FC,
+/// for a restart of it that must not get in the way. `fc_device` is the canonical
 /// serial path of the FC link, read alongside `fc_port`.
-const IPC_ONLY_KEYS: [&str; 16] = [
+const IPC_ONLY_KEYS: [&str; 17] = [
     "fc_connected",
     "fc_port",
     "fc_device",
@@ -81,6 +82,7 @@ const IPC_ONLY_KEYS: [&str; 16] = [
     "fc_msp_armed",
     "fc_firmware",
     "fc_frames_decoded",
+    "fc_client_use",
     "batteries",
 ];
 
@@ -128,8 +130,8 @@ const IPC_ONLY_KEYS: [&str; 16] = [
 /// intervened" at exactly the moment something has.
 ///
 /// `uplink_blocked_sysid_conflict` is the ground station's count of operator
-/// frames it held because two linked aircraft share the system id they were
-/// addressed to, and `uplink_blocked_standby` its count of operator frames it
+/// frames it refused because the system id they name is not the one aircraft's
+/// they can be for (two may use the same one), and `uplink_blocked_standby` its count of operator frames it
 /// refused while a phone held the fleet's uplink. A ground station never
 /// decodes a HEARTBEAT of its own, so the gate would otherwise blank the one
 /// number that explains why a command did not go out.
@@ -160,8 +162,11 @@ const IPC_ONLY_KEYS: [&str; 16] = [
 /// own commands it never acknowledged; both matter most while the FC link is
 /// failing.
 ///
+/// `fleet_lan` is the ground station's own tally of its hotspot MAVLink links,
+/// one per drone: which are up and the commands that never left on them.
+///
 /// Disjoint from [`IPC_ONLY_KEYS`] by construction; a test pins that.
-const AGENT_DIAGNOSTIC_KEYS: [&str; 31] = [
+const AGENT_DIAGNOSTIC_KEYS: [&str; 32] = [
     "agent_commands_unsigned_rejected_risk",
     "agent_signing",
     "aux_mavlink_tee",
@@ -171,6 +176,7 @@ const AGENT_DIAGNOSTIC_KEYS: [&str; 31] = [
     "client_frames_undelivered",
     "fc_command_acks_missing",
     "fc_reachable",
+    "fleet_lan",
     "injector_arbitration",
     "ipc_mavlink_drops",
     "ipc_state_drops",
@@ -191,7 +197,7 @@ const AGENT_DIAGNOSTIC_KEYS: [&str; 31] = [
     "swarm_precedence",
     "uplink_blocked_standby",
     "uplink_blocked_sysid_conflict",
-    "video_profile",
+    "video_tier",
     "visor_flight_frames_dropped",
 ];
 
@@ -399,10 +405,17 @@ pub async fn get_status(State(state): State<AppState>) -> Json<AgentStatus> {
 
 /// `GET /api/telemetry` → the vehicle-state dict from the live snapshot, with the
 /// four runtime-only extras stripped. An absent snapshot (no state has arrived
-/// yet) returns `{}`.
+/// yet) returns `{}`. While the autopilot takes the system id of its fleet slot,
+/// `system_id_note` says how far that is.
 pub async fn get_telemetry(State(state): State<AppState>) -> Json<Value> {
-    let snapshot = state.state.snapshot();
-    Json(project_telemetry(snapshot))
+    let mut telemetry = project_telemetry(state.state.snapshot());
+    if let (Some(fields), Some(note)) = (
+        telemetry.as_object_mut(),
+        super::fc_identity::recorded_note(&state.paths.run_dir),
+    ) {
+        fields.insert("system_id_note".into(), note.into());
+    }
+    Json(telemetry)
 }
 
 /// Build the `health` block from merged hardware signals: `{cpu_percent, memory_percent, disk_percent,

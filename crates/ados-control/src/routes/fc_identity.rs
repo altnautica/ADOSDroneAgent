@@ -1,47 +1,56 @@
 //! Give this aircraft a MAVLink identity of its own.
 //!
-//! ## What this closes
+//! ## What it is for
 //!
-//! Two flight controllers on the shipped default system id are ONE vehicle to a
-//! ground station, and a command addressed to that id is accepted by both — an
-//! operator commanding one aircraft is commanding two. The ground station can
-//! now SEE that collision, and the rule for what each aircraft should carry is
-//! settled in `ados_groundlink::fleet_identity_policy`. This is the part that
-//! acts on it.
+//! Autopilots leave the factory on the same system id. This station's own
+//! screens and Mission Control name a drone by its device id and tell two on one
+//! id apart, but a third-party ground station knows a drone by that number alone
+//! and is refused while several use it. The rule for what each aircraft should
+//! carry is settled in `ados_groundlink::fleet_identity_policy`. This is the part
+//! that acts on it.
 //!
-//! ## Why it ships switched off
+//! ## When it writes
 //!
-//! Acting means writing the system-id parameter (`SYSID_THISMAV`, or
-//! `MAV_SYSID` on ArduPilot 4.7+) to the autopilot, and on the firmware
-//! we target that does not take effect until the autopilot reboots. So the
-//! whole feature is one config flag away from doing nothing, and the flag is
-//! off. That is not caution for its own sake: nobody has yet watched this run
-//! against a real airframe, and an autopilot reboot is not a thing to discover
-//! the edges of in the field.
+//! Acting means writing the autopilot's system-id parameter (`SYSID_THISMAV`,
+//! `MAV_SYSID` on ArduPilot 4.7+, `MAV_SYS_ID` on PX4). The switch is
+//! `mavlink.adopt_slot_system_id`, off by default: a drone that is in no fleet
+//! keeps the id its owner gave it. Joining a ground station's fleet turns it on,
+//! unless the operator set it either way.
 //!
 //! A reconciler ([`spawn_reconciler`]) evaluates the decision every
 //! [`IDENTITY_RECONCILE_INTERVAL`] whether or not the write is allowed, and
 //! records the outcome in `/run/ados/fc-identity.json`, so an operator can see
-//! what would happen before letting it happen. It writes only when the flag is
+//! what would happen before letting it happen. It writes only when the switch is
 //! on and the vehicle is not treated as armed, through the same PARAM_SET path
 //! the parameter route uses. It is the only writer of the identity parameter:
 //! the REST parameter route refuses it.
 //!
-//! ## Why it never reboots the autopilot itself
+//! ## When the id applies
 //!
-//! It writes the parameter and says a reboot is required. It does not command
-//! one. A parameter write is reversible by another write; a reboot is a
-//! discontinuity in a vehicle's control, and choosing its moment belongs to
-//! whoever can see the aircraft.
+//! Either firmware takes the new id at its next start, so a restart is due until
+//! the autopilot's HEARTBEAT carries it. In a fleet this drone joined, this
+//! restarts the autopilot itself, once and only when nothing can be hurt by it
+//! ([`restart`]). Elsewhere the slot was given by hand, and the restart is left
+//! to whoever did that.
 
-use std::path::Path;
-use std::time::Duration;
+mod restart;
 
-use ados_groundlink::fleet_identity_policy::{decide_identity, IdentityDecision};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use ados_groundlink::fleet_identity_policy::{
+    decide_identity, system_id_for_slot, IdentityDecision,
+};
 use ados_protocol::armed::vehicle_treated_as_armed;
+use ados_protocol::fleet_join::{FleetMembership, MEMBERSHIP_FILE};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use ados_control_core::sidecar::read_object;
 use ados_control_core::state::AppState;
+
+pub use restart::Wait;
+use restart::{Restarter, Step};
 
 /// Version of the `/run/ados/fc-identity.json` sidecar body.
 pub const SIDECAR_VERSION: u32 = 1;
@@ -56,6 +65,13 @@ const SIDECAR_FILE: &str = ados_protocol::paths::FC_IDENTITY_JSON;
 /// steady state must cost nothing on a companion that has flying to do.
 pub const IDENTITY_RECONCILE_INTERVAL: Duration = Duration::from_secs(60);
 
+/// How often while the drone is taking an id.
+const PENDING_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Where the one restart made for an id is recorded, across restarts of this
+/// service and of the computer.
+const RESTART_RECORD: &str = "/var/lib/ados/fc-identity-restart.json";
+
 /// Config key gating the write. Absent or false means observe only.
 const ENABLE_KEY: &[&str] = &["mavlink", "adopt_slot_system_id"];
 
@@ -67,8 +83,8 @@ const SLOT_KEY: &[&str] = &["video", "wfb", "fleet_slot"];
 pub enum IdentityOutcome {
     /// Nothing to do.
     Settled,
-    /// A change is wanted and the write is allowed; the parameter was written
-    /// and the autopilot needs a reboot for it to take effect.
+    /// A change is wanted and the write is allowed; the autopilot stores the
+    /// parameter and needs a reboot for it to take effect.
     Written { target: u8 },
     /// A change is wanted but the write is switched off. Reported so the gap
     /// between what is wanted and what is permitted is visible rather than
@@ -79,8 +95,69 @@ pub enum IdentityOutcome {
     /// Nothing could be decided: no slot, an unusable one, or the autopilot has
     /// not reported its current id.
     Undecided(&'static str),
+    /// The write cannot be made yet: the autopilot is not connected or has not
+    /// listed its parameters.
+    NotReady { target: u8 },
     /// The write was attempted and the autopilot did not take it.
     WriteFailed { target: u8 },
+    /// The parameter was written and the restart for it waits.
+    RestartWaits { target: u8, wait: Wait },
+    /// The autopilot restarts to take the id.
+    Restarting { target: u8 },
+    /// It was restarted and does not use the id.
+    RestartFailed { target: u8 },
+}
+
+impl IdentityOutcome {
+    /// The outcome as the sidecar carries it.
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Settled => "in_sync",
+            Self::Written { .. } => "written",
+            Self::WouldWrite { .. } => "disabled",
+            Self::DeferredArmed { .. } => "deferred_armed",
+            Self::Undecided(_) | Self::NotReady { .. } => "waiting",
+            Self::WriteFailed { .. } => "error",
+            Self::RestartWaits { .. } => "restart_waiting",
+            Self::Restarting { .. } => "restarting",
+            Self::RestartFailed { .. } => "restart_failed",
+        }
+    }
+
+    /// What an operator reads about it; `None` when there is nothing to know.
+    fn note(&self) -> Option<String> {
+        let waits = |target, what| Some(format!("Taking slot number {target}: waits {what}."));
+        match self {
+            Self::Settled | Self::WouldWrite { .. } | Self::Undecided(_) => None,
+            Self::Written { target } => Some(format!(
+                "Switch the autopilot off and on so that it takes slot number {target}."
+            )),
+            Self::DeferredArmed { target } => waits(target, Wait::Armed.text()),
+            Self::NotReady { target } => waits(target, "for the autopilot's parameters"),
+            Self::WriteFailed { target } => Some(format!(
+                "The autopilot did not store slot number {target} as its system id."
+            )),
+            Self::RestartWaits { target, wait } => waits(target, wait.text()),
+            Self::Restarting { target } => Some(format!(
+                "Taking slot number {target}: restarting the autopilot."
+            )),
+            Self::RestartFailed { target } => Some(format!(
+                "The autopilot was restarted and still does not use slot number {target}. \
+                 It will not be restarted again: set its system id by hand."
+            )),
+        }
+    }
+
+    /// Whether the next look should come soon.
+    fn pending(&self) -> bool {
+        matches!(
+            self,
+            Self::DeferredArmed { .. }
+                | Self::NotReady { .. }
+                | Self::RestartWaits { .. }
+                | Self::Restarting { .. }
+        )
+    }
 }
 
 /// Pluck a nested value out of a config document.
@@ -157,9 +234,25 @@ pub fn report(outcome: &IdentityOutcome) {
             target_system_id = target,
             "fc_identity_change_deferred_while_armed"
         ),
+        IdentityOutcome::NotReady { target } => tracing::info!(
+            target_system_id = target,
+            "fc_identity_change_waits_for_the_autopilots_parameters"
+        ),
         IdentityOutcome::Undecided(why) => {
             tracing::debug!(reason = %why, "fc_identity_undecided")
         }
+        IdentityOutcome::RestartWaits { target, wait } => tracing::info!(
+            target_system_id = target,
+            ?wait,
+            "fc_identity_restart_waits"
+        ),
+        IdentityOutcome::Restarting { target } => {
+            tracing::info!(target_system_id = target, "fc_identity_restarting")
+        }
+        IdentityOutcome::RestartFailed { target } => tracing::error!(
+            target_system_id = target,
+            "fc_identity_not_taken_after_restart"
+        ),
         IdentityOutcome::WriteFailed { target } => tracing::error!(
             target_system_id = target,
             "fc_identity_write_refused_by_autopilot"
@@ -169,19 +262,35 @@ pub fn report(outcome: &IdentityOutcome) {
 
 /// Start the identity reconciler on the current runtime.
 ///
-/// Ticks every [`IDENTITY_RECONCILE_INTERVAL`]; each tick decides, writes when
+/// Ticks every [`IDENTITY_RECONCILE_INTERVAL`], and every [`PENDING_INTERVAL`]
+/// while an id is being taken; each tick decides, writes and restarts when
 /// permitted, and records the outcome in `<run_dir>/fc-identity.json`, the same
 /// run directory full status reads it back from.
 pub fn spawn_reconciler(state: AppState) {
     tokio::spawn(async move {
-        let path = state.paths.run_dir.join(SIDECAR_FILE);
-        let mut interval = tokio::time::interval(IDENTITY_RECONCILE_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut reconciler = Reconciler {
+            sidecar: state.paths.run_dir.join(SIDECAR_FILE),
+            membership: MEMBERSHIP_FILE.into(),
+            restarter: Restarter::new(RESTART_RECORD.into()),
+            pending: false,
+        };
         loop {
-            interval.tick().await;
-            reconcile_tick(&state, &path).await;
+            reconciler.tick(&state, Instant::now()).await;
+            let pause = match reconciler.pending {
+                true => PENDING_INTERVAL,
+                false => IDENTITY_RECONCILE_INTERVAL,
+            };
+            tokio::time::sleep(pause).await;
         }
     });
+}
+
+/// What the last tick left for an operator to read, from the sidecar under
+/// `run_dir`.
+pub fn recorded_note(run_dir: &Path) -> Option<String> {
+    let path = run_dir.join(SIDECAR_FILE);
+    let body = read_object(&path, "fc-identity", SystemTime::now())?;
+    Some(body.get("note")?.as_str()?.to_owned())
 }
 
 /// The node config as a JSON value; an absent or unreadable file reads empty,
@@ -193,20 +302,24 @@ fn read_config(path: &Path) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// The system id the autopilot currently carries: the id latched from its
-/// HEARTBEAT on a fresh snapshot, else the cached system-id parameter.
-fn current_system_id(state: &AppState, snapshot: Option<&Value>) -> Option<u8> {
+/// The id latched from the autopilot's HEARTBEAT on a fresh snapshot.
+fn heard_system_id(snapshot: Option<&Value>) -> Option<u8> {
     snapshot
         .and_then(|s| s.get("fc_system_id"))
         .and_then(Value::as_u64)
         .and_then(|v| u8::try_from(v).ok())
         .filter(|&v| v != 0)
-        .or_else(|| {
-            ados_control_core::fc_target::cached_sysid_param(&state.params_path)
-                .1
-                .filter(|v| v.fract() == 0.0 && (1.0..=255.0).contains(v))
-                .map(|v| v as u8)
-        })
+}
+
+/// The system id the autopilot currently carries: the one heard, else the cached
+/// system-id parameter.
+fn current_system_id(state: &AppState, snapshot: Option<&Value>) -> Option<u8> {
+    heard_system_id(snapshot).or_else(|| {
+        ados_control_core::fc_target::cached_sysid_param(&state.params_path)
+            .map(|(_, id)| id)
+            .filter(|v| v.fract() == 0.0 && (1.0..=255.0).contains(v))
+            .map(|v| v as u8)
+    })
 }
 
 /// The system id the decision wants the autopilot to carry, when it has one.
@@ -216,284 +329,136 @@ fn wanted_system_id(outcome: &IdentityOutcome, current: Option<u8>) -> Option<u8
         IdentityOutcome::Written { target }
         | IdentityOutcome::WouldWrite { target }
         | IdentityOutcome::DeferredArmed { target }
+        | IdentityOutcome::NotReady { target }
+        | IdentityOutcome::RestartWaits { target, .. }
+        | IdentityOutcome::Restarting { target }
+        | IdentityOutcome::RestartFailed { target }
         | IdentityOutcome::WriteFailed { target } => Some(*target),
         IdentityOutcome::Undecided(_) => None,
     }
 }
 
-/// Run one reconcile tick and record its outcome in the sidecar at `path`.
-/// Returns the recorded body.
-async fn reconcile_tick(state: &AppState, path: &Path) -> Value {
-    let cfg = read_config(&state.pairing_paths.config);
-    let enabled = write_enabled(&cfg);
-    let snapshot_at = state.state.snapshot_at();
-    let armed = vehicle_treated_as_armed(snapshot_at.clone());
-    let current = current_system_id(state, snapshot_at.as_ref().map(|(_, v)| v));
+/// Write `target` to the autopilot under the name its own parameter list gives
+/// the system id. One that stores it already is not written again: it only has
+/// to restart.
+async fn write_identity(state: &AppState, target: u8) -> IdentityOutcome {
+    let stored = ados_control_core::fc_target::cached_sysid_param(&state.params_path);
+    let Some((param, value)) = stored else {
+        return IdentityOutcome::NotReady { target };
+    };
+    if value == f64::from(target) {
+        return IdentityOutcome::Written { target };
+    }
+    let sent =
+        ados_control_flight::routes::params_write::send_param_set(state, param, f64::from(target));
+    match sent.await {
+        Ok((true, _)) => IdentityOutcome::Written { target },
+        // The parameter's type is not listed yet, or the link is down.
+        Err(refused)
+            if matches!(
+                refused.status(),
+                StatusCode::CONFLICT | StatusCode::SERVICE_UNAVAILABLE
+            ) =>
+        {
+            IdentityOutcome::NotReady { target }
+        }
+        Ok((false, _)) | Err(_) => IdentityOutcome::WriteFailed { target },
+    }
+}
 
-    let decided = decide_tick(&cfg, current, armed);
-    let wanted = wanted_system_id(&decided, current);
-    let (outcome, label) = if !enabled {
-        (decided, "disabled")
-    } else if armed {
-        (decided, "deferred_armed")
-    } else {
-        match decided {
-            IdentityOutcome::Settled => (IdentityOutcome::Settled, "in_sync"),
-            IdentityOutcome::Written { target } => {
-                // Write whichever spelling this firmware's cache holds.
-                let (param, _) =
-                    ados_control_core::fc_target::cached_sysid_param(&state.params_path);
-                match ados_control_flight::routes::params_write::send_param_set(
-                    state,
-                    param,
-                    f64::from(target),
-                )
-                .await
-                {
-                    Ok((true, _)) => (IdentityOutcome::Written { target }, "written"),
-                    Ok((false, _)) | Err(_) => (IdentityOutcome::WriteFailed { target }, "error"),
+struct Reconciler {
+    sidecar: PathBuf,
+    /// The fleet this drone joined.
+    membership: PathBuf,
+    restarter: Restarter,
+    /// The last tick left an id on its way.
+    pending: bool,
+}
+
+impl Reconciler {
+    /// Take `target`: write it, and in a joined fleet restart the autopilot for
+    /// it.
+    async fn take(&mut self, state: &AppState, target: u8, now: Instant) -> IdentityOutcome {
+        // An id a restart did not bring is not written again either: something
+        // on the autopilot sets it back.
+        let step = match self.restarter.attempt(target, now) {
+            Some(step) => step,
+            None => match write_identity(state, target).await {
+                IdentityOutcome::Written { .. } if self.joined_on(target) => {
+                    self.restarter.restart(state, target, now).await
+                }
+                other => return other,
+            },
+        };
+        match step {
+            Step::Waits(wait) => IdentityOutcome::RestartWaits { target, wait },
+            Step::Restarting => IdentityOutcome::Restarting { target },
+            Step::Failed => IdentityOutcome::RestartFailed { target },
+        }
+    }
+
+    /// Whether the slot behind `target` came with a fleet this drone joined.
+    fn joined_on(&self, target: u8) -> bool {
+        FleetMembership::load(&self.membership)
+            .is_some_and(|fleet| system_id_for_slot(fleet.slot) == Some(target))
+    }
+
+    /// Run one reconcile tick and record its outcome in the sidecar. Returns the
+    /// recorded body.
+    async fn tick(&mut self, state: &AppState, now: Instant) -> Value {
+        let cfg = read_config(&state.pairing_paths.config);
+        let enabled = write_enabled(&cfg);
+        let snapshot_at = state.state.snapshot_at();
+        let armed = vehicle_treated_as_armed(snapshot_at.clone());
+        let snapshot = snapshot_at.as_ref().map(|(_, v)| v);
+        let current = current_system_id(state, snapshot);
+        self.restarter.note_armed(armed, now);
+        let wanted_here = configured_slot(&cfg).and_then(system_id_for_slot);
+        if wanted_here.is_some() && heard_system_id(snapshot) == wanted_here {
+            self.restarter.arrived();
+        }
+
+        let decided = decide_tick(&cfg, current, armed);
+        let wanted = wanted_system_id(&decided, current);
+        let outcome = match (decided, wanted_here) {
+            // Its link is down while it restarts, which reads as armed or as the
+            // stored number.
+            (decided, Some(target)) if enabled && heard_system_id(snapshot) != Some(target) => {
+                match (self.restarter.attempt(target, now), decided) {
+                    (Some(Step::Restarting), _) => IdentityOutcome::Restarting { target },
+                    (_, IdentityOutcome::Written { target }) => self.take(state, target, now).await,
+                    (_, other) => other,
                 }
             }
-            other => (other, "error"),
-        }
-    };
-    report(&outcome);
+            (decided, _) => decided,
+        };
+        let label = if enabled { outcome.label() } else { "disabled" };
+        self.pending = enabled && outcome.pending();
+        report(&outcome);
 
-    let body = json!({
-        "version": SIDECAR_VERSION,
-        "enabled": enabled,
-        "outcome": label,
-        "wanted_system_id": wanted,
-        "current_system_id": current,
-        "at_ms": std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0),
-    });
-    match serde_json::to_vec(&body) {
-        Ok(bytes) => {
-            if let Err(e) = ados_protocol::sidecar::write_durable(path, &bytes) {
-                tracing::warn!(path = %path.display(), error = %e, "fc_identity_sidecar_write_failed");
+        let body = json!({
+            "version": SIDECAR_VERSION,
+            "enabled": enabled,
+            "outcome": label,
+            "wanted_system_id": wanted,
+            "current_system_id": current,
+            "note": outcome.note().filter(|_| enabled),
+            "at_ms": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+        });
+        match serde_json::to_vec(&body) {
+            Ok(bytes) => {
+                if let Err(e) = ados_protocol::sidecar::write_durable(&self.sidecar, &bytes) {
+                    tracing::warn!(path = %self.sidecar.display(), error = %e, "fc_identity_sidecar_write_failed");
+                }
             }
+            Err(e) => tracing::warn!(error = %e, "fc_identity_sidecar_encode_failed"),
         }
-        Err(e) => tracing::warn!(error = %e, "fc_identity_sidecar_encode_failed"),
+        body
     }
-    body
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn cfg(slot: u64, enabled: bool) -> Value {
-        json!({
-            "video": { "wfb": { "fleet_slot": slot } },
-            "mavlink": { "adopt_slot_system_id": enabled },
-        })
-    }
-
-    #[test]
-    fn writes_are_off_unless_switched_on() {
-        // The default has to be off: acting means rebooting an autopilot, and
-        // nobody has watched this run against a real airframe yet.
-        assert!(!write_enabled(&json!({})));
-        assert!(!write_enabled(&json!({"mavlink": {}})));
-        assert!(!write_enabled(&cfg(2, false)));
-        assert!(write_enabled(&cfg(2, true)));
-    }
-
-    #[test]
-    fn an_unset_slot_reads_as_absent_not_as_slot_zero() {
-        // Zero is what the config ships with, and zero is not issuable.
-        assert_eq!(configured_slot(&json!({})), None);
-        assert_eq!(configured_slot(&cfg(0, true)), None);
-        assert_eq!(configured_slot(&cfg(3, true)), Some(3));
-    }
-
-    #[test]
-    fn a_change_is_reported_even_when_the_write_is_off() {
-        // The reason the decision runs while switched off: an operator can see
-        // what it would do before letting it.
-        assert_eq!(
-            decide_tick(&cfg(2, false), Some(1), false),
-            IdentityOutcome::WouldWrite { target: 2 }
-        );
-    }
-
-    #[test]
-    fn a_change_is_performed_once_the_write_is_on() {
-        assert_eq!(
-            decide_tick(&cfg(2, true), Some(1), false),
-            IdentityOutcome::Written { target: 2 }
-        );
-    }
-
-    #[test]
-    fn an_armed_aircraft_is_deferred_even_with_writes_enabled() {
-        // The safety rule outranks the operator's switch: the change needs a
-        // reboot, and the motors are live.
-        assert_eq!(
-            decide_tick(&cfg(2, true), Some(1), true),
-            IdentityOutcome::DeferredArmed { target: 2 }
-        );
-    }
-
-    #[test]
-    fn an_aircraft_already_correct_is_silent_in_every_configuration() {
-        for enabled in [false, true] {
-            for armed in [false, true] {
-                assert_eq!(
-                    decide_tick(&cfg(2, enabled), Some(2), armed),
-                    IdentityOutcome::Settled,
-                    "enabled={enabled} armed={armed}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn an_unknown_current_identity_decides_nothing() {
-        // Writing without knowing the present value would mean rebooting an
-        // autopilot to change something that may already be right.
-        assert!(matches!(
-            decide_tick(&cfg(2, true), None, false),
-            IdentityOutcome::Undecided(_)
-        ));
-    }
-
-    #[test]
-    fn an_aircraft_with_no_slot_decides_nothing_even_with_writes_on() {
-        assert!(matches!(
-            decide_tick(&cfg(0, true), Some(1), false),
-            IdentityOutcome::Undecided(_)
-        ));
-    }
-
-    #[test]
-    fn reporting_every_outcome_is_infallible() {
-        // The reporter runs on a loop that must not be the thing that dies.
-        for o in [
-            IdentityOutcome::Settled,
-            IdentityOutcome::Written { target: 2 },
-            IdentityOutcome::WouldWrite { target: 2 },
-            IdentityOutcome::DeferredArmed { target: 2 },
-            IdentityOutcome::Undecided("x"),
-            IdentityOutcome::WriteFailed { target: 2 },
-        ] {
-            report(&o);
-        }
-    }
-
-    /// An `AppState` under `dir` whose config carries slot 2 and the write
-    /// flag `enabled`; the MAVLink socket is absent, so any PARAM_SET attempt
-    /// would surface as an `error` outcome.
-    fn state_with_config(dir: &std::path::Path, enabled: bool) -> AppState {
-        use ados_control_core::auth::PairingState;
-        use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
-        use ados_control_core::state::PairingPaths;
-        use std::sync::Arc;
-        let config = dir.join("config.yaml");
-        std::fs::write(
-            &config,
-            format!(
-                "video:\n  wfb:\n    fleet_slot: 2\nmavlink:\n  adopt_slot_system_id: {enabled}\n"
-            ),
-        )
-        .unwrap();
-        let pairing_paths = PairingPaths {
-            config,
-            pairing_json: dir.join("pairing.json"),
-            wfb_key_dir: dir.join("wfb"),
-            bind_state: dir.join("bind-state.json"),
-            profile_conf: dir.join("profile.conf"),
-            mesh_role: dir.join("mesh-role"),
-            relay_secret: dir.join("relay-peer-secret"),
-        };
-        AppState::new(
-            Arc::new(PairingState::with_path(dir.join("pairing.json"))),
-            StateIpcClient::disconnected(),
-            MavlinkIpcClient::new(dir.join("absent-mavlink.sock")),
-            LogdQueryClient::new(dir.join("absent-logd.sock")),
-            dir.join("board.json"),
-            pairing_paths,
-            Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
-                dir.join("dashboard-pin.json"),
-            )),
-            Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
-                dir.join("mcp-token.json"),
-            )),
-        )
-        .with_params_path(dir.join("params.json"))
-    }
-
-    fn read_sidecar(path: &std::path::Path) -> Value {
-        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
-    }
-
-    #[tokio::test]
-    async fn reconciler_defers_while_armed_and_writes_sidecar() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = state_with_config(dir.path(), true);
-        state.state.set_snapshot_for_test(json!({
-            "armed": true,
-            "fc_connected": true,
-            "fc_system_id": 1,
-            "fc_component_id": 1,
-        }));
-        let path = dir.path().join("fc-identity.json");
-        let body = reconcile_tick(&state, &path).await;
-        assert_eq!(
-            body["outcome"], "deferred_armed",
-            "no PARAM_SET while armed"
-        );
-        let on_disk = read_sidecar(&path);
-        assert_eq!(on_disk["version"], SIDECAR_VERSION);
-        assert_eq!(on_disk["enabled"], true);
-        assert_eq!(on_disk["outcome"], "deferred_armed");
-        assert_eq!(on_disk["wanted_system_id"], 2);
-        assert_eq!(on_disk["current_system_id"], 1);
-        assert!(on_disk["at_ms"].as_u64().unwrap() > 0);
-    }
-
-    #[tokio::test]
-    async fn disabled_flag_reports_disabled() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = state_with_config(dir.path(), false);
-        state.state.set_snapshot_for_test(json!({
-            "armed": false,
-            "fc_system_id": 1,
-            "fc_component_id": 1,
-        }));
-        let path = dir.path().join("fc-identity.json");
-        reconcile_tick(&state, &path).await;
-        let on_disk = read_sidecar(&path);
-        assert_eq!(on_disk["enabled"], false);
-        assert_eq!(on_disk["outcome"], "disabled");
-        assert_eq!(on_disk["wanted_system_id"], 2);
-    }
-
-    #[tokio::test]
-    async fn an_unknown_identity_reports_null_rather_than_a_guess() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = state_with_config(dir.path(), false);
-        let path = dir.path().join("fc-identity.json");
-        reconcile_tick(&state, &path).await;
-        let on_disk = read_sidecar(&path);
-        assert_eq!(on_disk["current_system_id"], Value::Null);
-        assert_eq!(on_disk["wanted_system_id"], Value::Null);
-    }
-
-    #[tokio::test]
-    async fn cached_system_id_is_read_under_either_firmware_spelling() {
-        for name in ados_control_core::fc_target::SYSID_PARAMS {
-            let dir = tempfile::tempdir().unwrap();
-            let state = state_with_config(dir.path(), false);
-            let cache = json!({ name: { "value": 1 } }).to_string();
-            std::fs::write(dir.path().join("params.json"), cache).unwrap();
-            let path = dir.path().join("fc-identity.json");
-            reconcile_tick(&state, &path).await;
-            assert_eq!(read_sidecar(&path)["current_system_id"], 1, "{name}");
-        }
-    }
-}
+mod tests;

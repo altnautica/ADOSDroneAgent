@@ -208,7 +208,7 @@ async fn uplink(aux_enable: bool) -> (AuxCmdState, tokio::net::UdpSocket) {
     let wire = tokio::net::UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
     let port = wire.local_addr().unwrap().port();
     let (tx, _) = broadcast::channel(16);
-    let state = AuxCmdState::ground(port, aux_enable, tx).await.unwrap();
+    let state = AuxCmdState::ground(AuxEgress::direct(port), port, aux_enable, tx);
     (state, wire)
 }
 

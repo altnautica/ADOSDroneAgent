@@ -18,6 +18,8 @@ ados-control-core = { path = "../ados-control-core" }
 # writes to the MAVLink socket is byte-identical to one the router would have
 # written.
 ados-protocol = { workspace = true, features = ["mavlink"] }
+# Which drone a ground station's own controls fly.
+ados-link-model = { workspace = true }
 # The vision model cache behind the `/api/vision/models*` routes.
 ados-vision-models = { path = "../ados-vision-models" }
 parking_lot = { workspace = true }

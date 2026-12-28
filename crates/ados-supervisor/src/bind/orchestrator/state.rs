@@ -35,8 +35,8 @@ impl BindOrchestrator {
             self.pm.try_restart("ados-video.service").await;
         }
         // A bind attempt cycles the adapter's monitor mode, and a ground-station
-        // bind rewrites the shared key file the swarm bus derives its key from
-        // (the keygen replaced it; the settle above put it back unless the new
+        // bind that generated a key rewrote the shared key file the swarm bus
+        // derives its key from (the settle above put it back unless the new
         // pair went live). Restart it with the radio so it is back on the
         // live adapter and the key on disk — if it is running; a stopped bus
         // stays stopped.

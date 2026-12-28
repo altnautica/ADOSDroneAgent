@@ -84,7 +84,7 @@ impl Member {
             guided: true,
             emergency: false,
             gps_ok: true,
-            hero: false,
+            full_video: false,
             mode_precedence: ModePrecedence::Hold,
             behaviour: SwarmMode::Hold,
             table_hash: None,

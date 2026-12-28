@@ -1,21 +1,98 @@
 {
   "$defs": {
-    "ApView": {
-      "description": "The AP leg of the aggregate network view.",
+    "ApRadio": {
+      "description": "One radio of the hotspot. `id`, `match` and the four settings are the ones a\n`PUT .../network/ap` takes, so a client can send a row back changed.",
       "properties": {
-        "channel": {
-          "description": "The AP channel; `null` beside `configError`.",
-          "format": "int64",
+        "bssid": {
+          "description": "The address its clients know it by; `null` without an adapter.",
           "type": [
-            "integer",
+            "string",
             "null"
           ]
         },
+        "channel": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clients": {
+          "description": "The clients on it, by MAC address; `null` when it is not on the air or\ncould not be asked.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why it is not on the air, in words an operator can act on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "iface": {
+          "description": "The interface it runs on; `null` without an adapter.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "match": {
+          "description": "The adapter it is tied to, by MAC address or USB port; empty is\nautomatic.",
+          "type": "string"
+        },
+        "max_stations": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "standard": {
+          "description": "`n`, `ac` or `ax`.",
+          "type": "string"
+        },
+        "up": {
+          "type": "boolean"
+        },
+        "width_mhz": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bssid",
+        "channel",
+        "clients",
+        "error",
+        "id",
+        "iface",
+        "match",
+        "max_stations",
+        "standard",
+        "up",
+        "width_mhz"
+      ],
+      "type": "object"
+    },
+    "ApView": {
+      "description": "The AP leg of the aggregate network view.",
+      "properties": {
         "client_uplink_active": {
-          "description": "The guard's client-uplink flag, passed through; `null` when absent."
+          "description": "Whether any Wi-Fi radio is joined to a network as a client; `null` while\nthe network service does not answer.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "connected_clients": {
-          "description": "The associated station MACs while the AP runs.",
+          "description": "Every client on any radio, by MAC address.",
           "items": {
             "type": "string"
           },
@@ -29,52 +106,77 @@
           ]
         },
         "gateway": {
-          "description": "The AP gateway while the AP runs, else `null`.",
+          "description": "The ground station's address on its hotspot while a radio is on the air,\nelse `null`.",
           "type": [
             "string",
             "null"
           ]
         },
-        "interface": {
-          "description": "The resolved AP interface; `null` beside `configError`.",
+        "pending": {
+          "description": "A change of channel that waits until no drone is armed, in words for the\noperator.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "radios": {
+          "items": {
+            "$ref": "#/$defs/ApRadio"
+          },
+          "type": "array"
         },
         "running": {
-          "description": "Whether the hostapd unit runs; `null` when the probe got no answer.",
+          "description": "Whether at least one radio says it is on the air; `null` when the network\nservice does not answer.",
           "type": [
             "boolean",
             "null"
           ]
         },
         "ssid": {
-          "description": "The resolved SSID; `null` beside `configError`.",
+          "description": "The name every radio broadcasts, or will once the hotspot is on.",
           "type": [
             "string",
             "null"
           ]
         },
         "standdown_reason": {
-          "description": "`unknown` when the guard has not reported.",
+          "description": "`unknown` while the network service does not answer.",
           "type": "string"
         },
         "standing_down": {
+          "description": "The hotspot is down because the node's only Wi-Fi radio is joined to a\nnetwork.",
           "type": "boolean"
         },
+        "warnings": {
+          "description": "What the operator should know about the channels in use.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "wifi_phy_count": {
-          "description": "The guard's Wi-Fi phy count, passed through; `null` when absent."
+          "description": "Wi-Fi radios on the node, the long-range one not counted; `null` while\nthe network service does not answer.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
-        "channel",
+        "client_uplink_active",
         "connected_clients",
         "enabled",
         "gateway",
-        "interface",
+        "pending",
+        "radios",
         "running",
-        "ssid"
+        "ssid",
+        "standdown_reason",
+        "standing_down",
+        "warnings",
+        "wifi_phy_count"
       ],
       "type": "object"
     },

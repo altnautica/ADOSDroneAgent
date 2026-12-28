@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::connection::status::steady_now;
-use crate::connection::stick_latch::Caller;
+use crate::connection::stick_latch::{Caller, Vehicle};
 
 impl FcConnection {
     /// Write raw bytes toward the flight controller on behalf of a connected
@@ -136,6 +136,7 @@ impl FcConnection {
             return false;
         }
         let data: &[u8] = &admitted;
+        self.client_use.sent(data, std::time::Instant::now());
         // The operator's shared position (`FOLLOW_TARGET`) was judged for the
         // plugin bus where it entered; it reaches neither the flight controller
         // nor the aux uplink unless the operator opted the FC in for its own
@@ -191,7 +192,16 @@ impl FcConnection {
             data
         } else {
             let local = self.learned_fc_identity().is_some();
-            latched = self.sticks.admit(data, caller.link, local, steady_now());
+            let fleet = if local { None } else { self.fleet().await };
+            let vehicle = |system_id| {
+                let named = || fleet.as_ref()?.only_user(system_id);
+                match (local, caller.drone.or_else(named)) {
+                    (true, _) => Vehicle::Local,
+                    (false, Some(drone)) => Vehicle::Drone(drone),
+                    (false, None) => Vehicle::System(system_id),
+                }
+            };
+            latched = self.sticks.admit(data, caller.link, vehicle, steady_now());
             if latched.is_empty() && !data.is_empty() {
                 return true;
             }
@@ -245,7 +255,7 @@ impl FcConnection {
                 }
                 ClientOrigin::Trusted => {}
             }
-            return uplink.send(data);
+            return uplink.send(data, caller.drone);
         }
         false
     }

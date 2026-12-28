@@ -14,6 +14,11 @@ export function linkMeasured(link: GsStatus["link"] | null | undefined): boolean
   return link.packets_received > 0;
 }
 
+/** Whether this station's radio is ready and only the first drone is missing. */
+export function stripAwaitingDrone(status: GsStatus | null | undefined): boolean {
+  return status?.paired_drone?.awaiting_drone === true;
+}
+
 /** Paired reads from the bound key, not from whether the drone's id is known:
  *  a key bound before the peer id was learned is still a pair. */
 export function stripPaired(status: GsStatus | null | undefined): boolean {

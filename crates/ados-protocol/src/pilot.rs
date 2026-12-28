@@ -10,6 +10,11 @@
 //! Signs on `axes` (`[roll, pitch, thr, yaw]`, each in `[-1, 1]` with the
 //! surface's mode mapping and deadzone already applied): pitch + is forward,
 //! thr + is climb, yaw + is clockwise, roll + is right.
+//!
+//! An operator's frame may name the drone it is for in `target`, the MAVLink
+//! system id of that drone's autopilot ([`ClientFrame::target`]). A ground
+//! station needs it with more than one drone; a drone's own pilot refuses a
+//! frame that names another.
 
 mod clock;
 mod command;

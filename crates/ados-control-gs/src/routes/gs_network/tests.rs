@@ -1,123 +1,96 @@
+use super::ap::{ap_view_compose, parse_station_dump};
 use super::*;
 
-/// The exact aggregate-view shape the `/network` route returns on a
-/// fresh ground station with no config, no command socket, and no store: the
-/// manager-absent defaults for every leg. The AP leg's running flag is the
-/// live probe, so the fixture composes the static legs over an explicit
-/// not-running AP rather than calling the `systemctl`/`iw` probe.
-#[test]
-fn network_aggregate_default_shape_is_the_golden_fixture() {
-    let cfg = json!({});
-    // The AP leg as composed when the live probe reports the unit down: the
-    // resolved SSID + default channel + default interface, with the gateway +
-    // clients gated off.
-    let ap = ap_view_compose(
-        "ADOS-GS-0000",
-        DEFAULT_AP_CHANNEL,
-        AP_IFACE,
-        false,
-        Some(false),
-        Vec::new(),
-    );
-    let priority = priority_list_from(None);
-    let share = share_uplink_flag(&cfg);
-
-    // Compose the body the way the handler does, for the legs that do not need
-    // async seams (wifi_client / modem / active_uplink degrade independently;
-    // tested separately).
-    let body = json!({
-        "ap": ap,
-        "priority": priority,
-        "share_uplink": share,
-    });
-    let want = json!({
-        "ap": {
-            "enabled": false,
-            "running": false,
-            // An empty config has no device id, so the SSID resolves to the
-            // zero-padded short id, matching the live hostapd manager over a
-            // fresh box (NOT the raw `ADOS-{device_id}` template).
-            "ssid": "ADOS-GS-0000",
-            // The channel is the manager's default (6), never null.
-            "channel": 6,
-            // The interface is the manager's default AP interface, never null.
-            "interface": "wlan0",
-            // The gateway + clients are gated off while the AP is down.
-            "gateway": null,
-            "connected_clients": [],
-        },
-        "priority": ["eth0", "wlan0_client", "wwan0", "usb0"],
-        "share_uplink": false,
-    });
-    assert_eq!(body, want);
-}
-
-#[test]
-fn ap_view_compose_running_shape_carries_gateway_and_clients() {
-    // The live shape the bench observed: a running AP reports enabled +
-    // running true, the resolved SSID, channel, interface, the 192.168.4.1
-    // gateway, and the associated station MAC.
-    let view = json!(ap_view_compose(
-        "ADOS-GS-D9DB",
-        6,
-        "wlan0",
-        true,
-        Some(true),
-        vec!["dc:ea:e7:30:74:a6".to_string()],
-    ));
-    let want = json!({
-        "enabled": true,
-        "running": true,
-        "ssid": "ADOS-GS-D9DB",
-        "channel": 6,
-        "interface": "wlan0",
-        "gateway": "192.168.4.1",
-        "connected_clients": ["dc:ea:e7:30:74:a6"],
-    });
-    assert_eq!(view, want);
-}
-
-/// The switch is the saved setting and `running` is what the radio does: an AP
-/// that is switched on and did not start reads on and not running, and an
-/// unanswered probe leaves only the running state unknown.
-#[test]
-fn the_switch_and_the_running_state_are_reported_apart() {
-    for running in [Some(false), None] {
-        let view = json!(ap_view_compose(
-            "ADOS-GS-ABCD",
-            11,
-            "wlan0",
-            true,
-            running,
-            Vec::new()
-        ));
-        assert_eq!(view["enabled"], json!(true));
-        assert_eq!(view["running"], json!(running));
-        assert_eq!(view["ssid"], json!("ADOS-GS-ABCD"));
-        assert_eq!(view["channel"], json!(11));
-        assert_eq!(view["gateway"], Value::Null);
-        assert_eq!(view["connected_clients"], json!([]));
+fn radio(id: &str, up: bool) -> ados_net::managers::RadioStatus {
+    ados_net::managers::RadioStatus {
+        id: id.into(),
+        selector: String::new(),
+        iface: up.then(|| format!("wlan-{id}")),
+        bssid: up.then(|| "00:c0:ca:00:00:01".into()),
+        channel: 36,
+        width_mhz: 80,
+        standard: "ac".into(),
+        max_stations: 15,
+        up,
+        error: (!up).then(|| "No free Wi-Fi adapter".into()),
     }
 }
 
+fn hotspot(radios: Vec<ados_net::managers::RadioStatus>) -> ados_net::managers::HotspotStatus {
+    ados_net::managers::HotspotStatus {
+        ssid: "ADOS-GS-ABCD".into(),
+        radios,
+        reason: "not_single_radio".into(),
+        wifi_phy_count: 2,
+        ..Default::default()
+    }
+}
+
+/// The view a ground station gives before its network service has reported: the
+/// saved switch and the name it would use, and nothing claimed about the air.
 #[test]
-fn ap_interface_reads_the_configured_value_and_falls_back_when_it_is_blank() {
-    // These assertions pin the CONFIG parsing only. On a host with no
-    // /sys/class/net to enumerate -- every developer machine, and this test
-    // runner -- resolution finds no candidate and the fallback answers, so
-    // a passing run here says nothing about driver classification. The
-    // resolver's own behaviour is pinned where it lives, in
-    // ados_protocol::netif, against a fixture sysfs tree.
-    assert_eq!(ap_interface(&json!({})), "wlan0");
+fn an_unreported_hotspot_is_unknown_not_down() {
+    let view = json!(ap_view_compose(&HotspotSection::default(), None, || {
+        "d9db0000".into()
+    }));
     assert_eq!(
-        ap_interface(&json!({"network": {"hotspot": {"interface": "  "}}})),
-        "wlan0"
+        view,
+        json!({
+            "client_uplink_active": null,
+            "connected_clients": [],
+            "enabled": false,
+            "gateway": null,
+            "pending": null,
+            "radios": [],
+            "running": null,
+            "ssid": "ADOS-GS-D9DB",
+            "standdown_reason": "unknown",
+            "standing_down": false,
+            "warnings": [],
+            "wifi_phy_count": null,
+        })
     );
-    // A configured interface this box does not have cannot be classified,
-    // so it is reported as asked for rather than silently replaced.
+    // The saved radios are still listed, so they can be edited.
+    let saved = HotspotSection {
+        enabled: true,
+        radios: vec![
+            serde_json::from_value(json!({"id": "a", "match": "1-1", "channel": 149})).unwrap(),
+        ],
+        ..Default::default()
+    };
+    let view = json!(ap_view_compose(&saved, None, String::new));
+    assert_eq!(view["running"], Value::Null);
     assert_eq!(
-        ap_interface(&json!({"network": {"hotspot": {"interface": "ap0"}}})),
-        "ap0"
+        view["radios"][0],
+        json!({
+            "bssid": null, "channel": 149, "clients": null,
+            "error": "The network service is not running", "id": "a", "iface": null,
+            "match": "1-1", "max_stations": 15, "standard": "ac", "up": false,
+            "width_mhz": 80,
+        })
+    );
+}
+
+/// `running` is what the radios say, apart from the saved switch, and one dead
+/// radio does not make the hotspot down.
+#[test]
+fn one_radio_on_the_air_is_a_running_hotspot() {
+    let on = HotspotSection {
+        enabled: true,
+        ..Default::default()
+    };
+    let compose = |radios| json!(ap_view_compose(&on, Some(hotspot(radios)), String::new));
+    let half = compose(vec![radio("a", true), radio("b", false)]);
+    assert_eq!(half["running"], json!(true));
+    assert_eq!(half["gateway"], json!("192.168.4.1"));
+    assert_eq!(half["ssid"], json!("ADOS-GS-ABCD"));
+    assert_eq!(half["radios"][0]["iface"], json!("wlan-a"));
+    assert_eq!(half["radios"][1]["up"], json!(false));
+    assert_eq!(half["radios"][1]["error"], json!("No free Wi-Fi adapter"));
+    let none = compose(vec![radio("a", false)]);
+    assert_eq!(
+        (&none["enabled"], &none["running"], &none["gateway"]),
+        (&json!(true), &json!(false), &Value::Null)
     );
 }
 
@@ -543,49 +516,50 @@ fn a_malformed_config_nulls_the_config_derived_fields() {
     let path = dir.path().join("config.yaml");
     std::fs::write(&path, "network: [unterminated\n").unwrap();
     let err = load_network_config(&path).unwrap_err();
-    let mut typed = GroundStationNetwork {
-        active_uplink: Value::Null,
-        ap: ap_view_compose(
-            "ADOS-GS-0000",
-            DEFAULT_AP_CHANNEL,
-            AP_IFACE,
-            false,
-            Some(true),
-            vec![],
-        ),
-        config_error: None,
-        ethernet: None,
-        modem_4g: modem_body(&Map::new(), &ModemReport::default()),
-        priority: vec!["eth0".into()],
-        share_uplink: Some(false),
-        wifi_client: wifi_client_view_compose(None, false),
+    let body = |live| {
+        let mut typed = GroundStationNetwork {
+            active_uplink: Value::Null,
+            ap: ap_view_compose(&HotspotSection::default(), live, String::new),
+            config_error: None,
+            ethernet: None,
+            modem_4g: modem_body(&Map::new(), &ModemReport::default()),
+            priority: vec!["eth0".into()],
+            share_uplink: Some(false),
+            wifi_client: wifi_client_view_compose(None, false),
+        };
+        mark_config_error(&mut typed, err.clone());
+        json!(typed)
     };
-    mark_config_error(&mut typed, err.clone());
-    let body = json!(typed);
-    assert_eq!(body["configError"], json!(err));
-    assert_eq!(body["ap"]["channel"], Value::Null);
-    assert_eq!(body["ap"]["ssid"], Value::Null);
+    let live = body(Some(hotspot(vec![radio("a", true)])));
+    assert_eq!(live["configError"], json!(err));
+    assert_eq!(live["ap"]["enabled"], Value::Null);
     assert_eq!(
-        body["ap"]["running"],
-        json!(true),
-        "live legs stay as probed"
+        (&live["ap"]["running"], &live["ap"]["ssid"]),
+        (&json!(true), &json!("ADOS-GS-ABCD")),
+        "what the hotspot says about itself stays"
     );
-    assert!(body.get("share_uplink").is_none());
-    assert_eq!(body["priority"], json!(["eth0"]));
+    assert!(live.get("share_uplink").is_none());
+    assert_eq!(live["priority"], json!(["eth0"]));
+    assert_eq!(body(None)["ap"]["ssid"], Value::Null);
 }
 
 #[test]
-fn a_wrong_typed_hotspot_channel_is_a_config_error_not_the_default() {
+fn a_wrong_typed_hotspot_radio_is_a_config_error_not_the_default() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.yaml");
-    // Valid YAML, wrong type: the raw read alone would report channel 6.
-    std::fs::write(&path, "network:\n  hotspot:\n    channel: eleven\n").unwrap();
-    let err = load_network_config(&path).unwrap_err();
-    assert!(err.contains("channel"), "error names the field: {err}");
-
-    std::fs::write(&path, "network:\n  hotspot:\n    channel: 11\n").unwrap();
-    let cfg = load_network_config(&path).unwrap();
-    assert_eq!(cfg["network"]["hotspot"]["channel"], json!(11));
+    let write = |radio: &str| {
+        std::fs::write(
+            &path,
+            format!("network:\n  hotspot:\n    radios: [{radio}]\n"),
+        )
+        .unwrap();
+        load_network_config(&path)
+    };
+    // Valid YAML, wrong type: the raw read alone would report no radios.
+    let err = write("{id: a, channel: eleven}").unwrap_err();
+    assert!(err.contains("radios"), "error names the field: {err}");
+    let cfg = write("{id: a, channel: 11}").unwrap();
+    assert_eq!(cfg["network"]["hotspot"]["radios"][0]["channel"], json!(11));
 }
 
 #[test]

@@ -56,9 +56,9 @@ pub fn feedback_from(stats: &LinkStats, target_slot: u8) -> LinkFeedback {
 }
 
 /// One aux frame per slot whose video receiver is reporting at `now`, each
-/// addressed to the drone it measures. The uplink reaches the whole fleet in
-/// one transmission, so a frame without its slot would hand every drone the
-/// loss of one.
+/// addressed to the drone it measures. The uplink reaches every drone on the
+/// channel in one transmission, so a frame without its slot would hand each of
+/// them the loss of one.
 fn feedback_frames(links: &SlotLinks, now: Instant) -> Vec<Vec<u8>> {
     links
         .measured(now)
@@ -74,7 +74,8 @@ fn feedback_frames(links: &SlotLinks, now: Instant) -> Vec<Vec<u8>> {
 
 /// 1 Hz feedback emitter. Runs until the task is aborted with its generation.
 ///
-/// `aux_tx_port` is the ground station's aux uplink ingress — the same port the
+/// `aux_tx_port` is the aux uplink ingress of the radio group `links` belong to:
+/// every drone measured here is on that group. It is the same port the
 /// relay-proxy request lane and the GCS uplink already write to, so this adds a
 /// channel to a lane that is already spawned rather than a second transmitter.
 pub async fn run(links: SlotLinks, aux_tx_port: u16) {

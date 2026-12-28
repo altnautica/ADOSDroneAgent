@@ -13,6 +13,8 @@
 #   6. --channel stable --version X     -> the installer comes from the v<X>
 #                                          release, not the rolling tag.
 #   7. --channel stable, no --version   -> refused before any download.
+#   8. Every flag reaches the installer as given, spaces included, and stdout
+#      stays empty for its --json document.
 #
 # Hermetic in the same way as install_ref_pin.bats: the release tree is a
 # directory served over file:// (ADOS_RELEASE_BASE), the installer is a stub
@@ -68,12 +70,14 @@ teardown() {
 }
 
 # publish_installer <tag> <marker> [key]
-#   Publish a stub installer under <tag> that writes <marker> to $RAN when it
-#   runs, with a .sha256 and a .minisig made with [key] (default: release).
+#   Publish a stub installer under <tag> that writes <marker> to $RAN and its
+#   arguments, one per line, to $RAN.args when it runs, with a .sha256 and a
+#   .minisig made with [key] (default: release).
 publish_installer() {
     dir="${REL}/$1"
     mkdir -p "${dir}"
-    printf '#!/bin/sh\necho %s > "%s"\n' "$2" "${RAN}" > "${dir}/ados-installer-aarch64"
+    printf '#!/bin/sh\necho %s > "%s"\nprintf "%%s\\n" "$@" > "%s.args"\n' \
+        "$2" "${RAN}" "${RAN}" > "${dir}/ados-installer-aarch64"
     chmod +x "${dir}/ados-installer-aarch64"
     ( cd "${dir}" && sha256sum ados-installer-aarch64 > ados-installer-aarch64.sha256 )
     rm -f "${dir}/ados-installer-aarch64.minisig"
@@ -88,6 +92,16 @@ boot() {
     boot --profile drone
     [ "$status" -eq 0 ]
     [ "$(cat "${RAN}")" = "rolling" ]
+}
+
+@test "an unattended ground station install passes every flag through" {
+    set -- --profile ground_station --hotspot --hotspot-ssid "ADOS-GS-Field 1" \
+        --hotspot-pass-file "/media/usb stick/pass" --country IN --yes \
+        --non-interactive --json
+    env PATH="${BIN}:${PATH}" sh "${RUN}/install.sh" "$@" > "${TMP}/stdout"
+    printf '%s\n' "$@" > "${TMP}/want"
+    cmp "${TMP}/want" "${RAN}.args"
+    [ ! -s "${TMP}/stdout" ]
 }
 
 @test "an installer with no published signature is refused" {

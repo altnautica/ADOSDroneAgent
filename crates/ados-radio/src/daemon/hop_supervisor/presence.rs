@@ -156,14 +156,16 @@ pub(super) async fn listen_return<R: HopRadio>(
 /// listener when enabled; when it is not, this minimal listener binds the same
 /// port and records a verified return signal (a HopAck or a peer PresenceBeacon)
 /// into the shared `RxProof`, so the drone's received-side lock proof and the
-/// `rf_unverified` flag work regardless of hop config. It only updates the proof
-/// — it never moves a channel. The own-device-id check drops a loopback copy of
-/// this rig's own beacon so a self-beacon never counts as a return signal.
+/// `rf_unverified` flag work regardless of hop config. It never moves a
+/// channel. The own-device-id check drops a loopback copy of
+/// this rig's own beacon so a self-beacon never counts as a return signal. The
+/// beacons go into `state` as well, where a channel move looks for them.
 pub(crate) async fn proof_only_listener(
     pair_key: &[u8; 32],
     device_id: &str,
     rx_proof: ados_link_model::link_proof::RxProof,
     reference: Instant,
+    state: Arc<tokio::sync::Mutex<HopState>>,
     caps: Arc<CapsExchange>,
     cancel: Shutdown,
 ) {
@@ -184,6 +186,7 @@ pub(crate) async fn proof_only_listener(
                 } else if let Some(p) = parse_presence_beacon(pkt, &pair_key) {
                     if !is_self_beacon(&own_device_id, &p.device_id) {
                         rx_proof.observe(Instant::now(), reference);
+                        state.lock().await.on_peer_beacon(p);
                     }
                 } else if let Some(c) = parse_radio_caps(pkt, &pair_key) {
                     if caps.observe(c, Instant::now()) {

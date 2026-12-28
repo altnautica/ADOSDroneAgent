@@ -150,18 +150,21 @@ impl MavlinkIngest {
         self.conn.lock().await.is_some()
     }
 
-    /// Send one raw MAVLink frame to the republish seam.
+    /// Send one raw MAVLink frame of the drone on `slot` to the republish seam:
+    /// the slot byte and then the frame. A plain UDP peer is sent the frame
+    /// alone; it has no use for the slot.
     ///
     /// An oversized frame is rejected before anything is connected, so a
     /// producer emitting only oversized frames never opens the socket at all.
     /// See the module note on what `Ok` does not prove.
-    pub async fn send_frame(&self, frame: &[u8]) -> Result<(), IngestError> {
+    pub async fn send_frame(&self, slot: u8, frame: &[u8]) -> Result<(), IngestError> {
+        // With its slot it is one byte longer.
+        if frame.len() >= MAVLINK_MAX_FRAME {
+            return Err(IngestError::TooLarge(frame.len()));
+        }
         let path = match &self.target {
             Target::Socket(path) => path,
             Target::Udp { socket, peer } => {
-                if frame.len() > MAVLINK_MAX_FRAME {
-                    return Err(IngestError::TooLarge(frame.len()));
-                }
                 return match tokio::time::timeout(self.timeout, socket.send_to(frame, peer)).await {
                     Ok(Ok(_)) => Ok(()),
                     Ok(Err(e)) => Err(IngestError::Send(e.to_string())),
@@ -169,7 +172,10 @@ impl MavlinkIngest {
                 };
             }
         };
-        let framed = encode_frame(frame, MAVLINK_MAX_FRAME).map_err(|e| match e {
+        let mut payload = Vec::with_capacity(1 + frame.len());
+        payload.push(slot);
+        payload.extend_from_slice(frame);
+        let framed = encode_frame(&payload, MAVLINK_MAX_FRAME).map_err(|e| match e {
             FrameError::TooLarge { len, .. } | FrameError::PayloadTooBig(len) => {
                 IngestError::TooLarge(len)
             }
@@ -233,6 +239,8 @@ mod tests {
                 if len > 0 && stream.read_exact(&mut payload).await.is_err() {
                     return;
                 }
+                assert_eq!(payload.first(), Some(&1), "the drone's slot");
+                payload.remove(0);
                 if tx.send(payload).await.is_err() {
                     return;
                 }
@@ -250,7 +258,7 @@ mod tests {
 
         let client = MavlinkIngest::new(&path);
         let frame = vec![0xFD, 0x09, 0x00, 0x00, 0x42, 0x01, 0x01, 0x00, 0x00, 0x00];
-        client.send_frame(&frame).await.unwrap();
+        client.send_frame(1, &frame).await.unwrap();
 
         assert_eq!(rx.recv().await.unwrap(), frame);
         router.abort();
@@ -266,8 +274,8 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(20)).await;
 
         let client = MavlinkIngest::new(&path);
-        client.send_frame(b"first").await.unwrap();
-        client.send_frame(b"second").await.unwrap();
+        client.send_frame(1, b"first").await.unwrap();
+        client.send_frame(1, b"second").await.unwrap();
 
         assert_eq!(rx.recv().await.unwrap(), b"first");
         assert_eq!(rx.recv().await.unwrap(), b"second");
@@ -282,7 +290,7 @@ mod tests {
             Duration::from_millis(50),
         );
         assert!(matches!(
-            client.send_frame(b"frame").await,
+            client.send_frame(1, b"frame").await,
             Err(IngestError::Unavailable(_))
         ));
         assert!(!client.is_connected().await);
@@ -298,7 +306,7 @@ mod tests {
         );
         let too_big = vec![0u8; MAVLINK_MAX_FRAME + 1];
         assert_eq!(
-            client.send_frame(&too_big).await,
+            client.send_frame(1, &too_big).await,
             Err(IngestError::TooLarge(MAVLINK_MAX_FRAME + 1))
         );
     }
@@ -311,7 +319,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(20)).await;
 
         let client = MavlinkIngest::with_timeout(&path, Duration::from_millis(200));
-        client.send_frame(b"before").await.unwrap();
+        client.send_frame(1, b"before").await.unwrap();
         assert_eq!(rx.recv().await.unwrap(), b"before");
 
         // Router goes away, socket file with it.
@@ -326,7 +334,7 @@ mod tests {
         // rather than holding a corpse.
         let mut reported = false;
         for _ in 0..8 {
-            if client.send_frame(b"after").await.is_err() {
+            if client.send_frame(1, b"after").await.is_err() {
                 reported = true;
                 break;
             }
@@ -340,7 +348,7 @@ mod tests {
         // With the router back, the client recovers on its own.
         let (mut rx2, router2) = fake_router(path.clone());
         tokio::time::sleep(Duration::from_millis(20)).await;
-        client.send_frame(b"recovered").await.unwrap();
+        client.send_frame(1, b"recovered").await.unwrap();
         assert_eq!(rx2.recv().await.unwrap(), b"recovered");
         router2.abort();
     }
@@ -355,12 +363,12 @@ mod udp_tests {
         let gcs = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let from = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let ingest = MavlinkIngest::udp(from, gcs.local_addr().unwrap());
-        ingest.send_frame(&[0xfd, 1, 2, 3]).await.unwrap();
+        ingest.send_frame(1, &[0xfd, 1, 2, 3]).await.unwrap();
         let mut buf = [0u8; 64];
         let n = gcs.recv(&mut buf).await.unwrap();
         assert_eq!(&buf[..n], &[0xfd, 1, 2, 3]);
         assert_eq!(
-            ingest.send_frame(&vec![0; MAVLINK_MAX_FRAME + 1]).await,
+            ingest.send_frame(1, &vec![0; MAVLINK_MAX_FRAME + 1]).await,
             Err(IngestError::TooLarge(MAVLINK_MAX_FRAME + 1))
         );
     }

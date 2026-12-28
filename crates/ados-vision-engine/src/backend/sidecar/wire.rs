@@ -53,6 +53,11 @@ pub(super) fn load_request(
     ])
 }
 
+/// Asks the sidecar whether its vendor runtime loads and finds its device.
+pub(super) fn health_request() -> rmpv::Value {
+    rmpv::Value::Map(vec![(mv("op"), mv("health"))])
+}
+
 /// A request that runs a resident model on one raw frame: `infer` (a
 /// detector, replying with detections) or `dense` (a depth model, replying
 /// with its per-pixel map).

@@ -20,6 +20,9 @@ test-util = []
 # carry their JSON Schemas (`routes::api_schema`).
 ados-protocol = { workspace = true, features = ["schema"] }
 ados-config = { path = "../ados-config" }
+# The ground station's tickets on this drone's API, and the proofs it answers
+# them with.
+ados-fleet-link = { workspace = true }
 # Bounded subprocess runs for the host probes and the macOS hardware fallback.
 ados-proc = { path = "../ados-proc" }
 # Non-poisoning blocking locks for the IPC snapshot cells and the nav hub. No

@@ -97,6 +97,60 @@ pub async fn post(port: u16, path: &str, key: &ApiKey) -> bool {
     )
 }
 
+/// Why the control API did not make a change. It names no more than the status:
+/// the reply's own text can quote what was sent, and a path's source holds a
+/// password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ChangeError {
+    #[error("the media server's control API did not answer")]
+    NoAnswer,
+    #[error("the media server's control API answered {0}")]
+    Refused(u16),
+}
+
+/// `POST body` to `path` on the control API at `127.0.0.1:<port>` with `key`.
+pub async fn post_json(
+    port: u16,
+    path: &str,
+    key: &ApiKey,
+    body: &Value,
+) -> Result<(), ChangeError> {
+    change(port, "POST", path, key, Some(body)).await
+}
+
+/// [`post_json`] for a PATCH.
+pub async fn patch_json(
+    port: u16,
+    path: &str,
+    key: &ApiKey,
+    body: &Value,
+) -> Result<(), ChangeError> {
+    change(port, "PATCH", path, key, Some(body)).await
+}
+
+/// `DELETE path` on the control API at `127.0.0.1:<port>` with `key`.
+pub async fn delete(port: u16, path: &str, key: &ApiKey) -> Result<(), ChangeError> {
+    change(port, "DELETE", path, key, None).await
+}
+
+async fn change(
+    port: u16,
+    method: &str,
+    path: &str,
+    key: &ApiKey,
+    body: Option<&Value>,
+) -> Result<(), ChangeError> {
+    let authorization = key.authorization();
+    let body = body.map(|value| value.to_string().into_bytes());
+    let answer =
+        crate::loopback_http::loopback(port, method, path, Some(&authorization), body.as_deref());
+    match answer.await {
+        Some((200, _)) => Ok(()),
+        Some((status, _)) => Err(ChangeError::Refused(status)),
+        None => Err(ChangeError::NoAnswer),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

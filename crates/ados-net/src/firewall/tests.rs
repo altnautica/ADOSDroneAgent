@@ -51,6 +51,37 @@ async fn share_uplink_follows_the_active_uplink_and_leaves_no_stale_rule() {
     }
 }
 
+/// Forwarding belongs to the whole machine: a computer that forwards for its
+/// containers keeps doing so whether or not the uplink was ever shared.
+#[tokio::test]
+async fn forwarding_is_turned_off_only_by_the_agent_that_turned_it_on() {
+    for already_on in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let net = Arc::new(FakeNet::default());
+        net.set_forwarding(already_on);
+        let backend = FirewallBackend::IptablesRuntime;
+        fw(Arc::clone(&net), backend, dir.path())
+            .reconcile(intent(false, "eth0", DataCapState::Ok))
+            .await;
+        assert_eq!(net.forwarding(), already_on, "never shared");
+
+        fw(Arc::clone(&net), backend, dir.path())
+            .reconcile(intent(true, "eth0", DataCapState::Ok))
+            .await;
+        assert!(net.forwarding());
+        // A new daemon, after a restart, still knows whose setting it was.
+        let restarted = fw(Arc::clone(&net), backend, dir.path());
+        restarted
+            .reconcile(intent(true, "eth0", DataCapState::Ok))
+            .await;
+        restarted
+            .reconcile(intent(false, "eth0", DataCapState::Ok))
+            .await;
+        assert_eq!(net.forwarding(), already_on);
+        assert!(!dir.path().join("99-ados-share-uplink.conf").exists());
+    }
+}
+
 #[tokio::test]
 async fn cap_transitions_never_add_nat_while_sharing_is_off() {
     let dir = tempfile::tempdir().unwrap();

@@ -7,7 +7,10 @@ use super::*;
 #[derive(Clone)]
 pub(super) struct EdgeAuth {
     pub(super) pairing: Arc<PairingState>,
+    /// The budget of callers that have not proved a credential.
     pub(super) rate: Arc<RateLimiter>,
+    /// The budget of callers that have.
+    pub(super) proven_rate: Arc<RateLimiter>,
     /// The posture lane's auth decision (the front is the single
     /// authenticator for everything it serves).
     pub(super) proxied: Arc<ProxiedAuth>,
@@ -41,6 +44,35 @@ pub(super) enum McpDecision {
 }
 
 impl EdgeAuth {
+    /// Charge one request from `peer` to the budget its credential gives it.
+    /// `false` when that is spent.
+    ///
+    /// The small budget pays before anything is judged, and only a credential
+    /// that proves good gets the charge back. So a wrong one costs what it always
+    /// did, and once an address has spent that budget nothing from it is judged
+    /// until the window ends: a right guess is refused like a wrong one.
+    pub(super) fn within_budget(&self, peer: PeerKey, path: &str, request: &Request) -> bool {
+        if !self.rate.check(peer) {
+            return false;
+        }
+        let pairing = self.pairing.current();
+        let key = request
+            .headers()
+            .get("X-ADOS-Key")
+            .and_then(|v| v.to_str().ok());
+        let has_key = self.pairing.proves(&pairing, key);
+        let proven = !auth::is_pin_login(path)
+            && (has_key
+                || presented_session(path, request)
+                    .is_some_and(|token| self.dashboard_pin.session_valid(&pairing, &token)));
+        if !proven {
+            return true;
+        }
+        self.rate.refund(peer);
+        // One map pan fetches dozens of tiles, so with the key they are free.
+        (has_key && auth::is_tile_read(path)) || self.proven_rate.check(peer)
+    }
+
     /// Consult a presented MCP token for a native route on a would-be-401. Reads
     /// the accept flag + this node's device id from the cached config snapshot
     /// and verifies the token against the current pairing key. Returns
@@ -226,7 +258,8 @@ pub(super) async fn tcp_edge(
     // While UNPAIRED the node would answer every route to anyone, flight
     // control included, for as long as it stays unpaired. Narrow that by caller:
     // the local operator and the first-boot lifelines are served, an
-    // operator-LAN browser needs a dashboard PIN session for data, and a remote
+    // operator-LAN browser needs a dashboard PIN session for data, a client of a
+    // hotspot that serves a fleet needs one for the claim too, and a remote
     // caller gets neither the data nor the claim that would hand it the key.
     //
     // The other public paths stay open to everyone deliberately:
@@ -258,12 +291,12 @@ pub(super) async fn tcp_edge(
             );
             return detail(
                 StatusCode::FORBIDDEN,
-                "This device is not paired yet. Pair it first, or reach it over its hotspot or USB connection.",
+                "This device is not paired yet. Pair it first, or reach it over its USB connection, or its hotspot if no drones join over it.",
             );
         }
         auth::UnpairedDecision::RequirePin => {
-            // A trusted operator-LAN browser to a DATA route on an UNPAIRED node:
-            // it must hold a dashboard PIN session minted via
+            // A trusted operator-LAN browser to a DATA route on an UNPAIRED node,
+            // or anyone on a hotspot that serves a fleet: it must hold a dashboard PIN session minted via
             // `/api/dashboard/pin/{set,verify}` (which the edge public-exempts so the
             // operator's browser can obtain one). No session -> 403 exactly as the
             // old flat refusal; with a valid session the data loads. The node is
@@ -280,7 +313,11 @@ pub(super) async fn tcp_edge(
                 );
                 return detail(
                     StatusCode::FORBIDDEN,
-                    "This device is not paired yet. Set up access with the dashboard PIN, or pair it first.",
+                    if caller == CallerClass::FleetHotspot {
+                        "This ground station is not paired yet, and drones use its hotspot, so the hotspot alone does not give access. Pair it from its own computer or your network, or enter its dashboard PIN."
+                    } else {
+                        "This device is not paired yet. Set up access with the dashboard PIN, or pair it first."
+                    },
                 );
             }
         }
@@ -297,26 +334,16 @@ pub(super) async fn tcp_edge(
     // operator; per caller, a flood exhausts only the flooder. The liveness,
     // version and pairing-handshake paths stay exempt so a watchdog or a fresh
     // GCS is never starved; the PIN login is charged, since it is the one
-    // public path a guesser would loop on. Field tile reads that present a
-    // valid key are exempt too, since a single map pan fetches dozens of
-    // tiles; a keyless or wrong-key tile read is charged like any request.
+    // public path a guesser would loop on.
     // The operator UI's own static files (bundle chunks, fonts, icons, the
     // entry pages) are exempt as well: they carry no data, are served from
     // disk, and a cockpit and a dashboard open on one laptop share a budget,
     // so a lazily loaded chunk drew a 429 and the page failed to load.
-    let tile_read_authed = auth::is_tile_read(&path)
-        && request
-            .headers()
-            .get("X-ADOS-Key")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|k| edge.pairing.authorize(&path, Some(k)));
     let operator_ui_read = matches!(*request.method(), http::Method::GET | http::Method::HEAD)
         && auth::is_operator_ui(&path);
-    let exempt_from_budget = on_box
-        || (auth::is_public(&path) && !auth::is_pin_login(&path))
-        || tile_read_authed
-        || operator_ui_read;
-    if !exempt_from_budget && !edge.rate.check(peer_key) {
+    let exempt_from_budget =
+        on_box || (auth::is_public(&path) && !auth::is_pin_login(&path)) || operator_ui_read;
+    if !exempt_from_budget && !edge.within_budget(peer_key, &path, &request) {
         return detail(
             StatusCode::TOO_MANY_REQUESTS,
             "Request budget exceeded; slow down.",
@@ -377,7 +404,18 @@ pub(super) async fn tcp_edge(
         // for exactly that scope; any other ticket opens nothing here.
         let ticket_ok = !session_ok
             && native_ws_ticket_admits(request.headers(), &edge.pairing.current(), &path);
-        if !session_ok && !ticket_ok {
+        // A stream on a linked drone is dialled with the drone's own ticket,
+        // which only the relay-proxy route, holding that drone's key, can check.
+        // It is let through marked, and the route refuses it unless it verifies.
+        let drone_ticket = !session_ok
+            && !ticket_ok
+            && offers_drone_ticket(request.method(), request.headers(), &path);
+        if drone_ticket {
+            request
+                .extensions_mut()
+                .insert(crate::routes::ws::DroneTicketUnverified);
+        }
+        if !session_ok && !ticket_ok && !drone_ticket {
             // Last-resort: a scoped MCP token (behind the default-off accept flag).
             // Admitted only for a native route whose class the token's scopes cover;
             // a verified-but-wrong-scope token is a 403, an absent/invalid one falls

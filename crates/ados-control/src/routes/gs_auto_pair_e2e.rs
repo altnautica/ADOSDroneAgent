@@ -37,6 +37,7 @@ fn auto_paired_drone(dir: &Path) -> PathBuf {
         Some("2026-11-20T00:00:00+00:00"),
         Some(false),
         None,
+        None,
     );
     let cfg = dir.join("config.yaml");
     std::fs::write(&cfg, serde_norway::to_string(&root).unwrap()).unwrap();

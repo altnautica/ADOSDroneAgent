@@ -133,6 +133,29 @@ describe("a pilot link that closes", () => {
   });
 });
 
+describe("on a ground station with several drones", () => {
+  it("asks for the selected drone's state, names it on every frame, and says goodbye to it", async () => {
+    sent.length = 0;
+    const close = link.connectPilotLink("kiosk", { deviceId: "drone-0002", block: null });
+    await vi.waitFor(() => expect(link.usePilotLinkStore.getState().link).toBe("connected"));
+    link.sendPilotInput([0, 0, 0, 0], 0);
+    void link.sendPilotAction("pause");
+    close();
+    expect(sent.map((f) => f.op)).toEqual(["subscribe", "input", "action", "release", "bye"]);
+    expect(sent.every((f) => f.target_device === "drone-0002")).toBe(true);
+  });
+
+  it("sends nothing while no drone is chosen, and an action says why", async () => {
+    sent.length = 0;
+    const close = link.connectPilotLink("kiosk", { deviceId: null, block: "target_required" });
+    await vi.waitFor(() => expect(link.usePilotLinkStore.getState().link).toBe("connected"));
+    expect(link.sendPilotInput([0, 0, 0, 0], 0)).toBe(false);
+    await expect(link.sendPilotAction("arm")).resolves.toEqual({ ok: false, err: "target_required" });
+    close();
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("sticks on a slow link", () => {
   const inputs = () => sent.filter((f) => f.op === "input").map((f) => (f.axes as number[])[0]);
   let close: () => void;

@@ -25,9 +25,10 @@ pub(crate) use ados_protocol::vision_detector::LiveDetector;
 ///
 /// The offload target stays null until a workstation is paired, never a
 /// fabricated reach. Returns `(npu_tops, has_accelerator, tier,
-/// offload_target)`. `has_accelerator` stays the raw hardware declaration: it
-/// answers "does this board have NPU hardware", a distinct question from the
-/// tier.
+/// offload_target)`. `has_accelerator` is true only while the engine's selected
+/// backend runs on an accelerator and reports ready: an NPU nothing drives, or a
+/// HAT whose runtime does not load, is no accelerator to a caller. The hardware a
+/// board declares is `npu_tops`.
 ///
 /// Shared with the consolidated `/api/status/full` route so both report the
 /// same perception fields from the same live read.
@@ -39,7 +40,7 @@ pub(crate) fn perception_fields(
         .get("npu_tops")
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
-    let has_accelerator = npu_tops > 0.0;
+    let has_accelerator = detector == LiveDetector::Accelerator;
     // The live offload-link the reconciler writes: a paired, reachable
     // workstation flips compute_node_paired + bearer_acceptable true and names
     // the target. Absent / stale ⇒ no link (never a fabricated paired node).
@@ -51,7 +52,7 @@ pub(crate) fn perception_fields(
         .map(|l| (l.paired, l.bearer_acceptable))
         .unwrap_or((false, false));
     let tier = ados_offload::pick_tier(&ados_offload::TierInputs::for_drone(
-        detector == LiveDetector::Accelerator,
+        has_accelerator,
         detector == LiveDetector::Cpu,
         paired,
         bearer_ok,

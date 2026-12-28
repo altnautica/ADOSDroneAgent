@@ -18,16 +18,18 @@
 
 mod edge;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
+use ados_fleet_link::{refuse, Act, Gate, LinkStream, TICKET_HEADER};
 use ados_protocol::node_host::host_is_own;
 use ados_protocol::pairing_posture::{
-    classify_caller, data_plane_access, load_pairing, local_addr_toward, Access, Arrival,
-    CallerClass, Pairing, FORWARDED_HEADERS,
+    classify_caller, data_plane_access, fleet_aware, load_pairing, local_addr_toward, Access,
+    Arrival, CallerClass, Pairing, FORWARDED_HEADERS,
 };
 use ados_protocol::shutdown::Shutdown;
 use ados_protocol::tailnet::own_tailnet_addrs;
@@ -111,6 +113,7 @@ pub fn ws_bind_addr(configured_host: &str) -> String {
 
 mod auth;
 pub use auth::*;
+mod one_drone;
 mod tcp;
 pub use tcp::*;
 mod udp;

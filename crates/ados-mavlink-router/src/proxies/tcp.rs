@@ -126,6 +126,7 @@ pub(super) async fn handle_tcp_client(
                         origin,
                         ep: route_ep.as_ref(),
                         id: link,
+                        drone: None,
                     };
                     forward_client_bytes(&fc, &mut framer, &buf[..n], client).await
                 }

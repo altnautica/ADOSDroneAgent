@@ -51,12 +51,14 @@ pub(super) async fn apply(cmd: Command, state: &CmdState) -> Value {
         Err(other) => other,
     };
     match cmd {
-        Command::ApConfig {
-            ssid,
-            passphrase,
-            channel,
-            enabled,
-        } => apply_ap_config(&state.hostapd, ssid, passphrase, channel, enabled).await,
+        // The settings are in the config file when the op arrives: that write is
+        // the REST layer's job, not the daemon's.
+        Command::ApConfig { passphrase } => {
+            match state.hotspot.apply(passphrase.as_deref()).await {
+                Ok(()) => json!({"ok": true}),
+                Err(error) => json!({"ok": false, "error": error}),
+            }
+        }
         Command::EthStatic { ip, gateway, dns } => {
             let res = state.ethernet.configure_static(&ip, &gateway, &dns).await;
             apply_eth_result(state, res).await
@@ -94,75 +96,6 @@ pub(super) async fn apply(cmd: Command, state: &CmdState) -> Value {
         | Command::Scan
         | Command::Autoconnect { .. } => unreachable!("Wi-Fi-client ops are applied above"),
     }
-}
-
-/// Apply an AP-config change to the live hostapd manager and return the AP view.
-///
-/// Side-effect order: `apply_ap_config(ssid, passphrase,
-/// channel)`, then the `enabled` start/stop hint (start when asked-on and not
-/// running, stop when asked-off and running, leave it alone otherwise), then the
-/// live `status()` reshaped into the `_ap_view` body. A failed `apply_ap_config`
-/// replies `ok:false` with `E_AP_APPLY_FAILED`, an access point that did not
-/// come up with `E_AP_START_FAILED`, and the REST layer surfaces each as a 500.
-/// The settings are already in the config file when the op arrives: that write
-/// is the REST layer's job, not the daemon's.
-pub(super) async fn apply_ap_config(
-    hostapd: &tokio::sync::Mutex<crate::managers::HostapdManager>,
-    ssid: Option<String>,
-    passphrase: Option<String>,
-    channel: Option<u32>,
-    enabled: Option<bool>,
-) -> Value {
-    if let Err(error) =
-        crate::managers::validate_ap_settings(ssid.as_deref(), passphrase.as_deref(), channel)
-    {
-        return json!({"ok": false, "error": format!("E_AP_INVALID_CONFIG: {error}")});
-    }
-    let mut mgr = hostapd.lock().await;
-    let ok = mgr
-        .apply_ap_config(ssid.as_deref(), passphrase.as_deref(), channel)
-        .await;
-    if !ok {
-        return json!({"ok": false, "error": "E_AP_APPLY_FAILED"});
-    }
-    match enabled {
-        Some(true) if !mgr.is_running().await => {
-            if mgr.interface().is_empty() {
-                // The onboard radio may have enumerated since the last attempt.
-                mgr.resolve_interface(&crate::managers::hostapd::configured_ap_interface());
-            }
-            if !mgr.start().await {
-                return json!({"ok": false, "error": "E_AP_START_FAILED"});
-            }
-        }
-        Some(false) if mgr.is_running().await => mgr.stop().await,
-        _ => {}
-    }
-    ap_view(&mgr.status().await)
-}
-
-/// Reshape the live hostapd `status()` into the `_ap_view` body: the manager's
-/// `status()` already carries `{running, ssid, channel, interface, gateway,
-/// connected_clients}`; the view adds `enabled` (mirroring `running`) and stamps the
-/// transport `ok:true`.
-pub(super) fn ap_view(status: &Value) -> Value {
-    let running = status
-        .get("running")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    json!({
-        "ok": true,
-        "enabled": running,
-        "running": running,
-        "ssid": status.get("ssid").cloned().unwrap_or(Value::Null),
-        "channel": status.get("channel").cloned().unwrap_or(Value::Null),
-        "interface": status.get("interface").cloned().unwrap_or(Value::Null),
-        "gateway": status.get("gateway").cloned().unwrap_or(Value::Null),
-        "connected_clients": status
-            .get("connected_clients")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new())),
-    })
 }
 
 /// Branch an Ethernet apply result, mirroring the Python ethernet PUT tail: a

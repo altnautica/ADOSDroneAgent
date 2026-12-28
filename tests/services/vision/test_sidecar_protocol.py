@@ -435,6 +435,13 @@ class _MockBackend:
     def __init__(self) -> None:
         self.loaded: list[str] = []
         self.inferred: list[str] = []
+        self.closed = 0
+
+    def health(self) -> dict:
+        return proto.error_response("no device")
+
+    def close(self) -> None:
+        self.closed += 1
 
     def load_model(self, req: LoadModelRequest) -> dict:
         self.loaded.append(req.model_id)
@@ -483,12 +490,18 @@ async def test_server_handles_load_then_infer(unix_socket_dir):
     assert infer_resp["detections"][0]["class_label"] == "cone"
     assert infer_resp["detections"][0]["bbox"]["width"] == 7.0
 
+    await proto.write_message(writer, proto.HealthRequest().to_dict())
+    health = await proto.read_message(reader)
+    assert (health["status"], health["error"]) == (proto.STATUS_ERROR, "no device")
+
     assert backend.loaded == ["m1"]
     assert backend.inferred == ["m1"]
+    assert backend.closed == 0
 
     writer.close()
     await writer.wait_closed()
     await _stop_server(serve_task)
+    assert backend.closed == 1, "the runtime is released when the sidecar stops"
 
 
 @pytest.mark.posix

@@ -67,9 +67,6 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 # ISO-8601 second-precision UTC timestamps for the install-result contract.
 time = { version = "0.3", features = ["std", "formatting", "macros"] }
-# 12-hex device-id minting when /proc/sys/kernel/random/uuid is unavailable,
-# and the pending API key `--pair` writes alongside the code.
-getrandom = { workspace = true }
 # Private (0700, exclusively created, random-named) staging directories for
 # downloaded artifacts, so nothing pre-created in the temp root can stand in
 # for a verified file.
@@ -88,3 +85,5 @@ nix = { workspace = true }
 # Builds the throwaway `.adosplug` the extension step's install-path test
 # serves through a static download source.
 zip = { workspace = true }
+# Reads an upgraded config back the way the video service does.
+ados-video = { path = "../ados-video" }

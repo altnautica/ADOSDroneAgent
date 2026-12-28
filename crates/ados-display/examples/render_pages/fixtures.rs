@@ -70,6 +70,7 @@ pub fn connected_context() -> PageContext {
             paired_at_seconds: Some(742.0),
             paired_at: Some(1_717_000_000.0),
             auto_pair_enabled: Some(true),
+            awaiting_drone: false,
         },
         fc: FcCtx {
             vehicle: Some("Multirotor".to_string()),

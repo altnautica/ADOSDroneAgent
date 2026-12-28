@@ -131,7 +131,8 @@ struct Applied {
     intent: FirewallIntent,
     /// The iface the last reconcile shaped, so a modem iface change clears it.
     shaped_iface: Option<String>,
-    /// The `ip_forward` value last written at runtime; `None` before the first.
+    /// The `share_uplink` value forwarding was last brought in line with;
+    /// `None` before the first pass.
     forwarding: Option<bool>,
 }
 
@@ -223,21 +224,15 @@ impl ShareUplinkFirewall {
             }
         };
 
-        // The runtime sysctl is written only when the flag changes (or on the
-        // first pass), so the periodic pass never fights another owner of
-        // ip_forward between operator toggles.
+        // Only when the flag changes (or on the first pass), so the periodic
+        // pass never fights another owner of ip_forward between toggles.
         if applied.forwarding != Some(intent.share_uplink) {
-            let err = self.apply_sysctl_runtime(intent.share_uplink).await;
+            let err = self.sync_forwarding(intent.share_uplink).await;
             if err.is_none() {
                 applied.forwarding = Some(intent.share_uplink);
             }
             note(err);
         }
-        note(
-            self.sync_sysctl_dropin(intent.share_uplink)
-                .err()
-                .map(|e| format!("sysctl_dropin_failed: {e}")),
-        );
 
         let nat_iface = intent.nat_iface();
         match backend {

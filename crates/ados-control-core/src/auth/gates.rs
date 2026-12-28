@@ -104,6 +104,10 @@ pub const RELAY_FORBIDDEN_PATHS: &[&str] = &[
     "/api/wfb/pair/unpair",
     "/api/v1/ground-station/wfb/pair",
     "/api/v1/ground-station/wfb/invite",
+    // The fleet's join file and the registration that uses it: who belongs to
+    // the fleet is decided on the ground station's own hotspot.
+    "/api/v1/ground-station/fleet/invite",
+    "/api/v1/ground-station/fleet/join",
     // The uplink handover decides which ground radiates for the fleet; a
     // request that crossed the radio must never move it.
     "/api/v1/ground-station/uplink",
@@ -196,9 +200,15 @@ pub fn is_public(path: &str) -> bool {
             | "/api/ping"
             | "/api/pairing/info"
             // Public, but an unpaired node refuses it to a remote caller (see
-            // `unpaired_decision`); a paired node answers it with a 409.
+            // `unpaired_decision`) and wants the PIN from a fleet's hotspot; a
+            // paired node answers it with a 409.
             | "/api/pairing/claim"
             | "/api/version"
+            // A drone joining the fleet holds no key of this node yet. The
+            // handler hears only callers on the hotspot, reads only a join
+            // sealed to this station, wants the join token or proof of being the
+            // registered drone, and limits failures.
+            | "/api/v1/ground-station/fleet/join"
             // Dashboard-access PIN gate: an off-box paired browser must reach the
             // status read + the verify (login) + the set (the handler decides
             // who may set a first PIN) before it holds any credential. `set`
@@ -221,6 +231,8 @@ pub fn is_public(path: &str) -> bool {
             | "/api/v1/fc-setup/stream"
             // The live detection stream: `vision.detections` ticket.
             | "/api/vision/detections/ws"
+            // The same stream for a ground station's whole fleet, same ticket.
+            | "/api/v1/ground-station/fleet/detections/ws"
             // The MAVLink WebSocket on the front's origin: the router behind it
             // demands its ticket from every caller.
             | "/api/mavlink/ws"
@@ -301,7 +313,8 @@ pub enum UnpairedDecision {
     /// public route the caller may reach, or the caller is on-box or a
     /// first-boot lifeline.
     Allow,
-    /// An operator-LAN caller requesting a DATA route on an UNPAIRED node:
+    /// An operator-LAN caller requesting a DATA route on an UNPAIRED node, or a
+    /// client of a hotspot that serves a fleet requesting that or the claim:
     /// served only when the caller presents a valid dashboard PIN session
     /// (minted via `/api/dashboard/pin/{set,verify}`), else refused.
     RequirePin,
@@ -322,13 +335,15 @@ pub(super) const CLAIM_PATH: &str = "/api/pairing/claim";
 /// While unpaired:
 ///
 /// - the operator UI shell is served to anyone (it carries no data);
-/// - the pairing claim is served to every caller except a remote one: it mints
-///   the key that makes the caller the node's owner, and a remote caller (an
-///   internet request arriving through a tunnel, a public-WAN host) must not be
-///   able to claim a unit its operator has not reached yet;
+/// - the pairing claim mints the key that makes the caller the node's owner. It
+///   is served to the operator's own reach, PIN-gated for a client of a hotspot
+///   that serves a fleet (a drone, or anyone with a join file), and refused to a
+///   remote caller (an internet request arriving through a tunnel, a public-WAN
+///   host), which must not claim a unit its operator has not reached yet;
 /// - the other public routes are served to anyone;
 /// - a DATA route is served to the local operator and the first-boot
-///   lifelines, PIN-gated for an operator-LAN caller, and refused otherwise.
+///   lifelines, PIN-gated for an operator-LAN or fleet-hotspot caller, and
+///   refused otherwise.
 pub fn unpaired_decision(
     method: &http::Method,
     path: &str,
@@ -344,6 +359,7 @@ pub fn unpaired_decision(
     if path == CLAIM_PATH {
         return match caller {
             CallerClass::Remote => UnpairedDecision::Refuse,
+            CallerClass::FleetHotspot => UnpairedDecision::RequirePin,
             CallerClass::OnBox | CallerClass::Lifeline | CallerClass::OperatorLan => {
                 UnpairedDecision::Allow
             }
@@ -354,7 +370,7 @@ pub fn unpaired_decision(
     }
     match caller {
         CallerClass::OnBox | CallerClass::Lifeline => UnpairedDecision::Allow,
-        CallerClass::OperatorLan => UnpairedDecision::RequirePin,
+        CallerClass::OperatorLan | CallerClass::FleetHotspot => UnpairedDecision::RequirePin,
         CallerClass::Remote => UnpairedDecision::Refuse,
     }
 }

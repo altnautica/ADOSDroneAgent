@@ -2,6 +2,7 @@
 
 use super::{Tab, TabId};
 use crate::ui::extensions::ExtensionsTab;
+use crate::ui::fleet::FleetTab;
 use crate::ui::ground::GroundTab;
 use crate::ui::link::LinkTab;
 use crate::ui::logs::LogsTab;
@@ -26,6 +27,7 @@ pub struct Tabs {
     pub logs: LogsTab,
     pub system: SystemTab,
     pub settings: SettingsTab,
+    pub fleet: FleetTab,
 }
 
 impl Tabs {
@@ -41,6 +43,7 @@ impl Tabs {
             TabId::Logs => &self.logs,
             TabId::System => &self.system,
             TabId::Settings => &self.settings,
+            TabId::Fleet => &self.fleet,
         }
     }
 
@@ -56,11 +59,12 @@ impl Tabs {
             TabId::Logs => &mut self.logs,
             TabId::System => &mut self.system,
             TabId::Settings => &mut self.settings,
+            TabId::Fleet => &mut self.fleet,
         }
     }
 
     /// Every tab, for the per-poll `on_global` hook.
-    pub fn all_mut(&mut self) -> [&mut dyn Tab; 10] {
+    pub fn all_mut(&mut self) -> [&mut dyn Tab; 11] {
         [
             &mut self.overview,
             &mut self.vehicle,
@@ -72,6 +76,7 @@ impl Tabs {
             &mut self.logs,
             &mut self.system,
             &mut self.settings,
+            &mut self.fleet,
         ]
     }
 }

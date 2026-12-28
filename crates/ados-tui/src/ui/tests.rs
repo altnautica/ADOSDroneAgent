@@ -284,6 +284,7 @@ fn the_tab_bar_lists_only_the_tabs_the_profile_shows() {
     ] {
         assert!(row.contains(label), "{label} missing: {row}");
     }
+    assert!(!row.contains("Fleet"), "{row}");
 
     let mut gs = test_app();
     feed(
@@ -294,7 +295,7 @@ fn the_tab_bar_lists_only_the_tabs_the_profile_shows() {
     );
     let row = tab_row(&draw(&mut gs, 120, 40));
     assert!(
-        row.contains("Ground") && row.contains("Radio link"),
+        row.contains("Ground") && row.contains("Radio link") && row.contains("0 ▦ Fleet"),
         "{row}"
     );
     assert!(
@@ -305,6 +306,8 @@ fn the_tab_bar_lists_only_the_tabs_the_profile_shows() {
     // Narrow terminals show the short labels.
     let row = tab_row(&draw(&mut drone, 80, 24));
     assert!(row.contains("1 Ovw") && row.contains("5 Prm"), "{row}");
+    let row = tab_row(&draw(&mut gs, 80, 24));
+    assert!(row.contains("0 Flt"), "{row}");
 }
 
 #[test]

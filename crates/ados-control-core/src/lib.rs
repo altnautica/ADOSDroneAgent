@@ -21,6 +21,7 @@ pub mod dashboard_pin;
 pub mod fc_target;
 pub mod hw_local;
 pub mod ipc;
+pub mod lan_links;
 pub mod mcp;
 pub mod nav;
 pub mod network_write;

@@ -243,6 +243,30 @@ fn legacy_hint_source_matches_a_discovered_device_by_class() {
 }
 
 #[test]
+fn an_indexed_ribbon_source_matches_the_camera_on_that_port() {
+    let ribbon = |port: u32| {
+        discovered(
+            &format!("CSI-{port} (imx219)"),
+            "csi",
+            &format!("/dev/video{port}"),
+            Some(CameraMatch {
+                usb: None,
+                csi_sensor: Some("imx219".to_string()),
+                csi_port: Some(port),
+            }),
+        )
+    };
+    let disc = [ribbon(0), ribbon(1)];
+    let rows = build_roster(&[leg("rear", "csi:1")], &disc, &HashMap::new());
+    let rear = rows.iter().find(|r| r["id"] == "rear").unwrap();
+    assert_eq!(rear["state"], "assigned");
+    assert_eq!(rear["device_path"], "/dev/video1");
+    // A port with no camera on it is not another camera.
+    let rows = build_roster(&[leg("rear", "csi:2")], &disc, &HashMap::new());
+    assert_eq!(rows.len(), 3);
+}
+
+#[test]
 fn hint_source_falls_back_through_the_auto_assign_order() {
     // A `csi`-hint main leg on a node whose only camera is USB reconciles to
     // that USB device (the pipeline's CSI→USB→IP auto-assign fallback), so it

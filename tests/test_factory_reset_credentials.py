@@ -41,6 +41,8 @@ class TestCanonicalSet:
         # bus and presence beacon derive the fleet keys from the drone key.
         assert "drone.key" in names, "the fleet's radio and swarm-bus key"
         assert "gs.key" in names, "the ground side of the radio keypair"
+        assert "fleet.json" in names, "the pairing key of every drone in the fleet"
+        assert "fleet-join.key" in names, "proves a drone to its ground station"
 
         dirs = {p.name for p in paths.FACTORY_RESET_DIRS}
         assert "secrets" in dirs, "tunnel token, setup token"

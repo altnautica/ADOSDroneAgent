@@ -13,56 +13,6 @@ fn mgr(dir: &std::path::Path, runner: Arc<ScriptedRunner>) -> WifiClientManager 
     )
 }
 
-/// A sysfs `/sys/class/net` stand-in: each entry gets a `phy80211` marker
-/// (what `is_wireless_in` reads) and a `device/driver` symlink whose target
-/// name is the driver.
-fn fake_net_root(dir: &std::path::Path, ifaces: &[(&str, &str)]) -> std::path::PathBuf {
-    let root = dir.join("class-net");
-    for (name, driver) in ifaces {
-        let iface = root.join(name);
-        std::fs::create_dir_all(iface.join("phy80211")).unwrap();
-        std::fs::create_dir_all(iface.join("device")).unwrap();
-        let target = dir.join("drivers").join(driver);
-        std::fs::create_dir_all(&target).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&target, iface.join("device").join("driver")).unwrap();
-    }
-    root
-}
-
-#[cfg(unix)]
-#[test]
-fn station_resolves_past_a_radio_that_enumerated_first() {
-    // The inversion that motivated the change: `wlan0` is the USB injection
-    // radio this boot and the onboard chip came up as `wlan1`. A name-bound
-    // station would run nmcli on the aircraft's flight link.
-    let dir = tempfile::tempdir().unwrap();
-    let root = fake_net_root(dir.path(), &[("wlan0", "rtl88x2eu"), ("wlan1", "brcmfmac")]);
-    let ifaces = ados_protocol::netif::list_wireless_in(&root);
-    assert_eq!(ifaces.first().map(|c| c.name.as_str()), Some("wlan0"));
-    assert_eq!(
-        station_iface_from(&ifaces, "", None).as_deref(),
-        Some("wlan1")
-    );
-    // The lock is named for the radio actually held, so hostapd's holder and
-    // this one collide on the same file instead of passing each other by.
-    let run = std::path::Path::new("/run/ados");
-    assert_eq!(
-        lock_path_for(run, &station_iface_from(&ifaces, "", None).unwrap()),
-        run.join("ados-wlan1.lock")
-    );
-}
-
-#[test]
-fn no_station_resolves_when_only_the_flight_radio_is_present() {
-    // Radio-only box: no onboard management chip to hand the station, so
-    // there is no station interface rather than a guessed `wlan0`.
-    let dir = tempfile::tempdir().unwrap();
-    let root = fake_net_root(dir.path(), &[("wlan0", "rtl88x2eu")]);
-    let ifaces = ados_protocol::netif::list_wireless_in(&root);
-    assert_eq!(station_iface_from(&ifaces, "", None), None);
-}
-
 #[tokio::test]
 async fn join_refuses_with_no_station_interface() {
     let dir = tempfile::tempdir().unwrap();
@@ -90,7 +40,6 @@ async fn a_radio_that_registers_late_is_used_without_a_restart() {
 
     *radio.lock().unwrap() = Some("wlan1".to_string());
     assert_eq!(m.get_iface(), "wlan1");
-    runner.push(inactive()); // is-active hostapd
     let joined = m.join("NetA", None, false).await;
     assert_eq!(joined["joined"], true, "{joined}");
     let connect = runner
@@ -118,14 +67,6 @@ async fn join_refuses_the_interface_the_flight_radio_took() {
     assert!(runner.recorded().is_empty(), "nothing ran");
 }
 
-fn active() -> CmdOut {
-    CmdOut {
-        rc: 0,
-        stdout: "active\n".to_string(),
-        stderr: String::new(),
-    }
-}
-
 fn inactive() -> CmdOut {
     CmdOut {
         rc: 3,
@@ -134,56 +75,34 @@ fn inactive() -> CmdOut {
     }
 }
 
-fn hostapd_starts(runner: &ScriptedRunner) -> usize {
-    runner
-        .recorded()
-        .iter()
-        .filter(|c| c.iter().any(|a| a == "start") && c.iter().any(|a| a == HOSTAPD_UNIT))
-        .count()
+/// A manager on a node whose hotspot uses the station's only radio.
+fn mgr_on_hotspot_radio(dir: &std::path::Path, runner: Arc<ScriptedRunner>) -> WifiClientManager {
+    let mut m = mgr(dir, runner);
+    m.hosting = |iface| (iface == "wlan0").then(|| "ados-hostapd@a.service".to_string());
+    m
+}
+
+/// The interface the hotspot was told to leave alone.
+fn claimed(dir: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(dir.join("ap-was-enabled")).ok()
 }
 
 #[tokio::test]
-async fn switching_networks_then_leaving_restores_the_ap() {
+async fn a_taken_radio_goes_back_to_the_hotspot_only_on_leaving() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    // First join takes the radio from a running AP (forced).
-    runner.push(active()); // is-active
-    runner.push(CmdOut::failed(0, "")); // systemctl stop hostapd
-    runner.push(CmdOut::failed(0, "")); // nmcli connect ok
-    let mut m = mgr(dir.path(), Arc::clone(&runner));
+    let mut m = mgr_on_hotspot_radio(dir.path(), Arc::clone(&runner));
     assert_eq!(m.join("NetA", None, true).await["joined"], true);
-    assert!(m.read_ap_flag());
-    // Second join (switching SSIDs): hostapd is down now.
+    assert_eq!(claimed(dir.path()).as_deref(), Some("wlan0\n"));
+    // Switching networks: the hotspot is down now, and the claim stays.
     runner.push(inactive()); // is-active
-    runner.push(CmdOut::failed(0, "")); // nmcli connect ok
     assert_eq!(m.join("NetB", None, false).await["joined"], true);
-    assert!(
-        m.read_ap_flag(),
-        "the first join's record survives the rejoin"
-    );
-    // Leaving restores the AP.
-    let before = hostapd_starts(&runner);
-    m.leave().await.unwrap();
-    assert_eq!(hostapd_starts(&runner), before + 1);
-    assert!(!m.holds_lock());
-}
-
-#[tokio::test]
-async fn leaving_after_the_network_dropped_still_restores_the_ap() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(active()); // is-active
-    runner.push(CmdOut::failed(0, "")); // systemctl stop hostapd
-    runner.push(CmdOut::failed(0, "")); // nmcli connect ok
-    let mut m = mgr(dir.path(), Arc::clone(&runner));
-    assert_eq!(m.join("NetA", None, true).await["joined"], true);
+    assert_eq!(claimed(dir.path()).as_deref(), Some("wlan0\n"));
     // The joined network went away: status reports no active SSID (the
     // scripted runner answers every status query with empty output).
-    let before = hostapd_starts(&runner);
     let res = m.leave().await.unwrap();
     assert_eq!(res["left"], false);
-    assert_eq!(hostapd_starts(&runner), before + 1);
-    assert!(!m.read_ap_flag());
+    assert_eq!(claimed(dir.path()), None);
     assert!(!m.holds_lock());
 }
 
@@ -191,10 +110,7 @@ async fn leaving_after_the_network_dropped_still_restores_the_ap() {
 async fn a_link_that_will_not_come_down_is_not_reported_as_left() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    runner.push(active()); // is-active
-    runner.push(CmdOut::failed(0, "")); // systemctl stop hostapd
-    runner.push(CmdOut::failed(0, "")); // nmcli connect ok
-    let mut m = mgr(dir.path(), Arc::clone(&runner));
+    let mut m = mgr_on_hotspot_radio(dir.path(), Arc::clone(&runner));
     assert_eq!(m.join("NetA", None, true).await["joined"], true);
     // status(): still on the network; then both ways of dropping it fail.
     runner.push(CmdOut {
@@ -206,26 +122,23 @@ async fn a_link_that_will_not_come_down_is_not_reported_as_left() {
     runner.push(CmdOut::failed(0, "")); // ip route
     runner.push(CmdOut::failed(10, "not found")); // connection down
     runner.push(CmdOut::failed(1, "not authorized")); // device disconnect
-    let before = hostapd_starts(&runner);
     assert_eq!(m.leave().await, Err("not authorized".to_string()));
-    // The radio is still a station: the AP must not be started on top of it.
-    assert_eq!(hostapd_starts(&runner), before);
-    assert!(m.holds_lock() && m.read_ap_flag());
+    // The radio is still a station: the hotspot must not start on top of it.
+    assert!(m.holds_lock() && claimed(dir.path()).is_some());
 }
 
-#[cfg(unix)]
-#[test]
-fn station_refuses_to_take_the_interface_the_radio_reports() {
-    // The radio's own published verdict outranks classification: even when
-    // the driver table would accept `wlan1`, a radio claiming it means the
-    // station must not touch it.
+#[tokio::test]
+async fn a_failed_join_gives_the_radio_back() {
     let dir = tempfile::tempdir().unwrap();
-    let root = fake_net_root(dir.path(), &[("wlan0", "brcmfmac"), ("wlan1", "brcmfmac")]);
-    let ifaces = ados_protocol::netif::list_wireless_in(&root);
-    assert_eq!(
-        station_iface_from(&ifaces, "", Some("wlan0")).as_deref(),
-        Some("wlan1")
-    );
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.push(CmdOut::failed(1, "no network with SSID")); // nmcli connect
+    let mut m = mgr(dir.path(), runner);
+    let res = m.join("BadAP", Some("pw"), false).await;
+    assert_eq!(res["error"], "no network with SSID");
+    assert_eq!(claimed(dir.path()), None);
+    assert!(!m.holds_lock());
+    // last_ssid was never persisted (config file absent).
+    assert!(!dir.path().join("ground-station-wifi-client.json").exists());
 }
 
 #[test]
@@ -252,32 +165,6 @@ fn flock_is_held_in_struct_and_blocks_a_second_holder() {
     assert!(!m1.holds_lock());
     assert!(m2.acquire_lock("wlan0"), "lock is free after m1 released");
     assert!(m2.holds_lock());
-}
-
-#[test]
-fn ap_flag_transitions_write_read_clear() {
-    let dir = tempfile::tempdir().unwrap();
-    let m = mgr(dir.path(), Arc::new(ScriptedRunner::new()));
-    // Absent → false.
-    assert!(!m.read_ap_flag());
-    // Write "1\n" → true, exact bytes.
-    m.write_ap_flag(true);
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("ap-was-enabled")).unwrap(),
-        "1\n"
-    );
-    assert!(m.read_ap_flag());
-    // Write "0\n" → false.
-    m.write_ap_flag(false);
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("ap-was-enabled")).unwrap(),
-        "0\n"
-    );
-    assert!(!m.read_ap_flag());
-    // Clear unlinks.
-    m.write_ap_flag(true);
-    m.clear_ap_flag();
-    assert!(!dir.path().join("ap-was-enabled").exists());
 }
 
 #[test]
@@ -312,7 +199,7 @@ async fn join_refuses_when_ap_active_and_not_forced() {
         stdout: "active\n".to_string(),
         stderr: String::new(),
     }); // is-active → active
-    let mut m = mgr(dir.path(), runner);
+    let mut m = mgr_on_hotspot_radio(dir.path(), runner);
     let res = m.join("SomeAP", Some("pw"), false).await;
     assert_eq!(res["joined"], false);
     assert_eq!(res["error"], "station_busy_ap_active");
@@ -321,34 +208,9 @@ async fn join_refuses_when_ap_active_and_not_forced() {
 }
 
 #[tokio::test]
-async fn failed_join_releases_lock_and_persists_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 3,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // is-active → inactive (rc!=0, stdout != "active")
-    runner.push(CmdOut::failed(1, "no network with SSID")); // nmcli connect fails
-    let mut m = mgr(dir.path(), runner);
-    let res = m.join("BadAP", Some("pw"), false).await;
-    assert_eq!(res["joined"], false);
-    assert_eq!(res["error"], "no network with SSID");
-    // Lock released after the failure.
-    assert!(!m.holds_lock());
-    // last_ssid was never persisted (config file absent).
-    assert!(!dir.path().join("ground-station-wifi-client.json").exists());
-}
-
-#[tokio::test]
 async fn successful_join_keeps_lock_until_leave() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 3,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // is-active → inactive
     runner.push(CmdOut::failed(0, "")); // nmcli --ask connect ok
     runner.push(CmdOut {
         rc: 0,
@@ -411,11 +273,6 @@ async fn successful_join_keeps_lock_until_leave() {
 async fn open_network_join_sends_no_stdin_and_no_password_arg() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 3,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // is-active → inactive
     runner.push(CmdOut::failed(0, "")); // nmcli connect ok (open, no secret)
     runner.push(CmdOut {
         rc: 0,
@@ -461,11 +318,6 @@ async fn open_network_join_sends_no_stdin_and_no_password_arg() {
 async fn powersave_runs_both_toggles_after_a_successful_connect() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 3,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // is-active → inactive
     runner.push(CmdOut::failed(0, "")); // nmcli --ask connect ok
     runner.push(CmdOut {
         rc: 0,
@@ -534,11 +386,6 @@ async fn powersave_toggle_failure_is_nonfatal_to_the_join() {
     // fail an otherwise-good join.
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 3,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // is-active → inactive
     runner.push(CmdOut::failed(0, "")); // nmcli --ask connect ok
     runner.push(CmdOut {
         rc: 0,
@@ -576,11 +423,6 @@ async fn failed_connect_skips_powersave_entirely() {
     // failure path restores any AP and releases the lock before returning).
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 3,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // is-active → inactive (no AP to restore)
     runner.push(CmdOut::failed(1, "No network with SSID 'HomeWifi' found")); // connect FAILS
     let m_runner = Arc::clone(&runner);
     let mut m = mgr(dir.path(), runner);
@@ -609,11 +451,6 @@ async fn failed_connect_skips_powersave_entirely() {
 async fn powersave_targets_resolved_active_connection_not_ssid() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 3,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // is-active → inactive
     runner.push(CmdOut::failed(0, "")); // nmcli --ask connect ok
     runner.push(CmdOut {
         rc: 0,

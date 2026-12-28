@@ -17,6 +17,21 @@ fn rate_limiter_admits_up_to_capacity_then_rejects() {
     assert!(!limiter.check(a));
 }
 
+/// A budget charged only for failures: asking about it is free, and a caller
+/// that spent it is known before its next attempt is judged.
+#[test]
+fn asking_whether_a_budget_is_spent_spends_nothing() {
+    let limiter = RateLimiter::new(1, Duration::from_millis(20));
+    let a = peer("192.168.4.21");
+    for _ in 0..3 {
+        assert!(!limiter.exhausted(a));
+    }
+    assert!(limiter.check(a));
+    assert!(limiter.exhausted(a));
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(!limiter.exhausted(a), "the window rolled over");
+}
+
 /// One host exhausting its budget leaves every other caller's untouched: a
 /// single shared bucket let any LAN host 429 the paired operator.
 #[test]

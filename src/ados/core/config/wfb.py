@@ -212,6 +212,10 @@ class WfbConfig(BaseModel):
     dfs_allowed: bool = False
     # Channel both sides return to on link loss; unset means `channel`.
     rendezvous_channel: int | None = Field(default=None, ge=0, le=U8_MAX)
+    # On a drone: the channel its ground station moved it to, used instead of the
+    # two above. The agent writes it when the drone moves or joins, and a radio
+    # bind clears it. The radio follows it without a restart.
+    fleet_channel: int | None = Field(default=None, ge=0, le=U8_MAX)
     # Radio backend: `auto` (the userspace USB backend when the radio driver
     # daemon offers a free adapter, else kernel monitor mode), `kernel` or
     # `userspace`. An unknown value resolves to `auto`.

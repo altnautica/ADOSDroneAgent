@@ -202,7 +202,7 @@ pub async fn run(
 
     let mut forwarder: Option<Forwarder> = None;
     // The receiver the forwarder feeds and the drone link it forwards. A change
-    // in either (a new receiver, or the operator picking a different hero)
+    // in either (a new receiver, or the operator selecting another drone)
     // replaces the forwarder.
     let mut current_target: Option<(Ipv4Addr, u16, u32)> = None;
     let mut reported_no_drone = false;
@@ -235,7 +235,7 @@ pub async fn run(
         let resolved =
             crate::mdns::resolve_receiver(&service_type, &mesh_iface, RESOLVE_TIMEOUT).await;
         let now = mesh_events::now_ms();
-        let link = crate::fleet_hero::served_video_link_id();
+        let link = crate::selection::shown_video_link().map(|(_, link)| link);
         if link.is_none() && !reported_no_drone {
             tracing::warn!("wfb_relay_no_registered_drone");
         }

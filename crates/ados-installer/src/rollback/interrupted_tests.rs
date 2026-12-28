@@ -233,6 +233,7 @@ fn drone() -> Placement {
     Placement {
         profile: "drone".into(),
         host: HostKind::Appliance,
+        hotspot: false,
         log_store: false,
     }
 }

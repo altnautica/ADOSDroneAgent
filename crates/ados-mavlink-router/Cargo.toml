@@ -15,6 +15,9 @@ ados-swarm = { workspace = true }
 ados-protocol = { workspace = true, features = ["mavlink"] }
 ados-service = { workspace = true }
 ados-link-model = { workspace = true }
+# The proof of the pairing key between a drone's MAVLink WebSocket and the ground
+# station that dials it over the hotspot; both ends are in this crate.
+ados-fleet-link = { workspace = true }
 ados-config = { path = "../ados-config" }
 # ADOS time: the control lanes follow the simulator's clock on a simulated node.
 ados-time = { workspace = true }

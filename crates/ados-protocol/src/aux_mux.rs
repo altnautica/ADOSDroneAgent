@@ -36,6 +36,8 @@
 //! The lane is shared and an unrecognised frame is far more likely to be
 //! another application's traffic than a frame of ours worth salvaging.
 
+use sha2::{Digest, Sha256};
+
 /// Fixed header size in bytes.
 pub const AUX_HEADER_LEN: usize = 6;
 
@@ -62,6 +64,8 @@ pub const AUX_MAX_PAYLOAD: usize = 1200;
 pub enum AuxChannel {
     /// MAVLink frames from the drone's flight controller, so a ground station
     /// can republish them and drive the vehicle exactly as a direct link would.
+    /// On the uplink only the messages every drone takes (HEARTBEAT, SYSTEM_TIME,
+    /// TIMESYNC, GPS_RTCM_DATA); a drone drops anything else there.
     Mavlink = 1,
     /// Periodic compact node-status snapshots (services, capabilities, health).
     Status = 2,
@@ -108,14 +112,25 @@ pub enum AuxChannel {
     /// the router; carries an explicit application-level ack in its own payload.
     /// Reserved and MUST NOT be renumbered.
     AppCommand = 9,
-    /// The ADOS pilot's operator traffic, both directions. Uplink (ground →
-    /// drone, radio_id 3): one `pilot.v1` request (sticks, release, session
+    /// The ADOS pilot's operator traffic. Downlink (drone → ground, radio_id 2):
+    /// the sender's flight-controller system id, then the pilot's `state` message,
+    /// about twice a second. On the uplink it is only the inner channel of
+    /// [`AuxChannel::ToDrone`]: one `pilot.v1` request (sticks, release, session
     /// ops, heartbeats, actions) for the drone's pilot socket, sent unbatched so
-    /// stick frames keep their cadence. Downlink (drone → ground, radio_id 2):
-    /// the pilot's `state` message, about twice a second. The payload's first
-    /// byte is a flight-controller system id: on the uplink the target (0 =
-    /// any), on the downlink the sender. Reserved and MUST NOT be renumbered.
+    /// stick frames keep their cadence. A drone drops a request on this channel
+    /// itself. Reserved and MUST NOT be renumbered.
     Pilot = 10,
+    /// The drone's vision boxes for a ground station that has no other link to
+    /// it, drone → ground over the downlink (radio_id 2), sent only while that
+    /// ground station asks for them. Payload is one datagram of
+    /// [`crate::detections_radio`]. Reserved and MUST NOT be renumbered.
+    Detections = 11,
+    /// Traffic for one drone of a ground station's fleet, ground → drone over
+    /// the uplink (radio_id 3), which every drone on the channel hears. The
+    /// payload begins with whose it is ([`to_drone`]), then the channel it
+    /// belongs to ([`AuxChannel::Mavlink`] or [`AuxChannel::Pilot`]) and that
+    /// channel's bytes. Reserved and MUST NOT be renumbered.
+    ToDrone = 12,
 }
 
 impl AuxChannel {
@@ -133,6 +148,8 @@ impl AuxChannel {
             8 => Some(Self::AppStream),
             9 => Some(Self::AppCommand),
             10 => Some(Self::Pilot),
+            11 => Some(Self::Detections),
+            12 => Some(Self::ToDrone),
             _ => None,
         }
     }
@@ -173,6 +190,57 @@ pub fn encode(channel: AuxChannel, payload: &[u8]) -> Option<Vec<u8>> {
     out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
     out.extend_from_slice(payload);
     Some(out)
+}
+
+/// Version of the [`AuxChannel::ToDrone`] payload.
+pub const TO_DRONE_VERSION: u16 = match crate::contracts::contract_version("aux.to_drone.v1") {
+    Some(v) => v,
+    None => 1,
+};
+
+/// One drone of a ground station's fleet, as the uplink names it: its fleet slot
+/// and a tag made from its device id. Every drone on the channel hears the
+/// uplink, and the one both fit takes a datagram. The slot alone would do while
+/// slots are kept apart; the tag holds when one was given away by hand while the
+/// drone that had it still listens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DroneAddress {
+    pub slot: u8,
+    tag: [u8; 2],
+}
+
+impl DroneAddress {
+    pub fn new(slot: u8, device_id: &str) -> Self {
+        let hash = Sha256::digest(device_id.as_bytes());
+        Self {
+            slot,
+            tag: [hash[0], hash[1]],
+        }
+    }
+}
+
+/// Bytes [`to_drone`] puts before what it carries.
+pub const TO_DRONE_LEN: usize = 4;
+
+/// The [`AuxChannel::ToDrone`] payload that carries `payload` of `channel` to
+/// the drone at `to`: slot, tag, channel, then the bytes.
+pub fn to_drone(to: DroneAddress, channel: AuxChannel, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(TO_DRONE_LEN + payload.len());
+    out.extend([to.slot, to.tag[0], to.tag[1], channel as u8]);
+    out.extend_from_slice(payload);
+    out
+}
+
+/// What an [`AuxChannel::ToDrone`] payload holds: whose it is, the channel and
+/// its bytes. `None` for one that carries neither MAVLink nor pilot frames.
+pub fn from_drone_payload(payload: &[u8]) -> Option<(DroneAddress, AuxChannel, &[u8])> {
+    let (&[slot, a, b, channel], inner) = payload.split_first_chunk::<TO_DRONE_LEN>()?;
+    match AuxChannel::from_u8(channel)? {
+        c @ (AuxChannel::Mavlink | AuxChannel::Pilot) if slot != 0 => {
+            Some((DroneAddress { slot, tag: [a, b] }, c, inner))
+        }
+        _ => None,
+    }
 }
 
 /// Decode one aux frame into its channel and payload slice.
@@ -390,8 +458,36 @@ mod tests {
         assert_eq!(AuxChannel::from_u8(0), None);
         assert_eq!(AuxChannel::Pilot as u8, 10);
         assert_eq!(AuxChannel::from_u8(10), Some(AuxChannel::Pilot));
-        // 11 is the next free value: an older build must drop a channel it
+        assert_eq!(AuxChannel::Detections as u8, 11);
+        assert_eq!(AuxChannel::from_u8(11), Some(AuxChannel::Detections));
+        assert_eq!(AuxChannel::ToDrone as u8, 12);
+        assert_eq!(AuxChannel::from_u8(12), Some(AuxChannel::ToDrone));
+        // 13 is the next free value: an older build must drop a channel it
         // does not know rather than parse it as the highest one it does.
-        assert_eq!(AuxChannel::from_u8(11), None);
+        assert_eq!(AuxChannel::from_u8(13), None);
+    }
+
+    #[test]
+    fn an_addressed_payload_says_whose_it_is_and_what_it_carries() {
+        let to = DroneAddress::new(7, "drone-0001");
+        let p = to_drone(to, AuxChannel::Pilot, b"body");
+        assert_eq!(p.len(), TO_DRONE_LEN + 4);
+        assert_eq!(
+            from_drone_payload(&p),
+            Some((to, AuxChannel::Pilot, &b"body"[..]))
+        );
+        // Another drone given the same slot is another address.
+        assert_ne!(to, DroneAddress::new(7, "drone-0002"));
+        // Slot 0 is the ground station, and only the two operator channels are
+        // carried: no nesting, nothing else.
+        let ground = DroneAddress::new(0, "ground-0001");
+        assert_eq!(
+            from_drone_payload(&to_drone(ground, AuxChannel::Pilot, b"x")),
+            None
+        );
+        for channel in [AuxChannel::ToDrone, AuxChannel::ConfigTunnel] {
+            assert_eq!(from_drone_payload(&to_drone(to, channel, b"x")), None);
+        }
+        assert_eq!(from_drone_payload(&[7, 1, 2]), None);
     }
 }

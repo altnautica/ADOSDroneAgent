@@ -52,7 +52,7 @@ fn a_framebus_source_is_read_as_raw_video_from_its_pipe() {
 }
 
 #[test]
-fn an_attention_switch_rescales_instead_of_misreading_the_pipe() {
+fn a_lower_tier_rescales_instead_of_misreading_the_pipe() {
     let p = EncoderParams {
         width: 320,
         height: 180,
@@ -76,6 +76,32 @@ fn an_attention_switch_rescales_instead_of_misreading_the_pipe() {
         line.contains("video/x-raw,format=NV12,width=320,height=180"),
         "{line}"
     );
+}
+
+/// `-s` scales after the turn, so a portrait picture keeps its shape.
+#[test]
+fn a_quarter_turn_is_scaled_to_the_turned_size() {
+    let p = EncoderParams {
+        width: 848,
+        height: 480,
+        fps: 15,
+        rotation: 90,
+        ..framebus_params(EncoderKind::Ffmpeg, Some(FrameFormat::Yuv420p))
+    };
+    let cmd = build_encoder_command(&p, SRC, RTSP_OUT, Some(&framebus_cam()), &rockchip()).unwrap();
+    assert!(has_pair(&cmd, "-s", "480x848"), "{cmd:?}");
+}
+
+/// Two sizes of one picture must not be shown in two colours.
+#[test]
+fn a_framebus_stream_names_its_colour_space_and_a_device_stream_does_not() {
+    let p = framebus_params(EncoderKind::Ffmpeg, Some(FrameFormat::Yuv420p));
+    let cmd = build_encoder_command(&p, SRC, RTSP_OUT, Some(&framebus_cam()), &rockchip()).unwrap();
+    let tagged = |cmd: &[String]| cmd.iter().any(|t| t.contains("colormatrix=smpte170m"));
+    assert!(tagged(&cmd), "{cmd:?}");
+    let p = params(EncoderKind::Ffmpeg, 1280, 720, 30, 4000);
+    let cmd = build_encoder_command(&p, "/dev/video0", RTSP_OUT, None, &rockchip()).unwrap();
+    assert!(!tagged(&cmd), "{cmd:?}");
 }
 
 #[test]
@@ -143,7 +169,7 @@ fn leg_rate_and_filters(fps: u32, raw_fps: u32) -> (String, String) {
 }
 
 #[test]
-fn a_framebus_thumbnail_decimates_without_filling_gaps() {
+fn a_framebus_encoder_below_the_captured_rate_decimates_without_filling_gaps() {
     let p = EncoderParams {
         width: 320,
         height: 180,
@@ -248,11 +274,11 @@ fn run_leg(fps: u32, raw_fps: u32, runs: &[(u32, u64)]) -> Option<Leg> {
     })
 }
 
-/// The 1 fps thumbnail over 20 fps frames through a real `ffmpeg`: frames
+/// The 1 fps `thumb` tier over 20 fps frames through a real `ffmpeg`: frames
 /// come out about once a second with a 4 s pause kept, never filled with
 /// duplicates, and the stream holds its 50 kb/s budget per frame it sends.
 #[test]
-fn the_thumbnail_keeps_a_gap_a_gap_and_its_bitrate() {
+fn the_thumb_tier_keeps_a_gap_a_gap_and_its_bitrate() {
     let Some(Leg { packets, .. }) = run_leg(1, 20, &[(120, 4000), (80, 0)]) else {
         return;
     };

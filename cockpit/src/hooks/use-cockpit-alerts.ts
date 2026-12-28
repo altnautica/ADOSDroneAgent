@@ -7,6 +7,7 @@ import { FOLLOW_STOPPED_SHOW_MS } from "@ados/web-shared/hud/follow-words.ts";
 import { useFeedStore } from "@/stores/feed-store";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
+import { usePilotTargetStore } from "@/stores/pilot-target-store";
 import { useStatusStore } from "@/stores/status-store";
 
 export function useCockpitAlerts(): CockpitAlert[] {
@@ -17,6 +18,7 @@ export function useCockpitAlerts(): CockpitAlert[] {
   const video = useFeedStore((s) => (s.videoMounted ? s.video.state : null));
   const lastLiveAt = useFlightStore((s) => s.lastLiveAt);
   const armedAtLastLive = useFlightStore((s) => s.armedAtLastLive);
+  const targetBlock = usePilotTargetStore((s) => s.block);
   const now = useNow(1000, "monotonic");
   const event = useNavStreamStore((s) => s.event);
   const wall = useNow(event ? 1000 : null);
@@ -31,5 +33,6 @@ export function useCockpitAlerts(): CockpitAlert[] {
     video,
     armedAtLastLive,
     followStopped,
+    targetBlock,
   });
 }

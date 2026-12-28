@@ -2,6 +2,13 @@
 
 use super::*;
 
+use ados_protocol::mavlink::ardupilotmega::{
+    MavComponent, MavMessage, MavSeverity, STATUSTEXT_DATA,
+};
+use ados_protocol::mavlink::{serialize_v2, MavHeader};
+
+use crate::fleet_lan::is_fleet_wide;
+
 /// Whether an FC-bound uplink frame is addressed to this drone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TargetVerdict {
@@ -15,13 +22,11 @@ pub(super) enum TargetVerdict {
 
 /// Decide whether `frame` may go to the local flight controller.
 ///
-/// The target is read from the decoded message, so every message type that
-/// carries a `target_system` field is covered without a hand-kept offset table.
-/// A frame that does not decode against the dialect carries no target this
-/// router can read; it passes, as it did before, and the autopilot applies its
-/// own CRC and id checks.
+/// It came with this drone's address, so a frame with no target, or of a message
+/// that is not in the dialect, is for it as well; the autopilot applies its own CRC
+/// and id checks.
 pub(super) fn fc_bound_verdict(frame: &[u8], fc_identity: Option<(u8, u8)>) -> TargetVerdict {
-    match crate::aux_uplink::frame_target_system(frame) {
+    match crate::fleet_lan::frame_target_system(frame) {
         None | Some(0) => TargetVerdict::Deliver,
         Some(target) => match fc_identity {
             Some((own, _)) if own == target => TargetVerdict::Deliver,
@@ -49,111 +54,15 @@ pub(super) async fn dispatch(
     };
 
     match channel {
+        // For every drone. What moves an aircraft has to say which one.
         AuxChannel::Mavlink => {
-            // A sender may batch several frames into one datagram (see
-            // `aux_uplink::run`'s own batching); split on the header-derived
-            // boundary, which needs no dialect knowledge. A payload that yields no
-            // whole frame is injected intact rather than dropped — an older sender
-            // that predates batching sends exactly one frame per datagram.
             let split = aux_mux::split_frames(inner);
-            let frames: Vec<&[u8]> = if split.is_empty() { vec![inner] } else { split };
-            counters
-                .0
-                .mavlink_frames
-                .fetch_add(frames.len() as u64, Ordering::Relaxed);
-            for frame in frames {
-                // Item 13 — a private-payload TUNNEL frame (payload_type above
-                // the reserved max) is plugin-addressed APPLICATION traffic (an
-                // AD05-style cross-link frame), not an FC command. Publish it to
-                // the router's frame fan-out so an on-board plugin subscribed to
-                // TUNNEL actually receives the ground→drone frame. It must NEVER
-                // go down the FC serial cable — where, before this, it was handed
-                // to the FC and silently disappeared (the drone-side plugin never
-                // saw the operator's command).
-                if let Some(pt) = ados_protocol::mavlink::tunnel_payload_type(frame) {
-                    if pt > ados_protocol::mavlink::TUNNEL_RESERVED_PAYLOAD_TYPE_MAX {
-                        deps.fc.inject_frame(bytes::Bytes::copy_from_slice(frame));
-                        counters.0.mavlink_injected.fetch_add(1, Ordering::Relaxed);
-                        continue;
-                    }
-                }
-                // Item 14 (safety-critical) — a genuine FC-bound uplink frame is
-                // routed through the ARBITRATED client path, not the ungated
-                // serial write it used to take. `send_client_bytes_bounded` is
-                // the single PIC choke point the drone's own autonomous injector
-                // also passes through, so a relayed operator command and an
-                // autonomous write are adjudicated by one decision function and
-                // cannot drift. The relayed frame carries no injector claim — it
-                // is the human path, and the operator beats the injector by
-                // construction; the autonomous guidance write declares its
-                // injector and is gated.
-                // A wedged or flow-controlled FC must not stall this recv loop,
-                // which also feeds the relay-proxy Request lane. The bound is
-                // FC_WRITE_TIMEOUT.
-                //
-                // It is applied INSIDE the writer lock, by
-                // `send_bytes_bounded`. Wrapping the write in
-                // `tokio::time::timeout` out here was the bug: on expiry the
-                // future was dropped while `write_all` may already have put an
-                // arbitrary PREFIX of this frame on the serial line, and the
-                // writer mutex was released with the stream in that unknown
-                // state and the writer still installed. The next frame was then
-                // written straight onto the prefix, so the flight controller saw
-                // a corrupt frame, reported it as a CRC failure, and the blame
-                // landed on the radio. A bounded write instead drops the writer
-                // and asks for a reconnect: one frame lost and the link
-                // re-opened, which is the honest outcome.
-                // Fleet addressing. Every drone hears the one uplink, so a
-                // frame naming another aircraft's system id must never reach
-                // this FC. Broadcast (0) and frames with no target field pass.
-                match fc_bound_verdict(frame, deps.fc.learned_fc_identity()) {
-                    TargetVerdict::Deliver => {}
-                    TargetVerdict::ForeignTarget => {
-                        counters
-                            .0
-                            .mavlink_foreign_target_dropped
-                            .fetch_add(1, Ordering::Relaxed);
-                        continue;
-                    }
-                    TargetVerdict::IdentityUnknown => {
-                        counters
-                            .0
-                            .mavlink_target_unknown_dropped
-                            .fetch_add(1, Ordering::Relaxed);
-                        continue;
-                    }
-                }
-                // The operator's shared position, judged as relayed.
-                let beacon = crate::follow_beacon::BeaconLink {
-                    origin: crate::follow_beacon::Origin::Relay,
-                    id: crate::follow_beacon::LinkId::Aux,
-                };
-                crate::follow_beacon::observe(beacon, frame, deps.fc.clock().now_ns());
-                // Route-aware forwarding: the radio-linked ground station is
-                // the `aux` endpoint; learn it and hand its frame to the
-                // other clients.
-                let routes = deps.fc.routes();
-                if routes.enabled() {
-                    routes.ingress(&routes.register("aux"), frame);
-                }
-                if deps
-                    .fc
-                    .send_client_bytes_bounded(
-                        frame,
-                        (ClientOrigin::Relayed, beacon.id),
-                        None,
-                        FC_WRITE_TIMEOUT,
-                    )
-                    .await
-                {
-                    counters.0.mavlink_injected.fetch_add(1, Ordering::Relaxed);
-                } else {
-                    counters
-                        .0
-                        .mavlink_write_timeouts
-                        .fetch_add(1, Ordering::Relaxed);
-                }
+            let (everyone, commands): (Vec<_>, Vec<_>) =
+                split.into_iter().partition(|f| is_fleet_wide(f));
+            if everyone.is_empty() || !commands.is_empty() {
+                refuse_unaddressed(commands.len().max(1) as u64, deps, counters);
             }
+            deliver_mavlink(everyone, deps, counters).await;
         }
         AuxChannel::Request => {
             // A relay-proxy HTTP request from the ground station. Forward it to
@@ -238,7 +147,7 @@ pub(super) async fn dispatch(
                     // guessing is the failure this check exists to prevent.
                     // A malformed slot is logged by the reader and reads as
                     // unprovisioned here.
-                    let own_slot = ados_config::fleet_slot::local_slot().ok().flatten();
+                    let own_slot = deps.own_address.get().slot;
                     if own_slot != Some(fb.target_slot) {
                         counters
                             .0
@@ -344,29 +253,191 @@ pub(super) async fn dispatch(
                 }
             }
         }
-        // A ground station's pilot traffic: sticks and actions for this
-        // drone's pilot, when addressed to its flight controller (0 = any).
-        AuxChannel::Pilot => {
-            let Some((&target, body)) = inner.split_first() else {
-                return;
-            };
-            let own = deps.fc.learned_fc_identity().map(|(s, _)| s);
-            let addressed = target == 0 || own == Some(target);
-            match crate::pilot_link::global() {
-                Some(link) if addressed && !body.is_empty() => link.forward(body.to_vec()),
-                Some(_) => {}
-                None => {
-                    counters
-                        .0
-                        .non_mavlink_channel
-                        .fetch_add(1, Ordering::Relaxed);
-                }
+        // A ground station's traffic for one drone of its fleet. Every drone
+        // hears it; the one it is addressed to takes it.
+        AuxChannel::ToDrone => match aux_mux::from_drone_payload(inner) {
+            Some((to, _, _)) if deps.own_address.get().address != Some(to) => {
+                counters
+                    .0
+                    .datagrams_for_other_drones
+                    .fetch_add(1, Ordering::Relaxed);
             }
-        }
+            Some((_, AuxChannel::Pilot, body)) => deliver_pilot(body, counters),
+            Some((_, _, bytes)) => {
+                let split = aux_mux::split_frames(bytes);
+                // Bytes that hold no whole frame go to the FC as they are.
+                let frames = if split.is_empty() { vec![bytes] } else { split };
+                deliver_mavlink(frames, deps, counters).await;
+            }
+            None => {
+                counters.0.decode_damaged.fetch_add(1, Ordering::Relaxed);
+            }
+        },
+        // A pilot frame has to say which drone it is for.
+        AuxChannel::Pilot => refuse_unaddressed(1, deps, counters),
         _ => {
             counters
                 .0
                 .non_mavlink_channel
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// How often the sender of unaddressed commands is told that nobody obeys them.
+const OLD_SENDER_NOTICE: Duration = Duration::from_secs(30);
+/// STATUSTEXT holds 50 characters.
+const OLD_SENDER_TEXT: &str = "Update the ground station: commands not accepted";
+
+/// Count frames that would move an aircraft and do not say which. Their sender is
+/// older than the addressed channel; it relays this drone's STATUSTEXT to its
+/// operator, who would otherwise only see commands without effect.
+fn refuse_unaddressed(frames: u64, deps: &UplinkDeps, counters: &AuxUplinkConsumerCounters) {
+    let before = &counters.0.unaddressed_dropped;
+    before.fetch_add(frames, Ordering::Relaxed);
+    let mut told = counters
+        .0
+        .old_sender_told
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if told.is_some_and(|at| at.elapsed() < OLD_SENDER_NOTICE) {
+        return;
+    }
+    *told = Some(Instant::now());
+    tracing::warn!("aux_uplink_unaddressed_commands_dropped");
+    let mut text = [0u8; 50];
+    text[..OLD_SENDER_TEXT.len()].copy_from_slice(OLD_SENDER_TEXT.as_bytes());
+    let notice = MavMessage::STATUSTEXT(STATUSTEXT_DATA {
+        severity: MavSeverity::MAV_SEVERITY_WARNING,
+        text: text.into(),
+    });
+    let header = MavHeader {
+        system_id: deps
+            .fc
+            .learned_fc_identity()
+            .map_or(1, |(system, _)| system),
+        component_id: MavComponent::MAV_COMP_ID_ONBOARD_COMPUTER as u8,
+        sequence: 0,
+    };
+    if let Ok(frame) = serialize_v2(header, &notice) {
+        deps.fc.inject_frame(frame.into());
+    }
+}
+
+/// Hand a surface's frame to this drone's pilot.
+fn deliver_pilot(body: &[u8], counters: &AuxUplinkConsumerCounters) {
+    match crate::pilot_link::global() {
+        Some(link) if !body.is_empty() => link.forward(body.to_vec()),
+        Some(_) => {}
+        None => {
+            counters
+                .0
+                .non_mavlink_channel
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Hand the MAVLink frames of one datagram to the flight controller, or to the
+/// on-board plugins when they are not for it.
+async fn deliver_mavlink(
+    frames: Vec<&[u8]>,
+    deps: &UplinkDeps,
+    counters: &AuxUplinkConsumerCounters,
+) {
+    counters
+        .0
+        .mavlink_frames
+        .fetch_add(frames.len() as u64, Ordering::Relaxed);
+    for frame in frames {
+        // Item 13 — a private-payload TUNNEL frame (payload_type above
+        // the reserved max) is plugin-addressed APPLICATION traffic (an
+        // AD05-style cross-link frame), not an FC command. Publish it to
+        // the router's frame fan-out so an on-board plugin subscribed to
+        // TUNNEL actually receives the ground→drone frame. It must NEVER
+        // go down the FC serial cable — where, before this, it was handed
+        // to the FC and silently disappeared (the drone-side plugin never
+        // saw the operator's command).
+        if let Some(pt) = ados_protocol::mavlink::tunnel_payload_type(frame) {
+            if pt > ados_protocol::mavlink::TUNNEL_RESERVED_PAYLOAD_TYPE_MAX {
+                deps.fc.inject_frame(bytes::Bytes::copy_from_slice(frame));
+                counters.0.mavlink_injected.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+        }
+        // Item 14 (safety-critical) — a genuine FC-bound uplink frame is
+        // routed through the ARBITRATED client path, not the ungated
+        // serial write it used to take. `send_client_bytes_bounded` is
+        // the single PIC choke point the drone's own autonomous injector
+        // also passes through, so a relayed operator command and an
+        // autonomous write are adjudicated by one decision function and
+        // cannot drift. The relayed frame carries no injector claim — it
+        // is the human path, and the operator beats the injector by
+        // construction; the autonomous guidance write declares its
+        // injector and is gated.
+        // A wedged or flow-controlled FC must not stall this recv loop,
+        // which also feeds the relay-proxy Request lane. The bound is
+        // FC_WRITE_TIMEOUT.
+        //
+        // It is applied INSIDE the writer lock, by
+        // `send_bytes_bounded`. Wrapping the write in
+        // `tokio::time::timeout` out here was the bug: on expiry the
+        // future was dropped while `write_all` may already have put an
+        // arbitrary PREFIX of this frame on the serial line, and the
+        // writer mutex was released with the stream in that unknown
+        // state and the writer still installed. The next frame was then
+        // written straight onto the prefix, so the flight controller saw
+        // a corrupt frame, reported it as a CRC failure, and the blame
+        // landed on the radio. A bounded write instead drops the writer
+        // and asks for a reconnect: one frame lost and the link
+        // re-opened, which is the honest outcome.
+        // The autopilot may have taken another id since the sender looked. A
+        // frame for the old one must not reach it.
+        match fc_bound_verdict(frame, deps.fc.learned_fc_identity()) {
+            TargetVerdict::Deliver => {}
+            TargetVerdict::ForeignTarget => {
+                counters
+                    .0
+                    .mavlink_foreign_target_dropped
+                    .fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            TargetVerdict::IdentityUnknown => {
+                counters
+                    .0
+                    .mavlink_target_unknown_dropped
+                    .fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+        }
+        // The operator's shared position, judged as relayed.
+        let beacon = crate::follow_beacon::BeaconLink {
+            origin: crate::follow_beacon::Origin::Relay,
+            id: crate::follow_beacon::LinkId::Aux,
+        };
+        crate::follow_beacon::observe(beacon, frame, deps.fc.clock().now_ns());
+        // Route-aware forwarding: the radio-linked ground station is
+        // the `aux` endpoint; learn it and hand its frame to the
+        // other clients.
+        let routes = deps.fc.routes();
+        if routes.enabled() {
+            routes.ingress(&routes.register("aux"), frame);
+        }
+        if deps
+            .fc
+            .send_client_bytes_bounded(
+                frame,
+                (ClientOrigin::Relayed, beacon.id),
+                None,
+                FC_WRITE_TIMEOUT,
+            )
+            .await
+        {
+            counters.0.mavlink_injected.fetch_add(1, Ordering::Relaxed);
+        } else {
+            counters
+                .0
+                .mavlink_write_timeouts
                 .fetch_add(1, Ordering::Relaxed);
         }
     }

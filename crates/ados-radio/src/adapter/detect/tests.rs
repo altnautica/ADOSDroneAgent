@@ -41,101 +41,12 @@ fn unknown_is_rank_3() {
     assert_eq!(rank, 3);
 }
 
-#[cfg(unix)]
-#[test]
-fn vid_pid_parent_walk_finds_ids_on_parent_device() {
-    // Model the sysfs shape: the resolved `device` node is the USB
-    // *interface* (`…:1.0`), which has bInterfaceClass but no id files; the
-    // ids live on its parent USB *device* node. The walk must climb to it.
-    let dir = tempfile::tempdir().unwrap();
-    let device = dir.path().join("1-1");
-    let interface = device.join("1-1:1.0");
-    std::fs::create_dir_all(&interface).unwrap();
-    // Interface node: a class file but NO ids (the trap that returned None).
-    std::fs::write(interface.join("bInterfaceClass"), "ff\n").unwrap();
-    // Parent device node: the real ids.
-    std::fs::write(device.join("idVendor"), "0bda\n").unwrap();
-    std::fs::write(device.join("idProduct"), "a81a\n").unwrap();
-
-    assert_eq!(vid_pid_from_device_dir(&interface), Some((0x0BDA, 0xA81A)));
-}
-
-#[cfg(unix)]
-#[test]
-fn usb_path_walk_names_the_usb_device_node() {
-    // The interface node (`1-1.2:1.0`) has no ids; its parent device node
-    // (`1-1.2`) does, and its directory name is the stable port path.
-    let dir = tempfile::tempdir().unwrap();
-    let device = dir.path().join("1-1.2");
-    let interface = device.join("1-1.2:1.0");
-    std::fs::create_dir_all(&interface).unwrap();
-    std::fs::write(device.join("idVendor"), "0bda\n").unwrap();
-    assert_eq!(
-        usb_path_from_device_dir(&interface).as_deref(),
-        Some("1-1.2")
-    );
-    let bare = dir.path().join("x").join("y");
-    std::fs::create_dir_all(&bare).unwrap();
-    assert_eq!(usb_path_from_device_dir(&bare), None);
-}
-
-#[test]
-fn vid_pid_walk_returns_none_when_no_ancestor_has_ids() {
-    // A tree with no id files anywhere within the bound yields None rather
-    // than climbing out to the filesystem root.
-    let dir = tempfile::tempdir().unwrap();
-    let leaf = dir.path().join("a").join("b").join("c");
-    std::fs::create_dir_all(&leaf).unwrap();
-    assert_eq!(vid_pid_from_device_dir(&leaf), None);
-}
-
-#[cfg(unix)]
-#[test]
-fn speed_parent_walk_reads_speed_off_the_device_node() {
-    // `speed` lives on the USB device node (same as the ids), one level up
-    // from the interface node the `device` symlink resolves to.
-    let dir = tempfile::tempdir().unwrap();
-    let device = dir.path().join("1-1");
-    let interface = device.join("1-1:1.0");
-    std::fs::create_dir_all(&interface).unwrap();
-    std::fs::write(device.join("speed"), "480\n").unwrap();
-    assert_eq!(speed_from_device_dir(&interface), Some(480));
-
-    // A full-speed enumeration (the degraded RTL path) reads back as 12.
-    let dir2 = tempfile::tempdir().unwrap();
-    let dev2 = dir2.path().join("8-1");
-    std::fs::create_dir_all(&dev2).unwrap();
-    std::fs::write(dev2.join("speed"), "12\n").unwrap();
-    assert_eq!(speed_from_device_dir(&dev2), Some(12));
-}
-
 #[test]
 fn usb_speed_degraded_flags_full_speed_only() {
     assert!(usb_speed_degraded(Some(12))); // full-speed RTL = degraded
     assert!(!usb_speed_degraded(Some(480))); // high-speed = fine
     assert!(!usb_speed_degraded(Some(5000))); // SuperSpeed = fine
     assert!(!usb_speed_degraded(None)); // non-USB / unknown is not flagged
-}
-
-#[test]
-fn parse_supported_modes_extracts_bulleted_modes() {
-    let info = "\
-Wiphy phy0
-	Supported interface modes:
-		 * IBSS
-		 * managed
-		 * monitor
-	Band 1:
-		Frequencies:
-";
-    let modes = parse_supported_modes(info);
-    assert_eq!(modes, vec!["IBSS", "managed", "monitor"]);
-}
-
-#[test]
-fn parse_supported_modes_absent_is_empty() {
-    assert!(parse_supported_modes("Wiphy phy0\n\tBand 1:\n").is_empty());
-    assert!(parse_supported_modes("").is_empty());
 }
 
 // ── VID:PID classification table ─────────────────────────────────────────

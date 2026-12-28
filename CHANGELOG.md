@@ -7,6 +7,10 @@ the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Upgrading
+- **A ground station's hotspot settings moved.** `network.hotspot.radios` is a list with one entry per Wi-Fi adapter and replaces `network.hotspot.channel` and `network.hotspot.interface`. The upgrade carries the old values over. It is written with `PUT /api/v1/ground-station/network/ap`, not with `PUT /api/config`.
+- **Programs that set a drone's video quality use `POST /api/video/tier`.** `/api/video/profile`, `video.camera.thumbnail` and `POST /api/v1/ground-station/fleet/hero` are gone. The tiers are `main`, `grid`, `low` and `thumb`.
+- **Programs that send pilot commands through a ground station name the drone** (`target_device`, its device id). With more than one drone registered, a command without it is refused with `target_required`.
+- **Update a ground station, its drones and the Android app together.** Commands over the radio and calls over the hotspot are addressed and signed in a new way that older versions do not know.
 - **Update every node of a swarm together.** A node on this version and one on an older version do not hear each other's beacons, so neither keeps clear of the other.
 - **Update the Android app and Mission Control with the agent.** They have to match this version: an older one misreads the state of the radio link and does not show the new refusals.
 - **Give programs that read a node's video over the network the password.** RTSP on `:8554` now asks for one derived from the pairing key, and an unpaired node serves no other machine. See Security.
@@ -16,6 +20,23 @@ the project follows [Semantic Versioning](https://semver.org/).
 - **Going back to an older version means pairing the radio again.** The other end refuses a session older than the newest it accepted.
 
 ### Added
+- **A ground station for up to 24 drones on one PC.** It hosts its own 5 GHz hotspot on each USB Wi-Fi adapter that can, and receives every drone's video, telemetry and detections at the same time. `install.sh --profile ground_station --hotspot --country <CC>` sets it up and keeps the PC's desktop.
+- **Drones join by themselves.** `ados fleet invite` writes one join file for the whole fleet. Copy it to the boot partition of each SD card, or install with `--join-file`, and the drone finds the hotspot, registers and gets its slot, its video password and the radio key. The file holds the hotspot's password; it expires after 24 hours and can be revoked. What a drone and its ground station exchange while joining is encrypted between the two.
+- SD cards copied from one installed drone each become their own drone at first start, and a ground station refuses a second drone that carries a connected drone's identity.
+- `GET /api/v1/ground-station/fleet/members` lists every drone: which link carries it, signal, speed, retries, video quality, detections and whether it is armed. A figure that could not be read is `null`.
+- **Focus.** `ados video focus <drone>` brings a drone to 1280x720, up to four at once by default; a fifth takes the place of the one focused longest. The `fleet.policy` settings hold the limits.
+- **Video quality follows the hotspot.** It drops by itself when the channel is busy or one drone's link is weak, and comes back when it clears.
+- A drone can be moved to the other hotspot or another radio group, the hotspots evened out, and a drone's video restarted, from the ground station. An armed drone is not moved by hand. A drone that cannot hear the station on its new channel comes back by itself.
+- **Removing a drone** (`ados fleet remove`) asks it to give up the fleet's radio key. When it cannot confirm, its slot stays reserved, so a new drone never shares it; `ados fleet release` frees the slot. An armed drone is not removed.
+- A drone that joins a fleet takes its slot number as its MAVLink system id (ArduPilot and PX4) and restarts its autopilot once by itself, on the ground and only while nobody is using it. Drones with factory settings all share id 1 otherwise.
+- **Several long-range channels.** `radio.groups` splits a ground station's radio adapters over up to four channels, two adapters on each, on different USB hubs where it can. One adapter that fails no longer stops the others.
+- You choose which drone the ground station's cockpit, plugged-in controller and screen follow: in the cockpit, in the terminal UI, or with `ados fleet select`. The choice survives a restart, and it asks before it leaves an armed drone that is being flown.
+- **Raspberry Pi 5 ribbon cameras** can be captured by the vision engine (`source: csi` or `csi:<n>`, `capture: true`, `format: yuv420p`), so detection and video share one camera. Such a drone streams a full and a small picture at the same time, and focusing it restarts nothing.
+- **The Raspberry Pi AI HAT detects.** `vision.backend: auto` uses it when it is fitted, models with and without built-in filtering work, and `/api/vision/status` says why an accelerator is not running.
+- Boxes from a drone linked only by radio reach the ground station up to five times a second, and use no airtime while nobody watches.
+- `ados doctor` checks a node, also while the agent is stopped, and prints one fix for each problem. `ados fleet`, `ados video` and `ados network hotspot` manage a fleet from the command line, each with `--json`.
+- The terminal UI has a Fleet page and the dashboard a Links page: hotspots, radio groups and every drone, with the join file. A drone's own dashboard and console show whether it has joined and why not.
+- A program on the ground station's MAVLink WebSocket can ask for one drone only (`?device=<device id>`).
 - The MAVLink router publishes where every camera points and how wide it sees (`camera.pose.v1`), from the camera list, the gimbal's reported attitude and the camera's reported zoom. The vision engine and the AR overlay both read it at the time of the frame, so a target on a turned gimbal or a zoomed lens is placed where it is. A gimbal or a zoom that stops reporting is treated as unknown, never as the mount or the wide lens.
 - `/api/status` counts the client frames that never reached the flight controller, per connection (`client_frames_undelivered`), and the agent's own commands the flight controller never acknowledged (`fc_command_acks_missing`). A rising count points at a lossy link.
 - **A fleet stop.** `POST /api/swarm/stop` stops the swarm on every aircraft from any node, and `POST /api/swarm/resume` releases it. The order is passed on from drone to drone, survives a restart, and `GET /api/swarm/neighbors` shows which slots hold it (`stop_latched`, `stop_epoch`).
@@ -26,6 +47,18 @@ the project follows [Semantic Versioning](https://semver.org/).
 - The pilot reports how long its control loop and its route planning take (`tick_ms_p99` and `replan_ms_p99` in `pilot.state`, in ms). The terminal UI shows both on the Vehicle tab as **Loop p99**.
 
 ### Changed
+- **A radio bind keeps the ground station's key**, so drones bound earlier stay linked. It used to make a new key every time. `ados radio pair --rekey` makes a new one and lists the drones it cuts off. A station with a radio adapter and no key makes its first key by itself.
+- **Every drone's radio video arrives at once.** The ground station used to show one drone at a time.
+- **Wi-Fi and radio cover for each other.** Telemetry and heartbeats use both links. Commands and sticks use one, and move to the radio when nothing has been heard over Wi-Fi for half a second. Video follows. A drone returns to Wi-Fi after ten clean seconds.
+- A drone linked only by radio starts at 640x360 at 10 fps. It used to start at 320x180 at 1 fps.
+- An attached vision engine no longer keeps a drone at its full bitrate.
+- Risky actions on a ground station, such as a reboot or a hotspot change, are refused while any of its drones is armed, not only the one on the radio.
+- The hotspots stay clear of the long-range radio's channels. With several of them they run at 40 MHz on channels 36 and 44. A hotspot that has to change waits until every drone is disarmed.
+- With several long-range channels, hopping is off: drones stay on their channel, and a phone cannot take over the uplink.
+- The ground station restarts its media server when it stops answering, also when every drone is on Wi-Fi.
+- A caller that has proved its key may send the ground station more requests per second, enough for a full video wall.
+- The media server of a ground station may use up to 768 MB.
+- The installer needs no `--force-armed` to upgrade a ground station that has no flight controller. Its `--json` prints only the result on stdout.
 - **Route planning no longer holds up the pilot's control loop.** It runs beside the loop, and the drone keeps flying its last plan until the next one is ready. The obstacle brake works on every pass, whatever the planner does. A plan is checked against where the drone is and what it sees at that moment, and dropped if it no longer fits.
 - **A camera is calibrated only with both `fov_deg` and `mount_pitch_deg` set.** Without them nothing it sees is placed on the ground, Follow-Me refuses it, and the AR overlay stays off. The agent used to assume a lens and a level mount. `GET /api/video/roster` says `calibrated` per camera.
 - The vision engine's frame tap keeps the camera's shape: `video.vision.width` sets the size and the height follows the source. `video.vision.height` is gone. A 16:9 picture used to be stretched to 4:3, which moved a person 23 m away to about 33 m.
@@ -71,6 +104,19 @@ the project follows [Semantic Versioning](https://semver.org/).
 - A web page that shows video closes it a few seconds after its tab is hidden, and opens it again when the tab is shown.
 
 ### Fixed
+- The ground station refuses risky actions because of an armed flight controller only while that controller is connected.
+- **Commands reached the wrong drone.** With several drones on one ground station, sticks, arming and flight actions went to whichever drone had reported last, or to all of them. Each command names its drone now, and nothing is sent when the drone is not certain.
+- A ground station hosts its hotspot on any Wi-Fi adapter that can, in 2.4 or 5 GHz. It used to accept only two chip families, in 2.4 GHz.
+- **Drones on the same MAVLink system id are each controlled on their own**, over Wi-Fi and radio. A program that addresses drones by system id alone is refused while several drones use that id.
+- A command sent just before a drone lost Wi-Fi could arrive seconds later. It is dropped now.
+- An action sent over the radio is reported as done only when the drone confirms it. It used to say so once it had been sent.
+- A second drone that joins no longer takes the ground station's controls off the first one.
+- A mode change that names a system id shared by several drones reached all of them.
+- Moving the ground station's controller to another drone no longer sends the first one home while someone else flies it.
+- `video.camera` rotation and flips apply to a ribbon camera before detection, so boxes and target picks match the picture.
+- Devices on the hotspot can resolve names when the station shares its uplink. The hotspot shows as running only when it is on the air, and with the name it broadcasts.
+- The agent switches the host's IP forwarding off only when it was the one that switched it on.
+- The ground cockpit draws detection boxes. It asked for them at an address that does not exist.
 - A ground station that receives a drone reports its link as `connected`. It used to say `active`, which Mission Control read as "no radio", so the drone's video never appeared.
 - A paired ground station says it is paired, and with which drone, in `/api/status/full`.
 - When the radio or video service stops reporting, its last signal, loss and bitrate are no longer shown as current, and its cameras are no longer "Live". The link reads `stale`.
@@ -140,11 +186,18 @@ the project follows [Semantic Versioning](https://semver.org/).
 - Two installers cannot run on one node at the same time.
 
 ### Removed
+- `POST /api/v1/ground-station/fleet/hero`, `/api/video/profile` and the `video.camera.thumbnail` settings. See Upgrading.
 - `GET /api/fleet/peers`. It always answered an empty list.
 - `pairing.state_path`. Nothing read it any more; the `ADOS_PAIRING_JSON` variable moves the pairing document.
 - The `ground-station` extra of the Python package and the `ados.peripherals` entry-point group. Peripheral manifests are read from `/etc/ados/peripherals`.
 
 ### Security
+- **The hotspot is not trusted.** Once a ground station has made a join file, a device on its hotspot can no longer claim an unpaired station or change it without the PIN.
+- **The ground station never sends a drone's pairing key.** Station and drone prove to each other that they hold it, on every call and every message between them, and anything from anyone else is ignored.
+- A drone obeys only commands on the radio that name it.
+- A join file cannot replace a drone that is already in the fleet. Remove the old drone first.
+- A drone can no longer exhaust the ground station's memory with oversized detection messages.
+- `factory-reset.sh` also clears the fleet and its drones' keys.
 - A website open in a browser on the node's own computer no longer counts as the local operator. On the control API, the MAVLink WebSocket and the log query port such a page needs the pairing key or a ticket, like any other remote caller. Pages served from this computer (the cockpit, the dashboard, the HDMI kiosk, the desktop app) are unaffected, and the hosted Mission Control can still pair a ground station on the same computer.
 - A request addressed to a name that is not the node's is refused with `421`. Reach the node by its IP address, hostname, `.local` name or tailnet name; the hostname of a configured Cloudflare tunnel still works.
 - Pages on a tailnet name are allowed to call the node only from the node's own tailnet.

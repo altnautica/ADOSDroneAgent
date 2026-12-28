@@ -22,6 +22,12 @@
 //!     -> {"ok":false,"error":"mid-bind"}
 //!     -> {"ok":false,"error":"unavailable"}  (the hop supervisor is not
 //!        running — auto-hop fully disabled — or it shut down before replying)
+//! {"op":"move","channel":153}
+//!     -> {"ok":true,"channel":153}        (the ground station asked for it: the
+//!        drone leaves for that channel by itself, and is back within seconds
+//!        unless it hears the station there)
+//!     -> {"ok":false,"error":"hopping"}   (a hop or another move has the radio)
+//!     -> the refusals of `hop`, bar "no peer"
 //! {"op":"status"}
 //!     -> {"ok":true,"channel":149}        (the current operating channel)
 //! ```
@@ -60,7 +66,19 @@ pub struct ManualHopRequest {
     pub reply: oneshot::Sender<HopVerdict>,
 }
 
-/// The hop supervisor's verdict on a manual-hop request. Carried back on the
+/// A request to go to another channel of the ground station, handed to the
+/// channel mover, which answers before it leaves.
+#[derive(Debug)]
+pub struct MoveRequest {
+    pub channel: u8,
+    /// When it was asked for. One the mover gets to only after its caller has
+    /// given up is refused, not carried out.
+    pub asked_at: tokio::time::Instant,
+    pub reply: oneshot::Sender<HopVerdict>,
+}
+
+/// The hop supervisor's verdict on a manual-hop request, and the channel mover's
+/// on a move. Carried back on the
 /// request's oneshot so the socket can render the wire reply without reaching
 /// into supervisor state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +107,8 @@ impl HopVerdict {
 pub struct CmdState {
     /// Forward validated manual-hop requests to the hop supervisor.
     pub hop_tx: mpsc::Sender<ManualHopRequest>,
+    /// Forward channel moves to the mover.
+    pub move_tx: mpsc::Sender<MoveRequest>,
     /// The live operating channel (rendezvous home until a hop commits a move).
     pub operating_channel: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
@@ -100,6 +120,8 @@ pub struct CmdState {
 enum Command {
     /// A coordinated hop to a known WFB channel.
     Hop { channel: u8 },
+    /// A move to a known WFB channel.
+    Move { channel: u8 },
     /// Report the current operating channel.
     Status,
 }
@@ -133,6 +155,10 @@ fn parse_command(line: &[u8]) -> Parsed {
             Some(channel) if is_known_channel(channel) => Parsed::Cmd(Command::Hop { channel }),
             Some(_) => Parsed::Reply(json!({"ok": false, "error": "invalid channel"})),
             None => Parsed::Reply(json!({"ok": false, "error": "invalid channel"})),
+        },
+        Ok(RadioCommand::Move { channel }) => match channel {
+            Some(channel) if is_known_channel(channel) => Parsed::Cmd(Command::Move { channel }),
+            _ => Parsed::Reply(json!({"ok": false, "error": "invalid channel"})),
         },
         Ok(RadioCommand::Status {}) => Parsed::Cmd(Command::Status),
         Err(e) => Parsed::Reply(e.reply()),
@@ -185,27 +211,37 @@ async fn dispatch(line: &[u8], state: &CmdState) -> Value {
                 .load(std::sync::atomic::Ordering::Relaxed) as u8;
             json!({"ok": true, "channel": ch})
         }
-        Parsed::Cmd(Command::Hop { channel }) => request_hop(channel, state).await,
+        Parsed::Cmd(Command::Hop { channel }) => {
+            request(&state.hop_tx, |reply| ManualHopRequest { channel, reply }).await
+        }
+        Parsed::Cmd(Command::Move { channel }) => {
+            let asked_at = tokio::time::Instant::now();
+            request(&state.move_tx, |reply| MoveRequest {
+                channel,
+                asked_at,
+                reply,
+            })
+            .await
+        }
     }
 }
 
-/// Forward a validated hop request to the supervisor and await its verdict.
+/// Forward a validated request to its owner and await the verdict.
 ///
-/// The supervisor runs the paired / peer / mid-bind checks and sends the verdict
-/// back on the oneshot BEFORE starting the multi-second announce, so this await
-/// resolves quickly. A closed channel (the hop supervisor is not running, e.g.
-/// auto-hop fully disabled) or a dropped reply both surface as `unavailable`
-/// rather than hanging the connection.
+/// The hop supervisor and the mover run their checks and send the verdict back
+/// on the oneshot BEFORE they do anything on the air, so this await resolves
+/// quickly. A closed channel (the hop supervisor is not running, e.g. auto-hop
+/// fully disabled) or a dropped reply both surface as `unavailable` rather than
+/// hanging the connection.
 #[cfg(unix)]
-async fn request_hop(channel: u8, state: &CmdState) -> Value {
+async fn request<T>(
+    owner: &mpsc::Sender<T>,
+    with_reply: impl FnOnce(oneshot::Sender<HopVerdict>) -> T,
+) -> Value {
     let (reply_tx, reply_rx) = oneshot::channel();
-    let req = ManualHopRequest {
-        channel,
-        reply: reply_tx,
-    };
-    // `try_send` (not `send`) so a stuck/absent supervisor never blocks the
-    // socket task: a full or closed channel reports `unavailable` at once.
-    if state.hop_tx.try_send(req).is_err() {
+    // `try_send` (not `send`) so a stuck/absent owner never blocks the socket
+    // task: a full or closed channel reports `unavailable` at once.
+    if owner.try_send(with_reply(reply_tx)).is_err() {
         return json!({"ok": false, "error": "unavailable"});
     }
     match reply_rx.await {
@@ -327,6 +363,7 @@ mod tests {
         drop(hop_rx);
         let state = CmdState {
             hop_tx,
+            move_tx: mpsc::channel(1).0,
             operating_channel: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(149)),
         };
         let v = dispatch(br#"{"op":"hop","channel":157}"#, &state).await;
@@ -341,6 +378,7 @@ mod tests {
         let (hop_tx, mut hop_rx) = mpsc::channel::<ManualHopRequest>(1);
         let state = CmdState {
             hop_tx,
+            move_tx: mpsc::channel(1).0,
             operating_channel: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(149)),
         };
         // Stand in for the supervisor: receive the request, assert the channel,
@@ -357,6 +395,29 @@ mod tests {
         supervisor.await.unwrap();
     }
 
+    /// A move goes to the mover, not to the hop supervisor.
+    #[tokio::test]
+    async fn move_forwards_to_the_mover_and_returns_its_verdict() {
+        let (move_tx, mut move_rx) = mpsc::channel::<MoveRequest>(1);
+        let state = CmdState {
+            hop_tx: mpsc::channel(1).0,
+            move_tx,
+            operating_channel: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(149)),
+        };
+        let mover = tokio::spawn(async move {
+            let req = move_rx.recv().await.expect("request forwarded");
+            assert_eq!(req.channel, 153);
+            req.reply
+                .send(HopVerdict::Rejected { reason: "hopping" })
+                .expect("reply sent");
+        });
+        let v = dispatch(br#"{"op":"move","channel":153}"#, &state).await;
+        assert_eq!(v, json!({"ok": false, "error": "hopping"}));
+        mover.await.unwrap();
+        let v = dispatch(br#"{"op":"move","channel":6}"#, &state).await;
+        assert_eq!(v["error"], "invalid channel");
+    }
+
     /// A `status` op reads the shared operating channel directly (no supervisor
     /// round-trip).
     #[tokio::test]
@@ -364,6 +425,7 @@ mod tests {
         let (hop_tx, _hop_rx) = mpsc::channel::<ManualHopRequest>(1);
         let state = CmdState {
             hop_tx,
+            move_tx: mpsc::channel(1).0,
             operating_channel: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(161)),
         };
         let v = dispatch(br#"{"op":"status"}"#, &state).await;

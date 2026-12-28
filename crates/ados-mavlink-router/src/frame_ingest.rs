@@ -18,7 +18,7 @@
 //! ## What this does not claim
 //!
 //! Publishing a frame here does not make the node report a flight controller.
-//! [`FcConnection::inject_frame`] publishes to the fan-out and touches nothing
+//! [`FcConnection::inject_relayed`] publishes to the fan-out and touches nothing
 //! else, so a ground station relaying a vehicle still honestly reports that it
 //! has no flight controller of its own. A relayed vehicle is not an attached
 //! one.
@@ -34,6 +34,13 @@
 //! stamped with its own provenance. See [`crate::relayed`] for why that
 //! separation is the whole design. The claim above is unchanged — the relayed
 //! projection sets no connected flag and no heartbeat clock.
+//!
+//! ## Whose frame it is
+//!
+//! Each payload on the socket is one frame with the fleet slot of the drone it
+//! came from in front ([`ados_protocol::mavlink_ingest`]). Two drones may use the
+//! same MAVLink system id, so the bytes alone do not say; the slot does, and it
+//! stays beside the frame in the fan-out, the projection and the dedupe.
 //!
 //! ## Bounded by construction
 //!
@@ -58,13 +65,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ados_protocol::shutdown::Shutdown;
+use bytes::Bytes;
 use serde::Serialize;
 use tokio::sync::mpsc;
 
 use ados_protocol::ipc::InboundCommand;
 use ados_protocol::mavlink::msg_id;
 
-use crate::connection::FcConnection;
+use crate::connection::{locked, FcConnection};
+use crate::fleet_lan::{Bearer, Dedupe};
 use crate::relayed::RelayedVehicles;
 
 /// Inbound queue depth for the republish socket.
@@ -97,6 +106,9 @@ pub struct IngestCounters {
     /// worse than dropping them, and a non-zero count here is a real signal
     /// that something upstream is corrupting the lane.
     pub rejected_malformed: AtomicU64,
+    /// Frames of a drone heard over the hotspot as well, dropped because the
+    /// other copy arrived first.
+    pub duplicates: AtomicU64,
 }
 
 impl IngestCounters {
@@ -107,6 +119,7 @@ impl IngestCounters {
             bytes_published: self.bytes_published.load(Ordering::Relaxed),
             published_no_subscriber: self.published_no_subscriber.load(Ordering::Relaxed),
             rejected_malformed: self.rejected_malformed.load(Ordering::Relaxed),
+            duplicates: self.duplicates.load(Ordering::Relaxed),
         }
     }
 }
@@ -118,6 +131,7 @@ pub struct IngestCountersSnapshot {
     pub bytes_published: u64,
     pub published_no_subscriber: u64,
     pub rejected_malformed: u64,
+    pub duplicates: u64,
 }
 
 /// Whether a buffer carries a readable MAVLink frame header.
@@ -138,13 +152,14 @@ fn report(counters: &IngestCounters, last: IngestCountersSnapshot) -> IngestCoun
             bytes_published = now.bytes_published,
             published_no_subscriber = now.published_no_subscriber,
             rejected_malformed = now.rejected_malformed,
+            duplicates = now.duplicates,
             "mavlink_frame_ingest_counters"
         );
     }
     now
 }
 
-/// Publish one received frame, updating the counters for whichever way it went.
+/// Publish one frame of the drone on `slot`, updating the counters for whichever way it went.
 ///
 /// Split out from the run loop so the accept-and-publish decision is testable
 /// without a socket.
@@ -161,8 +176,10 @@ pub fn publish(
     fc: &Arc<FcConnection>,
     counters: &IngestCounters,
     relayed: &Mutex<RelayedVehicles>,
-    frame: Vec<u8>,
+    slot: u8,
+    frame: impl Into<Bytes>,
 ) {
+    let frame: Bytes = frame.into();
     if !is_mavlink_frame(&frame) {
         counters.rejected_malformed.fetch_add(1, Ordering::Relaxed);
         return;
@@ -177,21 +194,23 @@ pub fn publish(
         let now_iso = crate::connection::transport::now_iso();
         match relayed.lock() {
             Ok(mut r) => {
-                r.apply_frame(&frame, &now_iso, now);
+                r.apply_frame(slot, &frame, &now_iso, now);
             }
             Err(poisoned) => {
                 // Recover rather than propagate: dropping the projection for
                 // the process lifetime would silently blank every surface that
                 // reads it, which is the failure this whole path exists to fix.
-                poisoned.into_inner().apply_frame(&frame, &now_iso, now);
+                poisoned
+                    .into_inner()
+                    .apply_frame(slot, &frame, &now_iso, now);
             }
         }
     }
 
-    // One allocation-free handoff: the inbound `Vec` becomes the `Bytes` the
-    // fan-out clones per consumer, so republishing to N transports costs N
-    // refcount bumps rather than N copies of the frame.
-    let delivered = fc.inject_frame(frame.into());
+    // One allocation-free handoff: the `Bytes` is what the fan-out clones per
+    // consumer, so republishing to N transports costs N refcount bumps rather
+    // than N copies of the frame.
+    let delivered = fc.inject_relayed(slot, frame);
     counters.frames_published.fetch_add(1, Ordering::Relaxed);
     counters.bytes_published.fetch_add(len, Ordering::Relaxed);
     if !delivered {
@@ -206,11 +225,15 @@ pub fn publish(
 /// Takes the inbound frame receiver rather than binding the socket itself, so
 /// the whole loop is exercisable over a plain channel with no socket and no
 /// flight controller.
+///
+/// `dedupe` is shared with the hotspot links ([`crate::fleet_lan`]): a drone
+/// heard over both sends every frame twice, and one copy is published.
 pub async fn run(
     mut inbound: mpsc::Receiver<InboundCommand>,
     fc: Arc<FcConnection>,
     counters: Arc<IngestCounters>,
     relayed: Arc<Mutex<RelayedVehicles>>,
+    dedupe: Arc<Mutex<Dedupe>>,
     cancel: Shutdown,
 ) {
     let mut last_report = IngestCountersSnapshot::default();
@@ -236,7 +259,20 @@ pub async fn run(
                 // socket: these are frames a vehicle sent, not commands for
                 // one. They already crossed a radio, so the writer identity the
                 // socket records adds nothing here and only the bytes are read.
-                Some(cmd) => publish(&fc, &counters, &relayed, cmd.payload),
+                Some(cmd) => {
+                    let payload: Bytes = cmd.payload.into();
+                    let Some(&slot) = payload.first() else {
+                        counters.rejected_malformed.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    };
+                    let frame = payload.slice(1..);
+                    let now = Instant::now();
+                    if locked(&dedupe).is_duplicate(slot, Bearer::Radio, &frame, now) {
+                        counters.duplicates.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        publish(&fc, &counters, &relayed, slot, frame);
+                    }
+                }
                 None => break,
             },
         }

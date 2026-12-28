@@ -19,7 +19,9 @@
 //!
 //! The transmitters themselves belong to the receive generation. The uplink
 //! asks it to run them or not ([`TxControl`]); every ask carries a version,
-//! and the generation reports the version it carried out. A stop is confirmed
+//! and the generation reports the version it carried out. Each radio group runs
+//! its own generation, and the station transmits or stands by as one: a stop
+//! holds once every generation stopped. A stop is confirmed
 //! only by a report of its own version or a later one with both transmitters
 //! exited, so a generation that read "transmit" just before a take and is
 //! still spawning cannot answer for the take.
@@ -93,18 +95,20 @@ struct Inner {
     last_beacon_at: Option<Instant>,
 }
 
-/// The receive generation's transmitters, as asked and as carried out.
+/// The receive generations' transmitters, as asked and as carried out.
 ///
-/// A stop holds once the attached generation reported its version (or a
+/// A stop holds once every attached generation reported its version (or a
 /// later one) with both transmitters exited, or at once when no generation is
 /// attached: a generation attaches and reads the ask in force in one step
 /// under this channel's lock, so one that attaches later reads the stop and
 /// never starts them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TxControl {
     pub ask: TxAsk,
-    /// The attached receive generation's report, while one runs.
-    pub generation: Option<TxReport>,
+    /// Each attached receive generation's report, by the id it attached under.
+    pub generations: Vec<(u64, TxReport)>,
+    /// The id the next generation attaches under.
+    next_id: u64,
 }
 
 /// One ask of the receive generation.
@@ -116,7 +120,7 @@ pub struct TxAsk {
     pub version: u64,
 }
 
-/// What the attached receive generation last carried out.
+/// What an attached receive generation last carried out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TxReport {
     /// The version of the last ask carried out; `None` before the first.
@@ -127,25 +131,35 @@ pub struct TxReport {
 
 impl TxControl {
     fn stopped(&self, version: u64) -> bool {
-        self.generation
-            .is_none_or(|g| !g.up && g.applied.is_some_and(|a| a >= version))
+        self.generations
+            .iter()
+            .all(|(_, g)| !g.up && g.applied.is_some_and(|a| a >= version))
     }
 
     fn started(&self, version: u64) -> bool {
-        self.generation
-            .is_some_and(|g| g.up && g.applied.is_some_and(|a| a >= version))
+        !self.generations.is_empty()
+            && self
+                .generations
+                .iter()
+                .all(|(_, g)| g.up && g.applied.is_some_and(|a| a >= version))
     }
 }
 
 /// A receive generation's view of the asks, from the moment it attached.
 #[derive(Debug)]
 pub struct TxAsks {
+    id: u64,
     rx: watch::Receiver<TxControl>,
     first: TxAsk,
     seen: u64,
 }
 
 impl TxAsks {
+    /// The id this generation reports under.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     /// The ask in force when the generation attached.
     pub fn first(&self) -> TxAsk {
         self.first
@@ -230,7 +244,8 @@ impl Uplink {
                     transmit: true,
                     version: 0,
                 },
-                generation: None,
+                generations: Vec::new(),
+                next_id: 0,
             })
             .0,
             ops: tokio::sync::Mutex::new(()),
@@ -275,10 +290,11 @@ impl Uplink {
         self.tx.borrow().ask.transmit
     }
 
-    /// Whether the attached receive generation reports both transmitters
-    /// running.
+    /// Whether every attached receive generation reports both transmitters
+    /// running, and there is one.
     pub fn transmitters_up(&self) -> bool {
-        self.tx.borrow().generation.is_some_and(|g| g.up)
+        let control = self.tx.borrow();
+        !control.generations.is_empty() && control.generations.iter().all(|(_, g)| g.up)
     }
 
     /// A receive generation starts following the asks. Registering it and
@@ -291,39 +307,46 @@ impl Uplink {
             transmit: true,
             version: 0,
         };
+        let mut id = 0;
         self.tx.send_modify(|c| {
-            c.generation = Some(TxReport {
+            id = c.next_id;
+            c.next_id += 1;
+            let report = TxReport {
                 applied: None,
                 up: false,
-            });
+            };
+            c.generations.push((id, report));
             first = c.ask;
         });
         TxAsks {
+            id,
             rx,
             first,
             seen: first.version,
         }
     }
 
-    /// The attached generation carried out ask `version`; `up` is whether
-    /// both transmitters run.
-    pub fn report_applied(&self, version: u64, up: bool) {
-        self.tx.send_if_modified(|c| match &mut c.generation {
-            Some(g) => {
-                g.applied = Some(version);
-                g.up = up;
-                true
-            }
-            None => false,
-        });
+    /// Generation `id` carried out ask `version`; `up` is whether both of its
+    /// transmitters run.
+    pub fn report_applied(&self, id: u64, version: u64, up: bool) {
+        self.tx
+            .send_if_modified(|c| match c.generations.iter_mut().find(|(i, _)| *i == id) {
+                Some((_, g)) => {
+                    g.applied = Some(version);
+                    g.up = up;
+                    true
+                }
+                None => false,
+            });
     }
 
-    /// The generation ended, and nothing it ran transmits any more.
-    pub fn detach_generation(&self) {
-        self.tx.send_modify(|c| c.generation = None);
+    /// Generation `id` ended, and nothing it ran transmits any more.
+    pub fn detach_generation(&self, id: u64) {
+        self.tx
+            .send_modify(|c| c.generations.retain(|(i, _)| *i != id));
     }
 
-    /// Ask the generation to run both transmitters or not; the ask's version.
+    /// Ask every generation to run both transmitters or not; the ask's version.
     fn ask(&self, transmit: bool) -> u64 {
         let mut version = 0;
         self.tx.send_modify(|c| {

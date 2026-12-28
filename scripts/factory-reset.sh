@@ -71,6 +71,13 @@ rm -rf "$CONFIG_DIR/mesh/"
 # presence-beacon key.
 rm -f /etc/drone.key
 rm -f /etc/gs.key
+# The fleet over a hotspot: a ground station's drones with their keys and its
+# live invite, and a drone's join file, registered key and membership.
+rm -f /var/lib/ados/fleet.json
+rm -f /var/lib/ados/fleet-invite.json
+rm -f "$CONFIG_DIR/fleet-join.json"
+rm -f "$CONFIG_DIR/fleet-join.key"
+rm -f "$CONFIG_DIR/fleet-membership.json"
 rm -rf "$CONFIG_DIR/certs/"
 rm -f /var/lib/ados/setup-complete
 

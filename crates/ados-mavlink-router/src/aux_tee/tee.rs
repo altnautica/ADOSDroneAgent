@@ -1,7 +1,7 @@
 //! The tee loop: shed, batch and send FC frames onto the aux lane.
 
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
@@ -11,8 +11,8 @@ use tokio::sync::broadcast::error::RecvError;
 
 use super::lane::report;
 use super::{
-    frame_priority, LaneGate, RateShaper, ShaperConfig, TeeCounters, TeeCountersSnapshot,
-    BATCH_WINDOW, COUNTER_REPORT_INTERVAL,
+    admit, frame_priority, LaneGate, SharedShaper, TeeCounters, TeeCountersSnapshot, BATCH_WINDOW,
+    COUNTER_REPORT_INTERVAL,
 };
 
 /// Run the tee until cancelled or the frame source closes.
@@ -25,11 +25,14 @@ pub async fn run(
     frames: impl Into<crate::routing::FrameFeed>,
     egress: AuxEgress,
     counters: Arc<TeeCounters>,
-    shaper_config: ShaperConfig,
+    shaper: SharedShaper,
     cancel: Shutdown,
 ) {
     let mut frames = frames.into();
-    let mut shaper = RateShaper::new(shaper_config);
+    let shaper_config = shaper
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .config();
     let mut gate = LaneGate::default();
     let mut last_report = TeeCountersSnapshot::default();
     // Frames accumulate here and leave as one datagram. `batched` is the frame
@@ -111,7 +114,7 @@ pub async fn run(
         // Budget is charged per frame, so shedding stays per-frame and the
         // priority reserve keeps meaning what it did. Only the carrier changes.
         let cost = AUX_HEADER_LEN + frame.len();
-        if !shaper.admit(Instant::now(), cost, frame_priority(&frame)) {
+        if !admit(&shaper, cost, frame_priority(&frame)) {
             counters.dropped_rate_limit.fetch_add(1, Ordering::Relaxed);
             continue;
         }

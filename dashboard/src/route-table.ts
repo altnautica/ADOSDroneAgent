@@ -29,6 +29,7 @@ export type RouteKey =
   | "home"
   | "pairing"
   | "receive"
+  | "links"
   | "mesh"
   | "sources"
   | "extensions"
@@ -96,6 +97,9 @@ const SensorsRoute = lazy(() =>
 );
 const IoRoute = lazy(() =>
   import("@/routes/io-route").then((m) => ({ default: m.IoRoute })),
+);
+const LinksRoute = lazy(() =>
+  import("@/routes/links-route").then((m) => ({ default: m.LinksRoute })),
 );
 const LogsRoute = lazy(() =>
   import("@/routes/logs-route").then((m) => ({ default: m.LogsRoute })),
@@ -216,6 +220,7 @@ export const ROUTE_COMPONENTS: Record<RouteKey, ComponentType> = {
   "home": HomeRoute,
   "pairing": PairingRoute,
   "receive": ReceiveRoute,
+  "links": LinksRoute,
   "mesh": MeshRoute,
   "sources": SourcesRoute,
   "extensions": ExtensionsRoute,

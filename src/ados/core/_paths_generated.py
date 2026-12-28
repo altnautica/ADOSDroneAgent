@@ -48,6 +48,12 @@ TUNNEL_CONFIG_JSON = "tunnel-config.json"
 TUNNEL_CONFIG_MAX_AGE_MS = 30000
 RELAYED_STATUS_JSON = "relayed-status.json"
 RELAYED_STATUS_MAX_AGE_MS = 20000
+FLEET_JOIN_JSON = "fleet-join.json"
+FLEET_JOIN_MAX_AGE_MS = 15000
+RADIO_GROUPS_JSON = "radio-groups.json"
+RADIO_GROUPS_MAX_AGE_MS = 5000
+FLEET_MEMBERS_JSON = "fleet-members.json"
+FLEET_MEMBERS_MAX_AGE_MS = 5000
 LINKED_PEERS_JSON = "linked-peers.json"
 MESH_STATE_JSON = "mesh-state.json"
 MESH_STATE_MAX_AGE_MS = 10000
@@ -55,13 +61,12 @@ WFB_RELAY_JSON = "wfb-relay.json"
 WFB_RELAY_MAX_AGE_MS = 10000
 WFB_RECEIVER_JSON = "wfb-receiver.json"
 WFB_RECEIVER_MAX_AGE_MS = 10000
-FLEET_HERO_JSON = "fleet-hero.json"
 CAMERA_STATE_JSON = "camera-state.json"
 CAMERA_STATE_MAX_AGE_MS = 300000
 CAMERAS_DISCOVERED_JSON = "cameras-discovered.json"
 VIDEO_STREAMS_JSON = "video-streams.json"
 VIDEO_STREAMS_MAX_AGE_MS = 20000
-VIDEO_PROFILE_JSON = "video-profile.json"
+VIDEO_TIER_JSON = "video-tier.json"
 CAMERA_USB_RECOVERY_JSON = "camera-usb-recovery.json"
 CAMERA_USB_RECOVERY_MAX_AGE_MS = 60000
 JANITOR_JSON = "janitor.json"
@@ -99,6 +104,7 @@ VISION_STATUS_JSON = "vision-status.json"
 VISION_STATUS_MAX_AGE_MS = 10000
 MISSION_MIRROR_JSON = "mission-mirror.json"
 PEER_BACKFILL_JSON = "peer-backfill.json"
+RADIO_HOME_JSON = "radio-home.json"
 GROUND_PRESENCE_LISTENER_JSON = "ground-presence-listener.json"
 RADIO_FLEET_APPLY_JSON = "radio-fleet-apply.json"
 GS_INPUT_STATE_JSON = "gs-input-state.json"
@@ -109,6 +115,7 @@ GROUND_STATION_WIFI_CLIENT_JSON = "ground-station-wifi-client.json"
 PROFILE_DETECT_JSON = "profile-detect.json"
 
 AUX_RPC_RESPONSES_SOCK = "aux-rpc-responses.sock"
+FLEET_DETECTIONS_SOCK = "fleet-detections.sock"
 BUTTONS_SOCK = "buttons.sock"
 CAMERA_POSE_SOCK = "camera-pose.sock"
 CRSF_CMD_SOCK = "crsf-cmd.sock"
@@ -172,15 +179,17 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "lora-beacons": {"path": "/run/ados/lora-beacons.json", "max_age_ms": 10000, "writer": "ados-lora"},
     "tunnel-config": {"path": "/run/ados/tunnel-config.json", "max_age_ms": 30000, "writer": "ados-config-tunnel"},
     "relayed-status": {"path": "/run/ados/relayed-status.json", "max_age_ms": 20000, "writer": "ados-groundlink"},
+    "fleet-join": {"path": "/run/ados/fleet-join.json", "max_age_ms": 15000, "writer": "ados-supervisor"},
+    "radio-groups": {"path": "/run/ados/radio-groups.json", "max_age_ms": 5000, "writer": "ados-groundlink"},
+    "fleet-members": {"path": "/run/ados/fleet-members.json", "max_age_ms": 5000, "writer": "ados-control"},
     "linked-peers": {"path": "/run/ados/linked-peers.json", "max_age_ms": None, "writer": "ados-groundlink"},
     "mesh-state": {"path": "/run/ados/mesh-state.json", "max_age_ms": 10000, "writer": "ados-groundlink"},
     "wfb-relay": {"path": "/run/ados/wfb-relay.json", "max_age_ms": 10000, "writer": "ados-groundlink"},
     "wfb-receiver": {"path": "/run/ados/wfb-receiver.json", "max_age_ms": 10000, "writer": "ados-groundlink"},
-    "fleet-hero": {"path": "/run/ados/fleet-hero.json", "max_age_ms": None, "writer": "ados-control"},
     "camera-state": {"path": "/run/ados/camera-state.json", "max_age_ms": 300000, "writer": "ados-video"},
     "cameras-discovered": {"path": "/run/ados/cameras-discovered.json", "max_age_ms": None, "writer": "ados-video"},
     "video-streams": {"path": "/run/ados/video-streams.json", "max_age_ms": 20000, "writer": "ados-video"},
-    "video-profile": {"path": "/run/ados/video-profile.json", "max_age_ms": None, "writer": "ados-video"},
+    "video-tier": {"path": "/run/ados/video-tier.json", "max_age_ms": None, "writer": "ados-video"},
     "camera-usb-recovery": {"path": "/run/ados/camera-usb-recovery.json", "max_age_ms": 60000, "writer": "ados-supervisor"},
     "janitor": {"path": "/run/ados/janitor.json", "max_age_ms": None, "writer": "ados-supervisor"},
     "pic-state": {"path": "/run/ados/pic-state.json", "max_age_ms": 20000, "writer": "ados-hid"},
@@ -208,6 +217,7 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "vision-status": {"path": "/run/ados/vision-status.json", "max_age_ms": 10000, "writer": "ados-vision"},
     "mission-mirror": {"path": "/run/ados/mission-mirror.json", "max_age_ms": None, "writer": "ados-mavlink-router"},
     "peer-backfill": {"path": "/run/ados/peer-backfill.json", "max_age_ms": None, "writer": "ados-radio"},
+    "radio-home": {"path": "/run/ados/radio-home.json", "max_age_ms": None, "writer": "ados-radio"},
     "ground-presence-listener": {"path": "/run/ados/ground-presence-listener.json", "max_age_ms": None, "writer": "ados-groundlink"},
     "radio-fleet-apply": {"path": "/run/ados/radio-fleet-apply.json", "max_age_ms": None, "writer": "ados-control"},
     "gs-input-state": {"path": "/run/ados/gs-input-state.json", "max_age_ms": 3000, "writer": "ados-hid"},
@@ -219,6 +229,7 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
 
 SOCKET_PATHS: dict[str, dict[str, str]] = {
     "aux-rpc-responses": {"path": "/run/ados/aux-rpc-responses.sock", "owner": "ados-control"},
+    "fleet-detections": {"path": "/run/ados/fleet-detections.sock", "owner": "ados-groundlink"},
     "buttons": {"path": "/run/ados/buttons.sock", "owner": "ados-hid"},
     "camera-pose": {"path": "/run/ados/camera-pose.sock", "owner": "ados-mavlink-router"},
     "crsf-cmd": {"path": "/run/ados/crsf-cmd.sock", "owner": "ados-crsf"},

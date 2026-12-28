@@ -9,12 +9,13 @@
 //! the beacon wants, because both are MAVLink `GLOBAL_POSITION_INT` derivatives —
 //! so this is a scale, never a re-derivation.
 
+use ados_link_model::encoder::VideoTier;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::beacon::SwarmBeacon;
 use ados_swarm::status::{
-    STATUS_ARMED, STATUS_EMERGENCY, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO,
+    STATUS_ARMED, STATUS_EMERGENCY, STATUS_FULL_VIDEO, STATUS_GPS_OK, STATUS_GUIDED,
 };
 use ados_swarm::table::SwarmOwn;
 use ados_swarm::{ModePrecedence, SwarmMode};
@@ -72,20 +73,20 @@ fn landed(state: &Value) -> Option<bool> {
 /// and [`STATUS_GPS_OK`] stays clear, because every receiver dead-reckons those
 /// fields forward and a frozen fix would read as a node still flying on a track
 /// it has left. Every other bit still comes from the snapshot: a drone that loses
-/// GPS mid-flight is still armed, still in its mode, still the hero, and still
+/// GPS mid-flight is still armed, still in its mode, still sending full video, and still
 /// under whatever precedence governs it, and the fleet must keep reading that.
 ///
-/// `hero` is read from the snapshot's `video_profile` extra, which the video
-/// service publishes as `"hero"` or `"thumbnail"`. An absent key reads as
-/// thumbnail, matching the boot default: a fleet powering up together must not
-/// have every drone claiming the full-video allocation.
+/// `full_video` means the drone's video tier is `main`: it sends full video. It is read
+/// from the snapshot's `video_tier` extra, which the video service publishes. An
+/// absent or null tier leaves it clear: a drone whose video service says nothing
+/// must not claim the full-video allocation.
 ///
 /// Four readings are agent-maintained rather than vehicle-sourced, and all four
 /// arrive as snapshot extras because their producers run in other processes:
-/// `video_profile` from the video service (above), and `swarm_precedence`,
+/// `video_tier` from the video service (above), and `swarm_precedence`,
 /// `swarm_emergency` and `swarm` (the behaviour, its table's hash and the return
 /// height) from the MAVLink router, which runs the onboard autonomy layer over the
-/// FC link it owns. Each has a safe absent reading — thumbnail, `hold`,
+/// FC link it owns. Each has a safe absent reading — not `main`, `hold`,
 /// not-in-override, taking part in nothing — so a node running none of those layers
 /// radiates an honest beacon rather than a defaulted-to-plausible one.
 pub fn beacon_from_state(
@@ -178,17 +179,17 @@ pub fn beacon_from_state(
         status |= STATUS_GUIDED;
     }
     if state
-        .get("video_profile")
+        .get("video_tier")
         .and_then(Value::as_str)
-        .is_some_and(|p| p == "hero")
+        .is_some_and(|t| t == VideoTier::Main.as_str())
     {
-        status |= STATUS_HERO;
+        status |= STATUS_FULL_VIDEO;
     }
     // The emergency bit and the precedence field come from the onboard autonomy
     // layer, which runs in the MAVLink router (it owns the FC link the control loop
     // commands through). It publishes both into this snapshot as `swarm_precedence`
     // and `swarm_emergency`, so the two processes meet in exactly one place — the
-    // same seam `video_profile` uses for the hero bit.
+    // same seam `video_tier` uses for the full-video bit.
     //
     // An absent key reads as `hold` / not-in-override, which is the
     // steady state: a node with no autonomy layer running radiates zeroes in the

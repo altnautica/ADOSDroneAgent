@@ -42,6 +42,15 @@ pub struct Ctx {
     /// the closing summary. `None` means the operator or a prior install said
     /// so and there is nothing to explain.
     pub host_basis: Option<String>,
+    /// Whether this ground station runs the fleet hotspot because the install
+    /// was told to: `--hotspot` / `--no-hotspot`, else what `host.conf` records
+    /// ([`crate::host::resolve_hotspot`]). It adds the hotspot units, packages
+    /// and config to a personal computer; an appliance has them anyway.
+    pub hotspot: bool,
+    /// The passphrase `--hotspot-pass-file` gave, once `preflight` read it.
+    pub hotspot_passphrase: Option<crate::cli::args::Secret>,
+    /// The join file `--join-file` named, once `preflight` checked it.
+    pub join: Option<ados_protocol::fleet_join::JoinFile>,
     /// Whether to build + install the RTL8812EU WFB radio driver. Default on;
     /// `--no-rtl-driver` opts out (a workstation/compute node or a rig with no
     /// long-range radio does not need it). The `dkms` step honours this.
@@ -55,8 +64,8 @@ pub struct Ctx {
     /// matching the predecessor installer's default).
     pub channel: String,
     /// Pinned operating region (ISO 3166-1 alpha-2), or `None` for the default
-    /// unrestricted radio posture. Set by the onboarding wizard; the config step
-    /// writes the matching `network.regulatory` block.
+    /// unrestricted radio posture. Set by `--country` or the onboarding wizard;
+    /// the config step writes the matching `network.regulatory` block.
     pub region_pinned: Option<String>,
     /// Whether the operator asked for Tailscale (the wizard's "Reach it from
     /// anywhere" choice). A `--tailscale-auth-key` asks for it too.
@@ -143,24 +152,25 @@ pub fn resolve_channel(flag: Option<&str>) -> String {
 pub const DEFAULT_CHANNEL: &str = "edge";
 
 impl Ctx {
+    /// The profile this run installs: an explicit `--profile` wins; otherwise
+    /// the persisted `/etc/ados/profile.conf`, so an `--upgrade` / `ados update`
+    /// with no flag PRESERVES a non-drone box's profile instead of
+    /// re-provisioning it as the `drone` default and tearing down its profile
+    /// units. A fresh box has no such file, so it is a `drone`.
+    pub fn resolve_profile(args: &Args) -> String {
+        args.profile
+            .clone()
+            .or_else(crate::env::read_persisted_profile)
+            .map(|p| normalize_profile(&p))
+            .unwrap_or_else(|| "drone".to_string())
+    }
+
     /// Build the run context from parsed arguments. The profile defaults to
     /// `drone` and the channel to `edge` when the flags are absent (edge =
     /// clone + build from source, the predecessor installer's default).
     pub fn from_args(args: Args, env: EnvInfo, checkpoint: Checkpoint) -> Self {
         let force = args.force;
-        // Resolve the profile: an explicit `--profile` wins; otherwise fall back
-        // to the persisted `/etc/ados/profile.conf` so an `--upgrade` /
-        // `ados update` with no flag PRESERVES a non-drone box's profile instead
-        // of re-provisioning it as the `drone` default and tearing down its
-        // profile units. A fresh box has no such file, so it keeps `drone`.
-        // (`crate::env::` is fully qualified: the `env` parameter shadows the
-        // module in this scope.)
-        let profile = args
-            .profile
-            .clone()
-            .or_else(crate::env::read_persisted_profile)
-            .map(|p| normalize_profile(&p))
-            .unwrap_or_else(|| "drone".to_string());
+        let profile = Ctx::resolve_profile(&args);
         let channel = resolve_channel(args.channel.as_deref());
         // The host kind is resolved once, before any step runs: the machine is
         // either somebody's computer or an appliance for the whole install.
@@ -169,6 +179,8 @@ impl Ctx {
             .as_ref()
             .map(crate::host::detection_basis)
             .or_else(|| args.host.is_some().then(|| "--host".to_string()));
+        let hotspot =
+            crate::host::resolve_hotspot(args.hotspot, crate::host::stored_hotspot(), &profile);
         let install_rtl8812eu = !args.no_rtl_driver;
         let install_reconstruct = args
             .reconstruct
@@ -181,6 +193,7 @@ impl Ctx {
         }
         let rev = args.rev.clone();
         let artifacts = args.artifacts.as_deref().map(std::path::PathBuf::from);
+        let region_pinned = args.country.clone();
         Ctx {
             args,
             env,
@@ -190,10 +203,13 @@ impl Ctx {
             profile,
             host,
             host_basis,
+            hotspot,
+            hotspot_passphrase: None,
+            join: None,
             install_rtl8812eu,
             install_reconstruct,
             channel,
-            region_pinned: None,
+            region_pinned,
             tailscale: false,
             tailscale_outcome: None,
             source_dir: None,

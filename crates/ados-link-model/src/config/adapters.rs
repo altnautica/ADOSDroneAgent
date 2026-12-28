@@ -12,11 +12,15 @@
 //!       antenna: patch-5.8
 //! ```
 //!
-//! An empty list leaves every role to the radio's automatic assignment.
+//! An empty list leaves every role to the radio's automatic assignment. An
+//! entry's `group` puts the adapter on that radio group; without one the
+//! receive plane pairs it (see `groups`).
 
 use serde::{Deserialize, Serialize};
 
 pub use ados_protocol::radio_adapters::AdapterRole;
+
+use super::groups::{default_groups, usable_groups, GroupChannel, RadioGroup};
 
 /// How one config entry identifies a detected adapter. A MAC compares
 /// case-insensitively; a USB path compares exactly. Interface names are not
@@ -53,13 +57,29 @@ pub struct AdapterEntry {
     pub role: AdapterRole,
     #[serde(default)]
     pub antenna: Option<String>,
+    /// The radio group it is on, `None` to be paired automatically.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
-/// The `radio.adapters` list. Empty means automatic role assignment.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+/// The `radio.adapters` and `radio.groups` lists. No adapters means automatic
+/// role assignment.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct RadioAdaptersConfig {
     #[serde(default)]
     pub adapters: Vec<AdapterEntry>,
+    /// As written; [`Self::groups`] holds what can run.
+    #[serde(default = "default_groups")]
+    pub groups: Vec<RadioGroup>,
+}
+
+impl Default for RadioAdaptersConfig {
+    fn default() -> Self {
+        Self {
+            adapters: Vec::new(),
+            groups: default_groups(),
+        }
+    }
 }
 
 /// JSON pointer of the `radio` section in the agent config.
@@ -75,6 +95,19 @@ impl RadioAdaptersConfig {
         }
         ados_config::schema::load_slice::<RadioAdaptersConfig>(path, RADIO_CONFIG_POINTER)
             .unwrap_or_default()
+    }
+
+    /// The groups that can run at a station whose own channel is `home`, in id
+    /// order.
+    pub fn groups(&self, home: u8) -> Vec<GroupChannel> {
+        usable_groups(&self.groups, home)
+    }
+
+    /// The entry that names the adapter with `mac` / `usb_path`.
+    pub fn entry_for(&self, mac: Option<&str>, usb_path: Option<&str>) -> Option<&AdapterEntry> {
+        self.adapters
+            .iter()
+            .find(|e| e.matcher.matches(mac, usb_path))
     }
 
     /// USB paths given a role outside the WFB link (mesh, survey, idle): the
@@ -107,7 +140,7 @@ mod tests {
 
     #[test]
     fn entries_parse_from_yaml() {
-        let text = "adapters:\n  - match: { mac: \"AA:BB:CC:DD:EE:01\" }\n    role: rxtx\n    antenna: omni-5.8\n  - match: { usb_path: \"1-1.3\" }\n    role: mesh\n";
+        let text = "adapters:\n  - match: { mac: \"AA:BB:CC:DD:EE:01\" }\n    role: rxtx\n    antenna: omni-5.8\n  - match: { usb_path: \"1-1.3\" }\n    role: mesh\n    group: g2\n";
         let cfg: RadioAdaptersConfig = serde_norway::from_str(text).unwrap();
         assert_eq!(cfg.adapters.len(), 2);
         assert_eq!(cfg.adapters[0].role, AdapterRole::Rxtx);
@@ -115,6 +148,8 @@ mod tests {
         assert_eq!(cfg.adapters[1].matcher.usb_path.as_deref(), Some("1-1.3"));
         assert_eq!(cfg.adapters[1].role, AdapterRole::Mesh);
         assert!(cfg.adapters[1].antenna.is_none());
+        assert_eq!(cfg.adapters[1].group.as_deref(), Some("g2"));
+        assert_eq!(cfg.groups, default_groups());
     }
 
     #[test]

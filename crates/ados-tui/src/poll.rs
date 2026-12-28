@@ -55,6 +55,10 @@ pub enum ResourceId {
     /// The radio uplink handover (`GET /api/v1/ground-station/uplink`).
     Uplink,
     GsDisplay,
+    /// `GET /api/v1/ground-station/fleet/members` (the Fleet tab).
+    FleetMembers,
+    /// `GET /api/v1/ground-station/fleet/invite` (the live join file).
+    FleetInvite,
     VideoConfig,
     VideoCameras,
     VideoLatency,
@@ -362,6 +366,7 @@ impl AgentView {
                     dash.merge_services(full);
                     dash.merge_telemetry(full);
                     dash.merge_fleet_apply(full);
+                    dash.merge_fleet_join(full);
                 }
                 dash.merge_profile(&result.profile);
                 self.history.record(&dash);

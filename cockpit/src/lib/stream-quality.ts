@@ -1,18 +1,17 @@
-// Stream quality: how this window holds the drone on its `hero` video profile
-// (`/api/video/profile`). A WFB drone boots on `thumbnail` (320x180 at 1 fps)
-// until something promotes it, so the cockpit never relies on the ground
-// station's fleet assignment to see a usable picture:
-// - on every quality, Auto included, the Feed holds a hero lease for as long
-//   as it is mounted and the page is visible (`useFeedHeroHold`, holder
+// Stream quality: how this window holds the drone on the `main` video tier
+// (`/api/video/tier`). A radio drone boots on `low` (640x360 at 10 fps) until
+// something asks for more:
+// - on every quality, Auto included, the Feed holds a `main` lease for as long
+//   as it is mounted and the page is visible (`useFeedMainTierHold`, holder
 //   `<lease owner>.feed`), released a few seconds after the Feed goes away;
 // - High also pins a lease under the window's own lease owner for the life of
-//   the page, so the drone stays on hero while this window shows another
+//   the page, so the drone stays on `main` while this window shows another
 //   screen. It is what `streamQualityOf` reads back: High while the node lists
 //   that pinned lease.
-// Both are shared hero holds (`@/shared/hero-hold`): renewed at a third of the
+// Both are shared tier holds (`@ados/web-shared/main-tier-hold`): renewed at a third of the
 // lease, a failed renewal retried within seconds. A ground station has no
-// profile route, so the Feed takes no hold there (nor before the profile is
-// known). Demo mode takes neither.
+// tier route, so the Feed takes no hold there (nor before the profile is
+// known); it keeps its selected drone in focus instead (`hooks/use-fleet`). Demo mode takes neither.
 
 import { create } from "zustand";
 
@@ -20,7 +19,7 @@ import { LEASE_OWNER } from "@/lib/lease-owner";
 import { isDemoMode } from "@/lib/utils";
 import { ApiError, apiFetch, errorDetail } from "@ados/web-shared/api-fetch.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
-import { createHeroHold, useHeroHold, VIDEO_PROFILE_PATH, type VideoProfileState } from "@ados/web-shared/hero-hold.ts";
+import { createMainTierHold, useMainTierHold, VIDEO_TIER_PATH, type VideoTierState } from "@ados/web-shared/main-tier-hold.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 
 export const STREAM_QUALITIES = ["auto", "high"] as const;
@@ -30,20 +29,20 @@ export type StreamQuality = (typeof STREAM_QUALITIES)[number];
  *  never drops a High choice. */
 export const FEED_HOLDER = `${LEASE_OWNER}.feed`;
 
-const feedHold = createHeroHold(FEED_HOLDER);
-const pinHold = createHeroHold(LEASE_OWNER, { graceMs: 0 });
+const feedHold = createMainTierHold(FEED_HOLDER);
+const pinHold = createMainTierHold(LEASE_OWNER, { graceMs: 0 });
 let releasePin: (() => void) | null = null;
 
-/** The Feed holds the drone on hero while it is mounted and shown, on any
+/** The Feed holds the drone on `main` while it is mounted and shown, on any
  *  node but a ground station. */
-export function useFeedHeroHold(): void {
+export function useFeedMainTierHold(): void {
   const profile = useProfile();
-  useHeroHold(feedHold, !isDemoMode() && profile !== null && profile !== "ground_station");
+  useMainTierHold(feedHold, !isDemoMode() && profile !== null && profile !== "ground_station");
 }
 
-/** The quality this window has chosen, read from the profile state: High
+/** The quality this window has chosen, read from the tier state: High
  *  while the node lists its pinned lease. */
-export function streamQualityOf(state: VideoProfileState, holder: string): StreamQuality {
+export function streamQualityOf(state: VideoTierState, holder: string): StreamQuality {
   return state.leases?.some((l) => l.holder === holder) ? "high" : "auto";
 }
 
@@ -53,7 +52,7 @@ function unpin() {
 }
 
 /** The stream quality field's state: null until known, and while the node has
- *  no profile route. */
+ *  no tier route. */
 export const useStreamQualityStore = create<{
   quality: StreamQuality | null;
   load: () => Promise<void>;
@@ -65,9 +64,9 @@ export const useStreamQualityStore = create<{
       set({ quality: "auto" });
       return;
     }
-    let state: VideoProfileState;
+    let state: VideoTierState;
     try {
-      state = await apiFetch<VideoProfileState>(VIDEO_PROFILE_PATH);
+      state = await apiFetch<VideoTierState>(VIDEO_TIER_PATH);
     } catch {
       set({ quality: null });
       return;

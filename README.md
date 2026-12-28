@@ -189,7 +189,7 @@ Also runs on macOS for local development (the installer points you to `cargo` th
 
 ## Terminal console
 
-Run `ados` on the device, or `ados-tui --host <host>` from another machine, and you get a full console for the agent in the terminal. Nine tabs cover the vehicle, the radio and LoRa link, video, flight controller parameters (stage, write, import and export), extensions with their permissions, live logs, services and peripherals, and every setting from Wi-Fi to MCP tokens. A command palette (`Ctrl+K`) jumps to any page or setting, and the console ships with four colour themes.
+Run `ados` on the device, or `ados-tui --host <host>` from another machine, and you get a full console for the agent in the terminal. Nine tabs cover the vehicle, the radio and LoRa link, video, flight controller parameters (stage, write, import and export), extensions with their permissions, live logs, services and peripherals, and every setting from Wi-Fi to MCP tokens. A ground station adds a Fleet tab: every drone it hosts with its link, video and detections, and the join file that lets new drones in. A command palette (`Ctrl+K`) jumps to any page or setting, and the console ships with four colour themes.
 
 <p align="center">
   <img src=".github/assets/loops/tui-tour.gif" alt="A tour of the ADOS terminal console" width="100%">
@@ -515,6 +515,10 @@ The public everyday CLI is intentionally small. Run `ados --help` for the curren
 | `ados` | Open the terminal console, or plain status when not attached to a TTY |
 | `ados status` | Print setup, MAVLink, video, network, remote-access, and service status |
 | `ados status --json` | Print the full setup facade payload for scripts |
+| `ados fleet invite` | On a ground station, write the join file that lets drones join by themselves |
+| `ados fleet list` | Show every drone of the fleet and how it is connected |
+| `ados video list` | Show what each drone streams; `ados video focus <drone>` gets full quality |
+| `ados doctor` | Check this node and print how to fix what is wrong |
 | `ados update` | Update the agent to the latest version (re-runs the installer upgrade) |
 | `ados update --check-only` | Report the current and latest version without installing |
 | `ados uninstall` | Remove the agent from the system |

@@ -1,6 +1,6 @@
 //! The ground half of the bind without a TUN device: the bind [`Session`]
 //! (a userspace IPv4/TCP endpoint) carried over the engine `Tunnel` on the
-//! radio driver, handing the drone a fresh `drone.key`. Runs on any host the
+//! radio driver, handing the drone its `drone.key`. Runs on any host the
 //! radio driver runs on.
 //!
 //! Paired only with peer proof: data decoded on the bind receive plane during
@@ -8,8 +8,9 @@
 
 use std::time::{Duration, Instant};
 
+use ados_link_model::fleet_key::FleetKeypair;
 use ados_radio_wire::RX_FLAG_CRC_OK;
-use ados_wfb_engine::{generate_keys, LinkKeys, OutFrame, RxMeta, AGG_TIMEOUT, TUN_MTU};
+use ados_wfb_engine::{generate_keys, OutFrame, RxMeta, AGG_TIMEOUT, TUN_MTU};
 
 use super::exchange::Outcome;
 use super::session::Session;
@@ -25,7 +26,7 @@ pub struct Bound {
     /// What the drone's bind server answered `VERSION` with.
     pub drone_version: String,
     /// The link keys; the drone now holds `keys.drone`.
-    pub keys: LinkKeys,
+    pub keys: FleetKeypair,
 }
 
 /// The verdict on a finished session.
@@ -41,13 +42,25 @@ pub fn verdict(outcome: Option<Outcome>, heard: bool) -> Result<String, String> 
     }
 }
 
-/// Run one ground bind on the configured adapter.
-pub async fn run() -> Result<Bound, String> {
+fn generated() -> Result<FleetKeypair, String> {
     let keys = generate_keys().map_err(|e| format!("key generation: {e}"))?;
+    Ok(FleetKeypair {
+        gs: keys.gs.to_bytes(),
+        drone: keys.drone.to_bytes(),
+    })
+}
+
+/// Run one ground bind on the configured adapter. The drone gets the drone
+/// half of `held`, or of a generated pair when this ground holds none.
+pub async fn run(held: Option<FleetKeypair>) -> Result<Bound, String> {
+    let keys = match held {
+        Some(keys) => keys,
+        None => generated()?,
+    };
     let now_s = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let bundle = bundle::encode(&keys.drone.to_bytes(), now_s);
+    let bundle = bundle::encode(&keys.drone, now_s);
     let mut r = radio::open(GROUND, "wfb-bind-gs".into()).await?;
     let id = r.id;
     tracing::info!(channel = r.channel, "ground bind started");
@@ -103,6 +116,12 @@ pub async fn run() -> Result<Bound, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_generated_pair_is_one_a_later_bind_can_hand_out() {
+        let keys = generated().unwrap();
+        assert_eq!(FleetKeypair::matched(&keys.gs, &keys.drone), Some(keys));
+    }
 
     #[test]
     fn paired_only_with_frames_heard_and_the_drone_s_ok() {

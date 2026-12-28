@@ -39,6 +39,7 @@ mod designate;
 mod embeddings;
 mod models;
 mod passes;
+mod rgb_frame;
 mod rings;
 mod roster;
 mod subject;
@@ -175,6 +176,8 @@ pub struct VisionEngine {
     /// The voxel map the subject's predictions read, behind its own lock so
     /// its file I/O never runs under `subject`.
     voxmap: voxmap_space::VoxSpace,
+    /// The buffers YUV frames are converted to RGB in for the models.
+    rgb_pool: std::sync::Mutex<crate::source::BufferPool>,
 }
 
 impl VisionEngine {
@@ -259,6 +262,7 @@ impl VisionEngine {
             detector_model: std::sync::OnceLock::new(),
             subject: std::sync::Mutex::new(subject::SubjectRuntime::default()),
             voxmap: voxmap_space::VoxSpace::default(),
+            rgb_pool: std::sync::Mutex::default(),
         })
     }
 
@@ -297,8 +301,8 @@ impl VisionEngine {
         self.backend.state()
     }
 
-    /// Why the backend cannot run inference, when it knows.
-    pub fn backend_unavailable_reason(&self) -> Option<&str> {
+    /// Why the backend cannot run inference; `None` while it can.
+    pub fn backend_unavailable_reason(&self) -> Option<String> {
         self.backend.unavailable_reason()
     }
 

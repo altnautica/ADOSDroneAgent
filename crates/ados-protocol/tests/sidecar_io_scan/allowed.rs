@@ -40,6 +40,11 @@ pub const JSON_READERS: &[(&str, &str, &str)] = &[
         "the spent request nonces",
     ),
     (
+        "ados-control-gs/src/routes/gs_fleet_join/invite.rs",
+        "load",
+        "the live join invite",
+    ),
+    (
         "ados-control-gs/src/routes/gs_network.rs",
         "active_uplink_from",
         "the uplink-active flag, whose presence is the signal",
@@ -58,6 +63,11 @@ pub const JSON_READERS: &[(&str, &str, &str)] = &[
         "ados-control-plugins/src/routes/plugins_lifecycle/jobs.rs",
         "read_snapshot",
         "an install job record, streamed with its own change stamp",
+    ),
+    (
+        "ados-control/src/routes/fc_identity/restart.rs",
+        "attempt",
+        "the one restart made for a system id, kept across reboots",
     ),
     (
         "ados-control/src/routes/lcd/mod.rs",
@@ -93,6 +103,11 @@ pub const JSON_READERS: &[(&str, &str, &str)] = &[
         "ados-display/src/state_source.rs",
         "load_api_key",
         "the pairing record",
+    ),
+    (
+        "ados-groundlink/src/daemon/groups/channels.rs",
+        "load",
+        "the channels the radio groups' drones are on",
     ),
     ("ados-groundlink/src/fleet.rs", "load", "the fleet registry"),
     (
@@ -134,6 +149,11 @@ pub const JSON_READERS: &[(&str, &str, &str)] = &[
         "ados-installer/src/rollback/transaction.rs",
         "load",
         "the upgrade transaction",
+    ),
+    (
+        "ados-link-model/src/selection.rs",
+        "load",
+        "the drone an operator chose, kept across restarts",
     ),
     ("ados-lora/src/ledger.rs", "open", "the airtime ledger"),
     (
@@ -187,6 +207,11 @@ pub const JSON_READERS: &[(&str, &str, &str)] = &[
         "the installed plugins",
     ),
     (
+        "ados-protocol/src/fleet_join/membership.rs",
+        "load",
+        "the fleet a drone joined over a hotspot",
+    ),
+    (
         "ados-protocol/src/pairing_posture.rs",
         "load_pairing",
         "the pairing record",
@@ -205,6 +230,11 @@ pub const JSON_READERS: &[(&str, &str, &str)] = &[
         "ados-sensorhub-service/src/rig.rs",
         "load",
         "the sensor rig document",
+    ),
+    (
+        "ados-supervisor/src/box_identity/hardware.rs",
+        "load",
+        "the hardware a device id was issued on",
     ),
     (
         "ados-supervisor/src/usb_rehome/camera/os.rs",
@@ -246,6 +276,11 @@ pub const JSON_READERS: &[(&str, &str, &str)] = &[
         "ados-vision-models/src/types.rs",
         "registry_auth_header",
         "the pairing record",
+    ),
+    (
+        "ados-protocol/src/radio_groups.rs",
+        "read",
+        "the radio groups, whose ports hold after the writer stops; read_fresh ages them",
     ),
 ];
 

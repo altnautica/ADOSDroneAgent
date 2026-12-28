@@ -565,6 +565,50 @@
       "type": "boolean"
     },
     {
+      "default": 70,
+      "description": "Percent of time the hotspot's channel is busy.",
+      "enum": null,
+      "key": "fleet.policy.busy_high_pct",
+      "maximum": 100,
+      "minimum": 2,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": 50,
+      "description": "Percent of time the hotspot's channel is busy.",
+      "enum": null,
+      "key": "fleet.policy.busy_low_pct",
+      "maximum": 99,
+      "minimum": 1,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": "grid",
+      "description": "What every drone streams while nobody is focused on it.",
+      "enum": [
+        "thumb",
+        "low",
+        "grid"
+      ],
+      "key": "fleet.policy.grid_tier",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": 4,
+      "description": "One more takes the place of the drone focused longest.",
+      "enum": null,
+      "key": "fleet.policy.max_focus",
+      "maximum": 24,
+      "minimum": 1,
+      "secret": false,
+      "type": "integer"
+    },
+    {
       "default": 2.0,
       "description": "Accuracy M",
       "enum": null,
@@ -1513,16 +1557,6 @@
       "type": "boolean"
     },
     {
-      "default": 6,
-      "description": "Channel",
-      "enum": null,
-      "key": "network.hotspot.channel",
-      "maximum": 196,
-      "minimum": 1,
-      "secret": false,
-      "type": "integer"
-    },
-    {
       "default": false,
       "description": "Enabled",
       "enum": null,
@@ -1534,16 +1568,6 @@
     },
     {
       "default": "",
-      "description": "Interface",
-      "enum": null,
-      "key": "network.hotspot.interface",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": "",
       "description": "Password",
       "enum": null,
       "key": "network.hotspot.password",
@@ -1551,6 +1575,107 @@
       "minimum": null,
       "secret": true,
       "type": "string"
+    },
+    {
+      "default": [],
+      "description": "Hotspot radios",
+      "enum": null,
+      "key": "network.hotspot.radios",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "array"
+    },
+    {
+      "default": null,
+      "description": "1 to 13, 36 to 48, or 149 to 165.",
+      "enum": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        36,
+        40,
+        44,
+        48,
+        149,
+        153,
+        157,
+        161,
+        165
+      ],
+      "key": "network.hotspot.radios[].channel",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": null,
+      "description": "1 to 8 lowercase letters and digits, different on every radio.",
+      "enum": null,
+      "key": "network.hotspot.radios[].id",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": "",
+      "description": "The adapter's MAC address or the USB port it is plugged into (1-1.2). Empty takes the next free adapter.",
+      "enum": null,
+      "key": "network.hotspot.radios[].match",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": 15,
+      "description": "One more is turned away and joins another radio.",
+      "enum": null,
+      "key": "network.hotspot.radios[].max_stations",
+      "maximum": 128,
+      "minimum": 1,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": "ac",
+      "description": "Wi-Fi standard",
+      "enum": [
+        "n",
+        "ac",
+        "ax"
+      ],
+      "key": "network.hotspot.radios[].standard",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": 80,
+      "description": "Channel width (MHz)",
+      "enum": [
+        20,
+        40,
+        80
+      ],
+      "key": "network.hotspot.radios[].width_mhz",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "integer"
     },
     {
       "default": "ADOS-{device_id}",
@@ -2261,6 +2386,21 @@
     },
     {
       "default": null,
+      "description": "Group",
+      "enum": [
+        "g1",
+        "g2",
+        "g3",
+        "g4"
+      ],
+      "key": "radio.adapters[].group",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string|null"
+    },
+    {
+      "default": null,
       "description": "Mac",
       "enum": null,
       "key": "radio.adapters[].match.mac",
@@ -2467,6 +2607,68 @@
       "minimum": -128,
       "secret": false,
       "type": "integer|null"
+    },
+    {
+      "default": [
+        {
+          "channel": null,
+          "id": "g1"
+        },
+        {
+          "channel": 153,
+          "id": "g2"
+        },
+        {
+          "channel": 161,
+          "id": "g3"
+        },
+        {
+          "channel": 165,
+          "id": "g4"
+        }
+      ],
+      "description": "Groups",
+      "enum": null,
+      "key": "radio.groups",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "array"
+    },
+    {
+      "default": null,
+      "description": "Channel",
+      "enum": [
+        36,
+        40,
+        44,
+        48,
+        149,
+        153,
+        157,
+        161,
+        165
+      ],
+      "key": "radio.groups[].channel",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "integer|null"
+    },
+    {
+      "default": null,
+      "description": "Id",
+      "enum": [
+        "g1",
+        "g2",
+        "g3",
+        "g4"
+      ],
+      "key": "radio.groups[].id",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
     },
     {
       "default": false,
@@ -3359,46 +3561,6 @@
       "type": "string"
     },
     {
-      "default": 50,
-      "description": "Bitrate Kbps",
-      "enum": null,
-      "key": "video.camera.thumbnail.bitrate_kbps",
-      "maximum": 4294967295,
-      "minimum": 0,
-      "secret": false,
-      "type": "integer"
-    },
-    {
-      "default": 1,
-      "description": "Fps",
-      "enum": null,
-      "key": "video.camera.thumbnail.fps",
-      "maximum": 4294967295,
-      "minimum": 0,
-      "secret": false,
-      "type": "integer"
-    },
-    {
-      "default": 180,
-      "description": "Height",
-      "enum": null,
-      "key": "video.camera.thumbnail.height",
-      "maximum": 4294967295,
-      "minimum": 0,
-      "secret": false,
-      "type": "integer"
-    },
-    {
-      "default": 320,
-      "description": "Width",
-      "enum": null,
-      "key": "video.camera.thumbnail.width",
-      "maximum": 4294967295,
-      "minimum": 0,
-      "secret": false,
-      "type": "integer"
-    },
-    {
       "default": false,
       "description": "Vflip",
       "enum": null,
@@ -3841,6 +4003,16 @@
       "minimum": 1,
       "secret": false,
       "type": "integer"
+    },
+    {
+      "default": null,
+      "description": "Fleet Channel",
+      "enum": null,
+      "key": "video.wfb.fleet_channel",
+      "maximum": 255,
+      "minimum": 0,
+      "secret": false,
+      "type": "integer|null"
     },
     {
       "default": 1,

@@ -174,6 +174,24 @@ fn a_saturating_bulk_stream_starves_before_critical_traffic_does() {
 }
 
 #[test]
+fn overlay_traffic_stops_before_any_telemetry_is_shed() {
+    let cfg = ShaperConfig {
+        budget_bytes_per_sec: 100.0,
+        burst_bytes: 1000.0,
+        bulk_reserve_bytes: 400.0,
+    };
+    let start = Instant::now();
+    let mut shaper = RateShaper::starting_at(cfg, start);
+    let admitted = (0..10)
+        .filter(|_| shaper.admit(start, 100, Priority::Overlay))
+        .count();
+    // It spends down to 700, half way between the reserve and the full bucket.
+    assert_eq!(admitted, 3);
+    assert!(shaper.admit(start, 300, Priority::Bulk));
+    assert!(shaper.admit(start, 400, Priority::Critical));
+}
+
+#[test]
 fn the_shipped_defaults_can_carry_a_whole_aux_frame() {
     // A burst smaller than one frame would shed every frame forever.
     let cfg = ShaperConfig::default();
@@ -204,7 +222,7 @@ async fn run_tee(
         rx,
         AuxEgress::with_timeout(&sock_path, Duration::from_millis(200)),
         counters.clone(),
-        shaper,
+        RateShaper::shared(shaper),
         Shutdown::new(),
     ));
 
@@ -433,7 +451,7 @@ async fn a_missing_radio_backs_off_instead_of_reconnecting_per_frame() {
         rx,
         AuxEgress::with_timeout(&missing, Duration::from_millis(50)),
         counters.clone(),
-        ShaperConfig::default(),
+        RateShaper::shared(ShaperConfig::default()),
         Shutdown::new(),
     ));
     for _ in 0..8 {
@@ -462,7 +480,7 @@ async fn cancelling_stops_the_tee() {
         rx,
         AuxEgress::with_timeout(&missing, Duration::from_millis(50)),
         Arc::new(TeeCounters::default()),
-        ShaperConfig::default(),
+        RateShaper::shared(ShaperConfig::default()),
         cancel.clone(),
     ));
     // Let the task reach its select before notifying.

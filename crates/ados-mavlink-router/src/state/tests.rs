@@ -661,6 +661,8 @@ fn only_an_autopilot_heartbeat_identifies_the_vehicle() {
     assert!(!src.admit(1, 154, &position));
     // A later ground-station HEARTBEAT does not move the latch.
     assert!(!src.admit(255, 190, &gcs_heartbeat()));
+    // Nor does one that claims an autopilot.
+    assert!(!src.admit(255, 190, &heartbeat(MavType::MAV_TYPE_GCS, 0, false)));
     assert_eq!(src.system_id(), Some(1));
 }
 

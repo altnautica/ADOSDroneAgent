@@ -1,6 +1,7 @@
 //! Listener binding and the per-connection accept loops for both edges.
 
 use super::*;
+use ados_fleet_link::{Line, LinkStream};
 
 /// Bind the Unix listener through the shared command-plane helper: stale socket
 /// removed, mode `0o660`, group `ados-operator`, and a peer-credential check on
@@ -120,7 +121,8 @@ pub async fn serve_unix(listener: OperatorListener, app: Router, stop: oneshot::
                 match accepted {
                     Ok((stream, _addr)) => {
                         let app = app.clone();
-                        tokio::spawn(serve_conn(TokioIo::new(stream), app, ConnEdge::Unix));
+                        let io = TokioIo::new(stream);
+                        tokio::spawn(serve_conn(io, app, ConnEdge::Unix, None));
                     }
                     Err(e) => {
                         tracing::warn!(error = %e, "control unix accept failed");
@@ -163,7 +165,10 @@ pub async fn serve_tcp(listener: TcpListener, app: Router, stop: oneshot::Receiv
                         let _ = stream.set_nodelay(true);
                         let app = app.clone();
                         tokio::spawn(async move {
-                            serve_conn(TokioIo::new(stream), app, ConnEdge::Tcp { peer, local }).await;
+                            // The ground station's streams on it are signed.
+                            let (stream, line) = LinkStream::drone(stream);
+                            let edge = ConnEdge::Tcp { peer, local };
+                            serve_conn(TokioIo::new(stream), app, edge, Some(line)).await;
                             drop(slot);
                         });
                     }
@@ -274,7 +279,7 @@ pub(super) async fn serve_proxied(
                         peer: header.source,
                         local: Some(header.destination),
                     };
-                    serve_conn(TokioIo::new(stream), app, edge).await;
+                    serve_conn(TokioIo::new(stream), app, edge, None).await;
                     drop(slot);
                 });
             }
@@ -291,7 +296,9 @@ pub(super) async fn serve_proxied(
 /// HTTP/1 only (nothing on this edge speaks cleartext HTTP/2), with a request
 /// head deadline of [`HEADER_READ_TIMEOUT`] that also bounds the idle wait
 /// between requests on a kept-alive connection.
-pub(super) async fn serve_conn<I>(io: TokioIo<I>, app: Router, edge: ConnEdge)
+///
+/// `line` signs what follows a WebSocket handshake of the ground station's.
+pub(super) async fn serve_conn<I>(io: TokioIo<I>, app: Router, edge: ConnEdge, line: Option<Line>)
 where
     I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -300,8 +307,12 @@ where
     // every request.
     let svc = hyper::service::service_fn(move |req: hyper::Request<Incoming>| {
         let mut app = app.clone();
+        let line = line.clone();
         async move {
             let mut req = req.map(Body::new);
+            if let Some(line) = line {
+                req.extensions_mut().insert(line);
+            }
             match edge {
                 #[cfg(unix)]
                 ConnEdge::Unix => {

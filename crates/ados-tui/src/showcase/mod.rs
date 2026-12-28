@@ -4,11 +4,12 @@
 
 mod export;
 mod fixtures;
+pub(crate) mod fleet_doc;
 mod frames;
 mod pages;
 
 /// The text each frame must show: its tab label or overlay title.
-const EXPECT: [(&str, &str); 18] = [
+const EXPECT: [(&str, &str); 19] = [
     ("overview", "Overview"),
     ("vehicle", "Vehicle"),
     ("link", "Radio link"),
@@ -27,6 +28,7 @@ const EXPECT: [(&str, &str); 18] = [
     ("theme-light", "Overview"),
     ("theme-nvg", "Overview"),
     ("ground", "Ground"),
+    ("fleet", "Hotspot A"),
 ];
 
 /// Third-party ground stations: the console names endpoints by kind.

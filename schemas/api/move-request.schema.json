@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `POST /fleet/members/{device_id}/move` body: exactly one of the two.",
+  "properties": {
+    "ap_id": {
+      "default": null,
+      "description": "The hotspot radio to move to.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "group": {
+      "default": null,
+      "description": "The long-range radio group to move to.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "MoveRequest",
+  "type": "object"
+}

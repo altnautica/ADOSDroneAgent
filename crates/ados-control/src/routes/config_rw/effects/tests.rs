@@ -27,11 +27,6 @@ async fn a_failed_command_is_named_in_the_answer() {
     let dir = tempfile::tempdir().unwrap();
     let recorded = Recorded::default();
     recorded.note("ados-no-such-program", &["stop", "ados-crsf.service"]);
-    // A reset that finds nothing to reset is no failure.
-    recorded.note(
-        "ados-no-such-program",
-        &["reset-failed", "ados-crsf.service"],
-    );
     let reply = write(dir.path(), "ui.theme", json!("light"), true);
     let body = body_of(recorded.run_into(reply).await).await;
     assert_eq!(body["persisted"], json!(true));

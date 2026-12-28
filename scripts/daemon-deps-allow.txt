@@ -8,7 +8,7 @@ ados-control -> ados-groundlink: the slot registry, the slot-issuing policy and 
 ados-control -> ados-lora-service: checks proposed LoRa settings with the service's own validation (library without its daemon half)
 ados-control -> ados-net: runs the drone's Wi-Fi client manager in process; a drone has no uplink router
 ados-control -> ados-video: camera roster config types, the media server's ports and the capture stamp reader
-ados-control-gs -> ados-groundlink: slot registry, hero file and pairing cryptography behind the ground-station routes
+ados-control-gs -> ados-groundlink: slot registry, shown drone and pairing cryptography behind the ground-station routes
 ados-control-gs -> ados-hid: gamepad list, input sidecar and the stick bindings document the routes edit
 ados-control-gs -> ados-mavlink-router: optional, on for the uplink tests only: the drone-side command authorisation
 ados-control-gs -> ados-net: access point, Wi-Fi client and modem managers the network routes drive
@@ -20,6 +20,7 @@ ados-display -> ados-hid: board button map and the touch calibration file
 ados-groundlink -> ados-radio: the adapter selection, radio backend and plane processes, which are the same code on both ends of the link
 ados-groundlink -> ados-video: the media server's config generator and process manager for the ground restream
 ados-groundlink -> ados-plugin-host: installed contract versions sent in the presence beacon (library without its daemon half)
+ados-supervisor -> ados-net: the Wi-Fi client that saves the hotspot a drone joins and forgets it when the drone leaves
 ados-supervisor -> ados-plugin-host: installed contract versions sent in the heartbeat (library without its daemon half)
 ados-plugin-host -> ados-video: camera legs resolved with the video pipeline's own config
 

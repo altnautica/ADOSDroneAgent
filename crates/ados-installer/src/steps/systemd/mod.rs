@@ -147,7 +147,7 @@ impl Step for Systemd {
         // 4. Cross-profile units, the supervisor and the control front among
         //    them (enabled, NOT started: that is the `start` step's job, gated
         //    on fetch_binaries so the binary is guaranteed present).
-        for unit in universal_units(ctx.host) {
+        for unit in universal_units(ctx.host, ctx.hotspot) {
             enable_if_present(unit);
         }
         let _ = std::fs::create_dir_all("/etc/ados/peripherals");
@@ -172,13 +172,11 @@ impl Step for Systemd {
         reconcile_lora_marker();
 
         // 5a-quater. Mirror `network.hotspot.enabled` onto the marker the
-        //     ados-dnsmasq-gs unit's ConditionPathExists gates on. hostapd
-        //     idles-in-place rather than exiting when the operator has not
-        //     opted in, so its unit stays active and cannot itself gate the
-        //     DHCP/DNS unit; without this marker dnsmasq starts anyway and
-        //     fails forever trying to bind an interface that is serving as a
-        //     WiFi client.
+        //     network daemon and the hotspot's units gate on.
         reconcile_hotspot_marker();
+        // The one-radio access-point config an earlier release rendered.
+        // Nothing reads it, and it holds a passphrase.
+        let _ = std::fs::remove_file("/etc/ados/hostapd-gs.conf");
 
         // 5a-quinquies. Mirror `hardware.gpio_out_enabled` onto the marker the
         //     ados-gpio unit's ConditionPathExists gates on (without it the
@@ -203,7 +201,7 @@ impl Step for Systemd {
 
         // 6. Profile-specific enable, and the other profile's units unlinked
         //    (the start step stops them once the supervisor is down).
-        for unit in profile_enable_units(&ctx.profile, ctx.host) {
+        for unit in profile_enable_units(&ctx.profile, ctx.host, ctx.hotspot) {
             enable_if_present(unit);
         }
         if matches!(ctx.profile.as_str(), "ground_station" | "visor") {
@@ -216,7 +214,7 @@ impl Step for Systemd {
         // The retired static avahi record, on every profile: an upgraded
         // ground station would otherwise keep advertising itself twice.
         remove_avahi_gs_ap();
-        disable_other_profile_units(&ctx.profile, ctx.host);
+        disable_other_profile_units(&ctx.profile, ctx.host, ctx.hotspot);
 
         StepOutcome::Ok
     }

@@ -2,11 +2,17 @@
 //!
 //! Every fleet slot has an aux receiver (the application lane) and a control
 //! receiver (hop announces, presence): a linked ground station must hear
-//! whatever a drone sends on those lanes. Its video receiver runs only for a
-//! slot whose video is used: the served slot's, because the fan-out reads that
-//! one egress, and the primary's, because the channel acquirer and the receive
-//! watchdogs judge the radio by it. Another slot's video would be a full-FEC
-//! decode nobody reads.
+//! whatever a drone sends on those lanes. Every registered drone has a video
+//! receiver too, onto its slot's own port
+//! ([`video_rx_port`](super::video_rx_port), the same whatever radio group it is
+//! on), and so has the primary slot, because the channel acquirer and the
+//! receive watchdogs judge the radio by it. A slot that is only listened on for
+//! a drone that was just paired has none. A slot whose drone is looked for on
+//! every channel has only the control receiver, which hears its beacon.
+//!
+//! This is the one place a slot's receivers start and stop:
+//! [`FleetReceivers::start`] and [`FleetReceivers::follow`] take the slots, and
+//! each radio group has its own [`FleetReceivers`].
 //!
 //! [`FleetReceivers::tick`] asks each child once a second whether it still
 //! runs and respawns the dead one alone, so one lost process costs one drone
@@ -213,24 +219,50 @@ impl Drop for SlotVideo {
 /// One fleet slot's receivers.
 pub struct SlotReceivers {
     pub video: Option<SlotVideo>,
-    pub aux: RxChild,
+    /// `None` where the drone is only looked for.
+    pub aux: Option<RxChild>,
     pub control: RxChild,
 }
 
 impl SlotReceivers {
-    fn start(manager: &WfbRxManager, slot: u8, now: Instant) -> Self {
+    fn start(manager: &WfbRxManager, slot: u8, sought: bool, now: Instant) -> Self {
         let [aux, control] = manager.slot_lanes(slot);
         Self {
             video: None,
-            aux: RxChild::start(manager, aux, now),
+            aux: (!sought).then(|| RxChild::start(manager, aux, now)),
             control: RxChild::start(manager, control, now),
         }
+    }
+
+    /// Run the aux receiver unless the drone is only looked for.
+    fn turn(&mut self, manager: &WfbRxManager, slot: u8, sought: bool, now: Instant) {
+        if sought {
+            self.aux = None;
+        } else if self.aux.is_none() {
+            let [aux, _] = manager.slot_lanes(slot);
+            self.aux = Some(RxChild::start(manager, aux, now));
+        }
+    }
+
+    /// The running aux receiver's process.
+    pub fn aux_pid(&self) -> Option<u32> {
+        self.aux.as_ref()?.pid()
     }
 
     /// The running video receiver's process.
     pub fn video_pid(&self) -> Option<u32> {
         self.video.as_ref()?.rx.pid()
     }
+}
+
+/// The slots a group receives on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SlotSet {
+    pub slots: BTreeSet<u8>,
+    /// Those a registered drone holds, whose video is received.
+    pub registered: BTreeSet<u8>,
+    /// Those whose drone is registered elsewhere and looked for here.
+    pub sought: BTreeSet<u8>,
 }
 
 /// Every receiver of one generation. Dropping it stops them all.
@@ -241,28 +273,31 @@ pub struct FleetReceivers<'m> {
     primary_rx: Arc<DataRxHandle>,
     primary_stdout_at: Arc<Mutex<f64>>,
     slots: BTreeMap<u8, SlotReceivers>,
+    /// The slots whose video is received, besides the primary.
+    video: BTreeSet<u8>,
     provisional: Vec<RxChild>,
 }
 
 impl<'m> FleetReceivers<'m> {
-    /// Start the receivers of `primary` and of every slot in `others`. Fails
+    /// Start the receivers of `primary` and of every other slot in `set`. Fails
     /// when the primary's video receiver cannot start; any other receiver that
     /// cannot is retried by the tick.
     pub fn start(
         manager: &'m WfbRxManager,
         ctx: Arc<StatsContext>,
         primary: u8,
-        others: &[u8],
+        set: &SlotSet,
         now: Instant,
     ) -> std::io::Result<Self> {
         let video = SlotVideo::start(manager, &ctx, primary, now)?;
         let primary_rx = video.rx.clone();
         let primary_stdout_at = video.last_stdout_at.clone();
-        let mut first = SlotReceivers::start(manager, primary, now);
+        let sought = |slot: u8| set.sought.contains(&slot);
+        let mut first = SlotReceivers::start(manager, primary, sought(primary), now);
         first.video = Some(video);
         let mut slots = BTreeMap::from([(primary, first)]);
-        for &slot in others {
-            slots.insert(slot, SlotReceivers::start(manager, slot, now));
+        for &slot in set.slots.iter().filter(|s| **s != primary) {
+            slots.insert(slot, SlotReceivers::start(manager, slot, sought(slot), now));
         }
         let provisional = manager
             .provisional_lanes()
@@ -276,6 +311,7 @@ impl<'m> FleetReceivers<'m> {
             primary_rx,
             primary_stdout_at,
             slots,
+            video: set.registered.clone(),
             provisional,
         })
     }
@@ -294,46 +330,70 @@ impl<'m> FleetReceivers<'m> {
         self.slots.get(&slot)
     }
 
+    /// The slots whose aux and control receivers run.
+    pub fn listening(&self) -> BTreeSet<u8> {
+        self.slots
+            .iter()
+            .filter(|(_, rx)| rx.aux_pid().is_some() && rx.control.pid().is_some())
+            .map(|(slot, _)| *slot)
+            .collect()
+    }
+
     /// Follow the registry: stop the receivers of released slots and start
     /// those of new ones, without touching any other drone's. False when the
     /// primary itself was released, which takes a new generation.
-    pub fn follow_registry(&mut self, want: &BTreeSet<u8>, now: Instant) -> bool {
-        if !want.contains(&self.primary) {
+    ///
+    /// Beside other radio groups a drone leaves its group by being moved, and
+    /// the drones that stay must not notice: the primary's receivers then stay
+    /// as the generation's anchor, hearing nothing, while the group has any
+    /// other drone.
+    pub fn follow(&mut self, set: &SlotSet, now: Instant) -> bool {
+        let released = !set.slots.contains(&self.primary);
+        if released && (set.slots.is_empty() || !self.ctx.lane.one_of_several()) {
             tracing::info!(primary_slot = self.primary, "ground_primary_slot_released");
             return false;
         }
+        let primary = self.primary;
         self.slots.retain(|slot, _| {
-            let keep = want.contains(slot);
+            let keep = *slot == primary || set.slots.contains(slot);
             if !keep {
                 tracing::info!(slot, "ground_slot_rx_despawned");
             }
             keep
         });
         let manager = self.manager;
-        for &slot in want {
-            self.slots.entry(slot).or_insert_with(|| {
-                tracing::info!(slot, "ground_slot_rx_spawned");
-                SlotReceivers::start(manager, slot, now)
-            });
+        for &slot in &set.slots {
+            let sought = set.sought.contains(&slot);
+            self.slots
+                .entry(slot)
+                .or_insert_with(|| {
+                    tracing::info!(slot, sought, "ground_slot_rx_spawned");
+                    SlotReceivers::start(manager, slot, sought, now)
+                })
+                .turn(manager, slot, sought, now);
+        }
+        if self.video != set.registered {
+            self.video.clone_from(&set.registered);
         }
         true
     }
 
-    /// The 1 Hz pass: serve `served`, run the video receivers that are used and
-    /// only those, and respawn every child that died.
+    /// The 1 Hz pass: report by `served`, run the video receivers that are
+    /// wanted and only those, and respawn every child that died.
     pub async fn tick(&mut self, served: ServedDrone, now: Instant) {
-        let hero = served.slot;
         self.ctx.links.serve(served);
         for child in &mut self.provisional {
             child.keep(self.manager, &self.ctx, now);
         }
         for (&slot, rx) in &mut self.slots {
-            rx.aux.keep(self.manager, &self.ctx, now);
+            if let Some(aux) = &mut rx.aux {
+                aux.keep(self.manager, &self.ctx, now);
+            }
             rx.control.keep(self.manager, &self.ctx, now);
             let primary = slot == self.primary;
-            if !primary && slot != hero {
+            if !primary && !self.video.contains(&slot) {
                 if rx.video.take().is_some() {
-                    tracing::info!(slot, "ground_slot_video_unwatched");
+                    tracing::info!(slot, "ground_slot_video_stopped");
                 }
             } else if let Some(video) = rx.video.as_mut() {
                 video.keep(self.manager, &self.ctx, primary, now).await;

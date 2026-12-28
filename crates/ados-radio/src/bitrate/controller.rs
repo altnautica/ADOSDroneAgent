@@ -79,7 +79,7 @@ impl BitrateController {
             asserted_ceiling_kbps: None,
             ceiling_retry: CeilingRetry::default(),
             encoder_sock: paths::video_encoder_sock(),
-            encoder_sidecar: paths::video_profile_json(),
+            encoder_sidecar: paths::video_tier_json(),
             feedback_sidecar: paths::link_feedback_json(),
         }
     }

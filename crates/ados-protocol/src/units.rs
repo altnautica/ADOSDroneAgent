@@ -264,19 +264,26 @@ pub const UNITS: &[UnitSpec] = &[
         idle_ok: true,
         ..gs_unit("ados-oled-i2c.service", Some(Hardware))
     },
+    // The hotspot: one hostapd instance per radio, and the DHCP server they
+    // share. The uplink daemon below is the only thing that starts or stops
+    // either, since it knows which adapters are plugged in.
     UnitSpec {
         profiles: GS_VISOR,
-        health_check: true,
+        start_on_install: false,
+        api_restartable: false,
         drops_link: true,
         appliance_only: true,
-        ..gs_unit("ados-hostapd.service", Some(Hardware))
+        hotspot: true,
+        ..gs_unit("ados-hostapd@.service", None)
     },
     UnitSpec {
         profiles: GS_VISOR,
+        start_on_install: false,
         health_check: true,
         drops_link: true,
         appliance_only: true,
-        ..gs_unit("ados-dnsmasq-gs.service", Some(Hardware))
+        hotspot: true,
+        ..gs_unit("ados-dnsmasq-gs.service", None)
     },
     UnitSpec {
         health_check: true,
@@ -308,12 +315,13 @@ pub const UNITS: &[UnitSpec] = &[
         ..gs_unit("ados-pic.service", Some(Hardware))
     },
     // The ados-net uplink daemon: uplinks, the Wi-Fi station (it serves the
-    // Wi-Fi command socket) and the access-point config the hostapd unit
-    // gates on. A visor's AP needs it, so it runs there too.
+    // Wi-Fi command socket) and the hotspot. A visor's AP needs it, so it runs
+    // there too.
     UnitSpec {
         profiles: GS_VISOR,
         drops_link: true,
         appliance_only: true,
+        hotspot: true,
         ..gs_unit("ados-uplink-router.service", Some(Hardware))
     },
     // Distributed-receive units, owned by the relay and receiver roles. The
@@ -356,6 +364,8 @@ pub const UNITS: &[UnitSpec] = &[
 /// An explicit list, not a "remove what is not shipped" sweep: the runtime
 /// plugin slice and the per-plugin units live outside `data/systemd`.
 pub const RETIRED: &[&str] = &[
+    // One hotspot radio; the template `ados-hostapd@.service` runs one each.
+    "ados-hostapd.service",
     "ados-scripting.service",
     "ados-cloud-relay.service",
     // Local-first: the cloud relay is gone; remote reach is the operator's own network.
@@ -383,7 +393,8 @@ pub const RETIRED: &[&str] = &[
 mod lookup;
 mod roles;
 pub use lookup::{
-    appliance_teardown_units, find, health_units, net_daemon_owns_wifi, other_profile_units,
-    profile_enable_units, start_units, supervised, units_for_profile, universal_units,
+    appliance_teardown_units, find, health_units, instances, net_daemon_owns_wifi, on_host,
+    other_profile_units, profile_enable_units, start_units, supervised, units_for_profile,
+    universal_units,
 };
 pub use roles::{role_unit_count, role_unit_names};

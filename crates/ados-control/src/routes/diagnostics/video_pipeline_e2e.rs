@@ -10,7 +10,7 @@
 //!
 //! Reliable-diagnostics discipline (the pipeline runbook): a hop is judged by a
 //! cumulative/rate counter's DELTA across two reads a window apart, on the CANONICAL
-//! objects — the wfb-stats sidecar (`packets_received` / `fanout_forwarded` /
+//! objects — the wfb-stats sidecar (`packets_received` /
 //! `tx_bytes_per_s` / `link_diag`) and the mediamtx `main` ingest counter — never a
 //! single snapshot and never process-liveness. So each scenario builds a REAL pair
 //! of window samples: the wfb-stats sidecar is a real JSON file read off disk (the
@@ -78,26 +78,15 @@ fn hop_names(body: &Value) -> Vec<String> {
         .collect()
 }
 
-// --- ground station (video SINK): RF → decode → fan-out → served WHEP ----------
+// --- ground station (video SINK): RF → decode → served WHEP --------------------
 
 #[test]
 fn gs_every_hop_flows_while_the_counters_advance_over_the_window() {
     // A real sidecar on disk; the decoded-packets rate is positive and the
-    // fan-out + mediamtx ingest counters ADVANCE between the two window reads.
+    // mediamtx ingest counter ADVANCES between the two window reads.
     let dir = tempfile::tempdir().unwrap();
-
-    write_wfb_sidecar(
-        dir.path(),
-        json!({ "packets_received": 550, "fanout_forwarded": 10_000 }),
-    );
+    write_wfb_sidecar(dir.path(), json!({ "packets_received": 550 }));
     let s0 = VideoSample::from_run_dir(dir.path(), Some(1_000), true);
-
-    // The window elapses; the agent rewrites the sidecar with an advanced fan-out
-    // total and mediamtx has ingested more bytes.
-    write_wfb_sidecar(
-        dir.path(),
-        json!({ "packets_received": 550, "fanout_forwarded": 11_000 }),
-    );
     let s1 = VideoSample::from_run_dir(dir.path(), Some(2_000), true);
 
     let body = build_video_diagnostics("ground-station", &Some("direct".into()), &s0, &s1);
@@ -108,39 +97,24 @@ fn gs_every_hop_flows_while_the_counters_advance_over_the_window() {
     assert_eq!(body["canonical_path"], json!("main"));
     assert_eq!(body["window_s"], json!(2.0));
 
-    assert_eq!(
-        hop_names(&body),
-        vec!["rf_to_decode", "decode_to_fanout", "fanout_to_served"]
-    );
+    assert_eq!(hop_names(&body), vec!["rf_to_decode", "decode_to_served"]);
     // Every counter advanced → every hop flows → nothing died.
-    assert_eq!(verdicts(&body), vec!["flowing", "flowing", "flowing"]);
+    assert_eq!(verdicts(&body), vec!["flowing", "flowing"]);
     assert_eq!(body["video_dies_at"], Value::Null);
 }
 
 #[test]
-fn gs_a_frozen_fanout_counter_is_located_at_decode_to_fanout() {
-    // Decoding stays healthy (packets/s positive) but the cumulative fan-out total
-    // is FLAT across the window — the datagrams stop leaving the decoder. With the
-    // fan-out starved, mediamtx-gs ingests nothing new either (its counter is flat).
+fn gs_a_frozen_ingest_counter_is_located_at_decode_to_served() {
+    // Decoding stays healthy (packets/s positive) but mediamtx takes nothing in.
     let dir = tempfile::tempdir().unwrap();
-
-    write_wfb_sidecar(
-        dir.path(),
-        json!({ "packets_received": 550, "fanout_forwarded": 10_000 }),
-    );
+    write_wfb_sidecar(dir.path(), json!({ "packets_received": 550 }));
     let s0 = VideoSample::from_run_dir(dir.path(), Some(1_000), true);
-
-    write_wfb_sidecar(
-        dir.path(),
-        json!({ "packets_received": 550, "fanout_forwarded": 10_000 }),
-    );
     let s1 = VideoSample::from_run_dir(dir.path(), Some(1_000), true);
 
     let body = build_video_diagnostics("ground-station", &Some("direct".into()), &s0, &s1);
 
-    // Decode flows; the fan-out is where it dies; the served hop is merely starved.
-    assert_eq!(verdicts(&body), vec!["flowing", "stalled", "no_upstream"]);
-    assert_eq!(body["video_dies_at"], json!("decode_to_fanout"));
+    assert_eq!(verdicts(&body), vec!["flowing", "stalled"]);
+    assert_eq!(body["video_dies_at"], json!("decode_to_served"));
 }
 
 #[test]
@@ -150,7 +124,7 @@ fn gs_a_deaf_link_is_located_at_rf_to_decode_with_the_cause() {
     // (bytes unreadable → None), the real condition the served hop degrades under.
     let dir = tempfile::tempdir().unwrap();
 
-    let deaf = json!({ "packets_received": 0, "link_diag": "deaf", "fanout_forwarded": 5_000 });
+    let deaf = json!({ "packets_received": 0, "link_diag": "deaf" });
     write_wfb_sidecar(dir.path(), deaf.clone());
     let s0 = VideoSample::from_run_dir(dir.path(), None, true);
     write_wfb_sidecar(dir.path(), deaf);

@@ -6,7 +6,7 @@
 //! fingerprint, until an operator approves or rejects it on a ground-station
 //! surface. Approval seals the bundle to the phone's key under a fresh
 //! ephemeral key (the mesh-invite construction from
-//! [`ados_groundlink::pairing::crypto`], context
+//! [`ados_link_model::sealed`], context
 //! `"ados/wfb/phone-invite/v1" || invite_id`); the phone fetches it exactly once
 //! (`GET .../wfb/invite/{id}`), after which it is gone.
 //!
@@ -42,7 +42,7 @@ use serde_json::{json, Value};
 use super::wire::Reply;
 use sha2::{Digest, Sha256};
 
-use ados_groundlink::pairing::{seal_to_peer, SealedToPeer};
+use ados_link_model::sealed::{seal_to_peer, SealedToPeer};
 
 mod ground_role;
 mod store;

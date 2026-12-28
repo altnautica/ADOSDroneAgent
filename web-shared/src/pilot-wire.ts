@@ -9,6 +9,12 @@
 // `bye` before a deliberate close. Every frame carries the page's instance id
 // (`sid`), kept across redials, so the pilot runs one link-loss timer per open
 // page. How a surface dials, authenticates and redials is its own.
+//
+// A ground station serves the same stream for a whole fleet, so there every
+// frame names the drone it is for in `target_device`, by its device id, and
+// `subscribe` chooses whose state comes back. A MAVLink system id is no name:
+// two drones may use the same one. While a surface has no drone to name it says
+// why (`blocked`), and nothing is sent.
 
 /** The WebSocket ticket scope of the pilot stream. */
 export const PILOT_STREAM_SCOPE = "pilot.control";
@@ -26,6 +32,10 @@ export const PILOT_NO_ANSWER = "no response";
 export const PILOT_NO_LINK = "no pilot link";
 /** The stream closed before the answer. */
 export const PILOT_CLOSED = "closed";
+/** Several drones and none chosen. */
+export const TARGET_REQUIRED = "target_required";
+/** The ground station does not list the drone. */
+export const TARGET_UNKNOWN = "target_unknown";
 
 export type PilotControlMode = "ados" | "fc_manual" | "elrs";
 
@@ -57,8 +67,13 @@ export type PilotActionName =
 /** `[roll, pitch, throttle, yaw]`, each in [-1, 1], deadzone applied. */
 export type PilotAxes = readonly [number, number, number, number];
 
-/** One client frame. */
-export type PilotOutboundFrame =
+/** One client frame: what it asks, and on a ground station for which drone. */
+export type PilotOutboundFrame = PilotRequestFrame & {
+  /** The drone's device id; absent on a drone's own stream. */
+  target_device?: string;
+};
+
+type PilotRequestFrame =
   | {
       op: "input";
       src: string;
@@ -73,7 +88,8 @@ export type PilotOutboundFrame =
   | { op: "action"; name: string; src: string; sid: string; id: string; args?: Record<string, unknown> }
   | { op: "session.take"; src: string; sid: string; session: number }
   | { op: "hb"; src: string; sid: string }
-  | { op: "bye"; src: string; sid: string };
+  | { op: "bye"; src: string; sid: string }
+  | { op: "subscribe"; src: string; sid: string };
 
 /** The answer to one action: the pilot's, or this client's own refusal. */
 export interface PilotActionOutcome {
@@ -202,6 +218,13 @@ export class PilotClient {
   private actionSeq = 0;
   private readonly pending = new Map<string, PendingAction>();
 
+  /** The device id every frame names, or null on a stream that has only one. To
+   *  change it, say `release` and `bye` to the drone flown until now and open a
+   *  new stream: states still queued on the old one are that drone's. */
+  target: string | null = null;
+  /** Why no drone may be sent anything (a refusal code), or null. */
+  blocked: string | null = null;
+
   /** `src` is the surface name the pilot sees on every frame. */
   constructor(public src: string) {}
 
@@ -212,6 +235,12 @@ export class PilotClient {
 
   get attached(): boolean {
     return this.sender !== null;
+  }
+
+  /** Ask for the state of `target`; sent when a stream opens. A stream that
+   *  names no drone sends the only one's state unasked. */
+  subscribe(): boolean {
+    return this.target !== null && this.send({ op: "subscribe", src: this.src, sid: this.sid });
   }
 
   /** Stream one stick sample. */
@@ -250,7 +279,7 @@ export class PilotClient {
   }
 
   /** Send a flight action and wait for its `action_result`. A refusal, no
-   *  link, a closed stream or no answer within `timeoutMs` resolves
+   *  certain drone, no link, a closed stream or no answer within `timeoutMs` resolves
    *  `ok: false` with the reason; it never rejects. */
   action(
     name: string,
@@ -262,9 +291,8 @@ export class PilotClient {
       const timer = setTimeout(() => this.settle(id, { ok: false, err: PILOT_NO_ANSWER }), timeoutMs);
       // Waiting before it is sent: a local pilot answers inside `send`.
       this.pending.set(id, { resolve, timer });
-      const frame: PilotOutboundFrame = { op: "action", name, src: this.src, sid: this.sid, id };
-      if (args) frame.args = args;
-      if (!this.send(frame)) this.settle(id, { ok: false, err: PILOT_NO_LINK });
+      const sent = this.send({ op: "action", name, src: this.src, sid: this.sid, id, ...(args && { args }) });
+      if (!sent) this.settle(id, { ok: false, err: this.blocked ?? PILOT_NO_LINK });
     });
   }
 
@@ -298,8 +326,9 @@ export class PilotClient {
     return state.rcAbsent && state.armed !== false && (state.holder === null || this.holds(state.holder));
   }
 
-  private send(frame: PilotOutboundFrame): boolean {
-    return this.sender?.(frame) ?? false;
+  private send(frame: PilotRequestFrame): boolean {
+    if (this.blocked !== null || this.sender === null) return false;
+    return this.sender(this.target === null ? frame : { ...frame, target_device: this.target });
   }
 
   private settle(id: string, outcome: PilotActionOutcome): void {

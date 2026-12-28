@@ -309,7 +309,7 @@ impl VisionEngine {
         // Take a handle on the loaded model and release the registry lock before
         // the (possibly slow) backend call, so model listing and registration
         // never wait behind an inference.
-        let (key, loaded, input) = {
+        let (key, loaded, input, reads) = {
             let models = self.models.lock().await;
             let key = match caller {
                 Some(owner) => {
@@ -339,8 +339,19 @@ impl VisionEngine {
                 .loaded
                 .clone()
                 .ok_or_else(|| anyhow!("model {model_id} has no loaded backend"))?;
-            (key, loaded, (reg.meta.input_width, reg.meta.input_height))
+            let input = (reg.meta.input_width, reg.meta.input_height);
+            (key, loaded, input, reg.meta.input_format)
         };
+        // A detector batch comes converted; a plugin's own inference names the
+        // frame as the camera published it.
+        let rgb = if reads == FrameFormat::Rgb24 {
+            self.to_rgb24(frame, width, height, format)
+        } else {
+            None
+        };
+        let (frame, format) = rgb
+            .as_ref()
+            .map_or((frame, format), |r| (r.pixels(), FrameFormat::Rgb24));
         let t0 = std::time::Instant::now();
         let result = run_blocking(|| match window {
             None => loaded.infer(frame, width, height, format),

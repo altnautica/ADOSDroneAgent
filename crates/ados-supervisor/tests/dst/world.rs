@@ -78,6 +78,8 @@ pub struct Rig {
     pub last_state: Option<String>,
     /// The key the rig held when its last reported bind started.
     pub last_bind_key: Option<Vec<u8>>,
+    /// Whether that bind asked for a new fleet key.
+    pub last_bind_rekey: bool,
     /// The sequence number of the last `systemctl` job issued per unit.
     pub jobs: BTreeMap<String, u64>,
 }
@@ -194,7 +196,8 @@ pub struct World {
     pub conn: Option<Conn>,
     /// Connections accepted so far.
     pub conns: u32,
-    /// Keypairs generated so far (the ground station's `wfb_keygen`).
+    /// Keypairs generated so far (the ground station's `wfb_keygen`), beside
+    /// the generation 0 it starts on.
     pub keygens: u32,
     pub faults: Faults,
     pub trace: Trace,
@@ -279,14 +282,20 @@ impl World {
         !self.outage()
             && d.unit_running(d.role.normal_unit())
             && g.unit_running(g.role.normal_unit())
-            && matches!(
-                (d.key().and_then(key_origin), g.key().and_then(key_origin)),
-                (Some((a, 0)), Some((b, 1))) if a == b
-            )
+            && self.keys_match()
+    }
+
+    /// Whether the drone holds the drone half of the ground station's keypair.
+    pub fn keys_match(&self) -> bool {
+        matches!(
+            [DRONE, GS].map(|i| self.rigs[i].key().and_then(key_origin)),
+            [Some((a, 0)), Some((b, 1))] if a == b
+        )
     }
 }
 
-fn rig(role: BindRole, name: &'static str) -> Rig {
+/// A rig as flashed: no key, no config, its radio unit running.
+pub fn rig(role: BindRole, name: &'static str) -> Rig {
     let mut units = BTreeMap::new();
     units.insert(role.normal_unit().to_string(), true);
     units.insert(role.bind_unit(false).to_string(), false);
@@ -308,31 +317,32 @@ fn rig(role: BindRole, name: &'static str) -> Rig {
         settled: true,
         last_state: None,
         last_bind_key: None,
+        last_bind_rekey: false,
         jobs: BTreeMap::new(),
     }
 }
 
 /// A 64-byte key file of keypair `generation`: `which` 0 is the drone's half,
-/// 1 the ground station's. The public half differs per generation and side.
+/// 1 the ground station's. A real X25519 pair (the holder's secret, then the
+/// other side's public key), its secrets naming the generation and side.
 pub fn key_blob(generation: u32, which: u8) -> Vec<u8> {
-    let mut b = vec![0u8; 64];
-    b[..4].copy_from_slice(&generation.to_le_bytes());
-    b[4] = which;
-    for (i, x) in b.iter_mut().enumerate().skip(32) {
-        *x = (generation as u8)
-            .wrapping_mul(31)
-            .wrapping_add(which.wrapping_mul(7))
-            .wrapping_add(i as u8);
-    }
-    b
+    let secret = |side: u8| {
+        let mut s = [0u8; 32];
+        // X25519 ignores the low bits of a secret's first byte.
+        s[1..5].copy_from_slice(&generation.to_le_bytes());
+        s[5] = side;
+        s
+    };
+    let peer = x25519_dalek::x25519(secret(1 - which), x25519_dalek::X25519_BASEPOINT_BYTES);
+    [secret(which), peer].concat()
 }
 
 /// The keypair generation and side a key file came from.
 pub fn key_origin(blob: &[u8]) -> Option<(u32, u8)> {
     (blob.len() == 64).then(|| {
         (
-            u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]),
-            blob[4],
+            u32::from_le_bytes([blob[1], blob[2], blob[3], blob[4]]),
+            blob[5],
         )
     })
 }

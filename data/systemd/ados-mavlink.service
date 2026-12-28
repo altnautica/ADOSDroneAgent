@@ -36,7 +36,10 @@ ProtectSystem=strict
 ReadWritePaths=/var/ados /var/lib/ados /run/ados /dev /etc/ados
 
 # Resource limits
-MemoryMax=50M
+# Sized for a ground station: a link to each of 24 drones on its hotspot and a
+# WebSocket per drone from Mission Control, each with its own buffers. It is a
+# ceiling, not a reservation; a drone's router stays far below it.
+MemoryMax=96M
 # A weight, not a quota: a quota stops the process for the rest of the period
 # once it is used up, whatever the box has to spare.
 CPUWeight=400

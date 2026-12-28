@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /network/fleet-leave`: nothing of the asking station's fleet is left.",
+  "properties": {
+    "left": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "left"
+  ],
+  "title": "FleetLeft",
+  "type": "object"
+}

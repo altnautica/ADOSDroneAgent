@@ -58,7 +58,7 @@ Every law takes a slice of [`NeighborState`](https://docs.rs/ados-swarm/latest/a
 | [`fleet`](https://docs.rs/ados-swarm/latest/ados_swarm/fleet/index.html) | Fleet orders: a latched stop, its release, and an expiring directive (goal, altitude, shape, slots), ordered by epoch so a replay changes nothing |
 | [`cbba`](https://docs.rs/ados-swarm/latest/ados_swarm/cbba/index.html) | Consensus-Based Bundle Algorithm: greedy bundle building and the conflict-resolution table |
 | [`precedence`](https://docs.rs/ados-swarm/latest/ados_swarm/precedence/index.html) | The mode ladder and its beacon encoding |
-| [`status`](https://docs.rs/ados-swarm/latest/ados_swarm/status/index.html) | Beacon status bits: armed, guided, emergency, GPS OK, hero, precedence; and when an aircraft counts as airborne |
+| [`status`](https://docs.rs/ados-swarm/latest/ados_swarm/status/index.html) | Beacon status bits: armed, guided, emergency, GPS OK, full video, precedence; and when an aircraft counts as airborne |
 | [`geo`](https://docs.rs/ados-swarm/latest/ados_swarm/geo/index.html) | Flat-earth equirectangular projection around a local origin |
 | [`config`](https://docs.rs/ados-swarm/latest/ados_swarm/config/index.html) | Deserializable gains as integer percentages, converted once to sanitised tunings |
 | [`table`](https://docs.rs/ados-swarm/latest/ados_swarm/table/index.html) | The neighbour table as one serde record, and how a control loop reads its neighbours and orders back |

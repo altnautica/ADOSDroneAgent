@@ -1,10 +1,10 @@
 //! Starting without a primary camera, and what a copied network stream does
-//! under an attention switch and a bitrate ceiling.
+//! under a tier change and a bitrate ceiling.
 
 use super::*;
 use crate::config::{AgentVideoConfig, CameraConfig, CameraLeg};
 use crate::encoder::{EncoderEnv, EncoderKind};
-use ados_link_model::encoder::VideoProfile;
+use ados_link_model::encoder::VideoTier;
 use ados_protocol::hwcaps::{AbsenceReason, Probed};
 
 fn env() -> EncoderEnv {
@@ -41,7 +41,7 @@ fn node_without_its_primary(dir: &std::path::Path, rtsp_port: u16) -> VideoOrche
     o.camera_probe = Vec::new;
     o.camera_state_path = Some(dir.join("camera-state.json"));
     o.video_streams_path = Some(dir.join("video-streams.json"));
-    o.video_profile_path = Some(dir.join("video-profile.json"));
+    o.video_tier_path = Some(dir.join("video-tier.json"));
     o
 }
 
@@ -116,7 +116,7 @@ fn passthrough_orch(dir: &std::path::Path) -> VideoOrchestrator {
         ..CameraConfig::default()
     };
     let mut o = VideoOrchestrator::new(AgentVideoConfig::default(), camera, dir, env());
-    o.video_profile_path = Some(dir.join("video-profile.json"));
+    o.video_tier_path = Some(dir.join("video-tier.json"));
     o
 }
 
@@ -135,16 +135,16 @@ fn codec_of(o: &VideoOrchestrator) -> String {
     argv[at + 1].clone()
 }
 
-/// The hero is the camera's own stream; the thumbnail, which exists to keep the
-/// shared channel free, is always re-encoded.
+/// `main` is the camera's own stream; a lower tier, which exists to send less,
+/// is always re-encoded.
 #[tokio::test]
-async fn only_the_hero_copies_the_network_camera() {
+async fn only_the_main_tier_copies_the_network_camera() {
     let dir = tempfile::tempdir().unwrap();
     let mut o = passthrough_orch(dir.path());
-    o.encoder_control().request_profile(VideoProfile::Hero);
+    o.encoder_control().request_tier(VideoTier::Main);
     o.apply_desired_encoder().await;
     assert_eq!(codec_of(&o), "copy");
-    o.encoder_control().request_profile(VideoProfile::Thumbnail);
+    o.encoder_control().request_tier(VideoTier::Thumb);
     o.apply_desired_encoder().await;
     assert_eq!(codec_of(&o), "libx264");
 }
@@ -155,9 +155,9 @@ async fn only_the_hero_copies_the_network_camera() {
 async fn a_ceiling_never_respawns_a_copied_stream() {
     let dir = tempfile::tempdir().unwrap();
     let mut o = passthrough_orch(dir.path());
-    o.encoder_control().request_profile(VideoProfile::Hero);
+    o.encoder_control().request_tier(VideoTier::Main);
     o.apply_desired_encoder().await;
-    let hero = o.live_encoder_settings();
+    let main = o.live_encoder_settings();
     o.state = PipelineState::Running;
 
     for ceiling in [Some(1000), Some(300), None] {
@@ -166,7 +166,103 @@ async fn a_ceiling_never_respawns_a_copied_stream() {
         let applied = o.encoder_control().applied();
         assert!(!applied.restarted);
         assert_eq!(applied.state.ceiling_deferred, ceiling.is_some());
-        assert_eq!(o.live_encoder_settings(), hero);
+        assert_eq!(o.live_encoder_settings(), main);
     }
     assert_eq!(o.encoder_respawns, 0);
+}
+
+/// A dual-encode drone with nothing running.
+fn dual_orch(dir: &std::path::Path, sei_latency: bool) -> VideoOrchestrator {
+    let cameras: Vec<CameraLeg> = serde_norway::from_str(
+        "- { id: main, role: primary, source: csi, capture: true, format: yuv420p }",
+    )
+    .unwrap();
+    let config = AgentVideoConfig {
+        cameras,
+        wfb: crate::config::WfbVideoConfig { sei_latency },
+        ..AgentVideoConfig::default()
+    };
+    VideoOrchestrator::new(config, CameraConfig::default(), dir, env())
+}
+
+/// The argv of `main` and of the second output.
+fn dual_commands(o: &VideoOrchestrator) -> Option<[Vec<String>; 2]> {
+    if !binary_present("ffmpeg") {
+        eprintln!("ffmpeg not installed: dual argv skipped");
+        return None;
+    }
+    let source = o.camera_cfg.source.clone();
+    let camera = CameraInfo {
+        camera_type: CameraType::Framebus,
+        device_path: source.clone(),
+        capabilities: vec!["framebus".into()],
+    };
+    let main = o
+        .build_primary_encoder_command(&camera, &source, EncoderKind::Ffmpeg)
+        .unwrap();
+    let (_, second) = o.secondary_command(o.second_output().unwrap()).unwrap();
+    Some([main.tokens(), second.tokens()])
+}
+
+fn value_of<'a>(argv: &'a [String], flag: &str) -> &'a str {
+    let at = argv.iter().position(|t| t == flag).expect(flag);
+    &argv[at + 1]
+}
+
+#[test]
+fn a_captured_primary_is_encoded_twice_each_from_its_own_pipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = dual_orch(dir.path(), false);
+    let grid = ados_link_model::encoder::VideoTier::Grid.settings();
+    let second = o.legs.iter_mut().find(|l| l.id == "grid").unwrap();
+    second.set_settings(grid);
+    let Some([main, second]) = dual_commands(&o) else {
+        return;
+    };
+    for (argv, path, pipe, rate, bufsize, gop) in [
+        (&main, "main", "framebus-main.fifo", "4000k", "533k", "15"),
+        (
+            &second,
+            "grid",
+            "framebus-main.grid.fifo",
+            "800k",
+            "213k",
+            "7",
+        ),
+    ] {
+        assert_eq!(value_of(argv, "-video_size"), "1280x720", "{argv:?}");
+        assert_eq!(value_of(argv, "-pix_fmt"), "yuv420p", "{argv:?}");
+        assert!(value_of(argv, "-i").ends_with(pipe), "{argv:?}");
+        assert_eq!(value_of(argv, "-c:v"), "libx264", "{argv:?}");
+        assert_eq!(value_of(argv, "-b:v"), rate, "{argv:?}");
+        assert_eq!(value_of(argv, "-maxrate"), rate, "{argv:?}");
+        assert_eq!(value_of(argv, "-bufsize"), bufsize, "{argv:?}");
+        assert_eq!(value_of(argv, "-g"), gop, "{argv:?}");
+        assert!(value_of(argv, "-bsf:v").contains("dump_extra=freq=keyframe"));
+        assert!(
+            argv.last().unwrap().ends_with(&format!("/{path}")),
+            "{argv:?}"
+        );
+        // Neither sends the radio's copy: the tap picks the path by tier.
+        assert!(!crate::wfb_tee::cmd_emits_wfb_rtp(argv), "{argv:?}");
+    }
+    assert!(!main.iter().any(|t| t == "-s"), "{main:?}");
+    assert_eq!(value_of(&second, "-s"), "848x480", "{second:?}");
+    assert_eq!(value_of(&second, "-framerate"), "15", "{second:?}");
+}
+
+/// The latency reading follows the picture on screen, whichever path that is.
+#[test]
+fn both_outputs_carry_the_latency_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = dual_orch(dir.path(), true);
+    let Some(commands) = dual_commands(&o) else {
+        return;
+    };
+    for argv in commands {
+        let stage = argv
+            .iter()
+            .filter(|t| *t == crate::encoder::SEI_STAGE_TOKEN);
+        assert_eq!(stage.count(), 1, "{argv:?}");
+    }
 }

@@ -84,6 +84,9 @@ pub struct SummaryData {
     /// The Tailscale lines (the login link to approve the node, or its tailnet
     /// HTTPS address), when the install set Tailscale up. Empty otherwise.
     pub remote_access: Vec<String>,
+    /// Whether the console answers the network, not this computer alone
+    /// ([`ados_config::host::reachable_on_lan`]).
+    pub lan_shared: bool,
 }
 
 impl SummaryView for SummaryData {
@@ -164,11 +167,11 @@ fn ap_lines(s: &SummaryData) -> Vec<(String, String)> {
 /// while the pairing probe advertises a different one. `None` means this box has
 /// no resolvable mDNS name, and the card then lists only addresses.
 fn console_urls(s: &SummaryData) -> Vec<String> {
-    // On a personal computer the control surface binds loopback only until the
-    // operator shares it, so the LAN and mDNS names are not reach yet. Listing
-    // them would be a status surface reporting a false value; the card hands out
-    // the address that answers.
-    if s.is_personal_host() {
+    // On a personal computer the control surface binds loopback only until it is
+    // shared, so the LAN and mDNS names are not reach yet. Listing them would be
+    // a status surface reporting a false value; the card hands out the address
+    // that answers.
+    if s.is_personal_host() && !s.lan_shared {
         return vec![PERSONAL_CONSOLE_URL.to_string()];
     }
     let mut urls = Vec::new();
@@ -243,12 +246,12 @@ pub fn plain_lines(s: &SummaryData) -> Vec<String> {
     }
 
     // A ground station on somebody's own computer: say so, and say what was
-    // left alone. In place of the access-point block it does not have.
+    // left alone.
     if s.is_personal_host() {
         out.push(String::new());
         out.push(format!("{PERSONAL_HEADING}:"));
         out.push(format!("  {PERSONAL_REASSURANCE}"));
-        out.push("  Only this computer can reach it until you share it.".to_string());
+        out.push(format!("  {}", personal_reach(s)));
         if !s.host_basis.is_empty() {
             out.push(format!("  detected: {}", s.host_basis));
         }
@@ -303,8 +306,16 @@ const PERSONAL_HEADING: &str = "Installed as a ground station on this computer";
 /// The personal-computer block's second line: exactly what was left alone.
 const PERSONAL_REASSURANCE: &str = "Your Wi-Fi, display, sleep and updates are untouched.";
 
-/// Where the console is on a personal computer: loopback only, until the
-/// operator shares it from Mission Control.
+/// Who can open the console on a personal computer.
+fn personal_reach(s: &SummaryData) -> &'static str {
+    if s.lan_shared {
+        "Devices on this computer's networks can reach it, the hotspot's drones included."
+    } else {
+        "Only this computer can reach it until you share it."
+    }
+}
+
+/// Where the console is on a personal computer until it is shared: loopback only.
 const PERSONAL_CONSOLE_URL: &str = "http://127.0.0.1:8080";
 
 /// The button and the address, as the operator will see them in Mission
@@ -346,6 +357,7 @@ mod tests {
             host_basis: String::new(),
             deferred_reboot: vec![],
             remote_access: vec![],
+            lan_shared: true,
         }
     }
 
@@ -401,6 +413,7 @@ mod tests {
         s.profile = "ground_station".to_string();
         s.host_kind = "personal".to_string();
         s.host_basis = "desktop session, laptop chassis, battery, x86_64".to_string();
+        s.lan_shared = false;
         let body = plain_lines(&s).join("\n");
         assert!(body.contains(PERSONAL_HEADING), "{body}");
         assert!(
@@ -410,6 +423,7 @@ mod tests {
         assert!(body.contains("detected: desktop session"), "{body}");
         assert!(!body.contains("Wi-Fi access point"), "{body}");
         assert!(body.contains("http://127.0.0.1:8080"), "{body}");
+        assert!(body.contains("Only this computer can reach it"), "{body}");
 
         // The same block on the rich card, in its own section style.
         let theme = Theme {
@@ -422,6 +436,21 @@ mod tests {
             card.contains("Wi-Fi, display, sleep and updates are untouched"),
             "{card}"
         );
+    }
+
+    /// With a hotspot the drones have to reach the console, so it is shared and
+    /// the card names the addresses that answer.
+    #[test]
+    fn a_personal_hotspot_install_names_its_network_and_its_reach() {
+        let mut s = sample("ok");
+        s.profile = "ground_station".to_string();
+        s.host_kind = "personal".to_string();
+        s.ap_ssid = Some("ADOS-GS-FIELD".to_string());
+        s.ap_passphrase = Some("correct horse".to_string());
+        let body = plain_lines(&s).join("\n");
+        assert!(body.contains("ADOS-GS-FIELD"), "{body}");
+        assert!(body.contains("http://192.168.1.42:8080"), "{body}");
+        assert!(!body.contains("Only this computer"), "{body}");
     }
 
     /// An appliance card is unchanged by the personal block existing.

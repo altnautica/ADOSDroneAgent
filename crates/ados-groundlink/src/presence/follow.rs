@@ -23,6 +23,9 @@ pub const FOLLOW_VERIFY_WINDOW: Duration = Duration::from_secs(5);
 /// * no resolved receive interface: there is nothing to retune;
 /// * a target outside the adapter's permitted channel set (an empty set means
 ///   it could not be read, which does not restrict).
+///
+/// With several radio groups no hop is followed at all, whoever announces it:
+/// the channel it names is likely another group's.
 pub fn hop_follow_refusal(
     fleet_slots: usize,
     iface_resolved: bool,
@@ -234,6 +237,10 @@ pub async fn handle_control_frame_on<P: ControlPort>(
                 return;
             };
             let delay = Duration::from_millis(hop_announce_delay_ms(frame).unwrap_or(0));
+            if cache.channels_held() {
+                cache.record_hop_refusal(channel, "radio_groups");
+                return;
+            }
             let Some(follower) = follower else {
                 cache.record_hop_refusal(channel, "no_receive_iface");
                 return;

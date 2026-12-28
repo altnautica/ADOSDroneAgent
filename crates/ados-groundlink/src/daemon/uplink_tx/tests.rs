@@ -112,6 +112,7 @@ fn run_generation(u: &Arc<Uplink>, tx: FakeTx, log: &Log) -> JoinHandle<()> {
 const OK_CTX: TakeContext = TakeContext {
     bind_active: false,
     direct_role: true,
+    several_groups: false,
 };
 
 fn take_req() -> TakeRequest {

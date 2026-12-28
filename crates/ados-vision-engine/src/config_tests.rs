@@ -103,14 +103,20 @@ fn the_tracker_follows_the_detector_unless_set() {
 
 #[test]
 fn auto_resolves_by_the_board_and_the_detector_file() {
-    let named = |yaml: &str, soc: &str| {
+    let resolved = |yaml: &str, soc: &str, has_hailo: bool| {
         let (_d, p) = write_tmp(yaml);
-        VisionConfig::load_from(&p).backend_for(soc).to_string()
+        VisionConfig::load_from(&p)
+            .backend_for(soc, has_hailo)
+            .to_string()
     };
+    let named = |yaml: &str, soc: &str| resolved(yaml, soc, false);
     let onnx = "vision:\n  detector:\n    model_id: p\n    model_path: /m/p.onnx\n";
     assert_eq!(named("vision: {}\n", "RK3588"), "rknn");
     assert_eq!(named(onnx, "RK3588"), "onnx");
     assert_eq!(named("vision:\n  backend: mock\n", "RK3588"), "mock");
+    let hef = "vision:\n  detector:\n    model_id: p\n    model_path: /m/p.hef\n";
+    assert_eq!(resolved(hef, "BCM2712", true), "hailo");
+    assert_eq!(resolved(onnx, "BCM2712", true), "onnx");
 }
 
 #[test]

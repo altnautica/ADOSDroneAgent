@@ -1,0 +1,43 @@
+[Unit]
+Description=ADOS hotspot radio %i (hostapd)
+After=network.target
+PartOf=ados.target
+# One instance per hotspot radio, so a dead adapter never takes the others
+# down. The network daemon (ados-net) is the only thing that starts and stops
+# them: it knows which adapters are plugged in, and it writes the config first.
+# hostapd exits non-zero on a missing one, so skip cleanly instead.
+ConditionPathExists=/etc/ados/hostapd/%i.conf
+# The hotspot is opt-in; the marker mirrors network.hotspot.enabled and is
+# reconciled by the installer and by the config write path.
+ConditionPathExists=/etc/ados/hotspot-enabled
+StartLimitIntervalSec=0
+
+[Service]
+# Join the shared accounting slice so MemoryCurrent/CPUUsage are
+# observable per unit (the slice sets MemoryAccounting=yes).
+Slice=ados.slice
+Type=simple
+User=root
+# The AP daemon itself, never a manager that shells `systemctl`: "is it active?"
+# then answers for hostapd and not for whoever asked for it.
+#
+# Defence in depth against the distro-packaged hostapd, exactly as the sibling
+# dnsmasq unit does for its own twin: a stock hostapd.service holding the radio
+# would make this one fail with an error that reads as a driver fault.
+ExecStartPre=-/bin/systemctl stop hostapd.service
+ExecStartPre=-/bin/systemctl disable hostapd.service
+ExecStart=/usr/sbin/hostapd /etc/ados/hostapd/%i.conf
+Restart=always
+RestartSec=3
+EnvironmentFile=-/etc/ados/env
+
+# hostapd drives the radio directly: it brings the interface up, puts the phy
+# into AP mode, and opens a raw 802.11 socket for management frames.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=no
+
+MemoryMax=32M
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ados-hostapd-%i

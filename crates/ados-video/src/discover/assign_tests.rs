@@ -69,6 +69,22 @@ fn a_declared_primary_that_is_absent_is_never_substituted() {
 }
 
 #[test]
+fn an_indexed_ribbon_source_names_that_camera_alone() {
+    let mut r = probe();
+    r.cameras.push(camera("csi", "/dev/video1", "camera"));
+    r.assign_primary("csi:1", &[], true);
+    assert_eq!(primary_path(&r), Some("/dev/video1"));
+    // The USB camera on `/dev/video2` is not ribbon camera 2.
+    let mut r = probe();
+    r.assign_primary("csi:2", &[], true);
+    assert_eq!(primary_path(&r), None);
+    // Another leg's ribbon camera is not taken for a hint.
+    let mut r = probe();
+    r.assign_primary("csi", &["csi:0"], true);
+    assert_eq!(primary_path(&r), Some("/dev/video2"));
+}
+
+#[test]
 fn without_a_roster_the_probe_pick_stands() {
     let mut r = probe();
     r.assign_primary("csi", &[], false);

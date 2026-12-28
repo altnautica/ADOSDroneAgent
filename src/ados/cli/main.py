@@ -86,6 +86,8 @@ cli.add_command(uninstall)
 # pyproject.toml (ados = ados.cli.main:cli) sees the full command tree.
 from ados.cli.config import config_group  # noqa: E402
 from ados.cli.diag import diag_group  # noqa: E402
+from ados.cli.doctor import doctor  # noqa: E402
+from ados.cli.fleet import fleet_group  # noqa: E402
 from ados.cli.hardware import hardware_group  # noqa: E402
 from ados.cli.help import help_command  # noqa: E402
 from ados.cli.logs import logs_group  # noqa: E402
@@ -98,12 +100,16 @@ from ados.cli.radio import radio_group  # noqa: E402
 from ados.cli.record import record_group  # noqa: E402
 from ados.cli.remote import remote_group  # noqa: E402
 from ados.cli.support import support_bundle  # noqa: E402
+from ados.cli.video import video_group  # noqa: E402
 
 # Primitive operator commands stay on the primary help surface. The advanced
 # groups keep working (log RCA, service toggles, plugins, …) but are hidden so
 # the common path is uncluttered; `ados help` lists the primitives.
 cli.add_command(pair)
 cli.add_command(unpair)
+cli.add_command(fleet_group)
+cli.add_command(video_group)
+cli.add_command(doctor)
 cli.add_command(remote_group)
 cli.add_command(help_command)
 cli.add_command(logs_group)

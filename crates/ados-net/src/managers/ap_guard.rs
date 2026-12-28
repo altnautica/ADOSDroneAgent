@@ -1,292 +1,298 @@
-//! Setup-AP stand-down guard for the single-radio ground station.
+//! Decides whether the hotspot runs, and keeps it running.
 //!
-//! On a box with exactly one wifi-capable phy, the onboard radio cannot serve
-//! the setup access point (`192.168.4.1` on `wlan0`) and a wifi-CLIENT uplink at
-//! the same time: one radio cannot sustain concurrent AP + station mode, so
-//! under load the client link collapses and the box drops off the LAN
-//! (observed: `wlan0` held both `192.168.4.1` and the LAN client IP, then the
-//! client dropped while the AP stayed up). The setup AP is a first-boot lifeline
-//! for a box with NO other reachability; it is redundant AND harmful once that
-//! sole radio is already carrying a working client uplink.
+//! The hotspot is wanted while the operator's switch is on
+//! (`network.hotspot.enabled`, mirrored by the `hotspot-enabled` marker). One
+//! radio cannot be an access point and a client of another network at the same
+//! time, so an adapter that carries the node's own Wi-Fi connection is not taken
+//! for it, not even while that connection is down for a moment. On a node whose
+//! only Wi-Fi radio is that one, the hotspot stands down until the connection has
+//! been gone for minutes: it is a first-boot lifeline, and redundant once the
+//! node is reachable over the network it joined.
 //!
-//! This guard decides whether the setup AP should stand down and reconciles the
-//! live AP against that decision each health tick. It fires ONLY when BOTH hold:
-//!   (a) exactly one wifi phy exists on the box, AND
-//!   (b) that radio carries an active wifi-client uplink (the uplink manager
-//!       reports it connected: associated + has an IPv4).
+//! A pass runs every [`HOTSPOT_INTERVAL`] and at once when the config changes.
+//! It is level-triggered and has no give-up: a radio that failed to start, an
+//! adapter that enumerated late and one that was unplugged and came back are all
+//! the same case. Each pass publishes what it found as the `ap-guard` sidecar.
 //!
-//! Every other case leaves today's behavior untouched: multiple radios (the AP
-//! can sit on a second radio), no wifi at all, or no working client uplink (a
-//! fresh headless GS whose only reachability is the setup AP keeps it). The
-//! guard only ever brings back up an AP it itself stood down, and never while a
-//! client join owns the radio, so the join/leave path and the fresh-headless
-//! case behave exactly as before. The decision is written to a sidecar and
-//! logged so it is diagnosable.
+//! The automatic radios keep clear of the long-range radio's channels. A change
+//! of those restarts them, so it waits while a drone may be armed, and the
+//! sidecar says so.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
-use serde_json::json;
+use ados_protocol::armed::ArmedProbe;
+use ados_protocol::paths::FLEET_MEMBERS_JSON;
+use ados_protocol::radio_groups::RadioGroupsDoc;
+use ados_protocol::sidecar::read_fresh_from;
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
-use crate::managers::{HostapdManager, WifiClientManager};
-use crate::router::UplinkManager;
+use crate::managers::hostapd::{HostapdManager, HotspotConfig, HotspotStatus};
 
-/// The mac80211 / cfg80211 registry. One entry per registered wiphy (`phy0`,
-/// `phy1`, ...); counting entries here is the wifi-radio count.
-const IEEE80211_DIR: &str = "/sys/class/ieee80211";
+/// How often the hotspot is checked. An unplugged adapter's drones are waiting
+/// for it, so this is far below the uplink router's own cadence.
+pub const HOTSPOT_INTERVAL: Duration = Duration::from_secs(3);
 
-/// The AP interface the hostapd manager binds. The client-uplink probe checks
-/// this same interface (they contend for it on a single radio).
-///
-/// Resolved by driver rather than assumed to be `wlan0`: interface names race
-/// at boot, and reporting a name the AP is not actually on is a status surface
-/// stating something untrue. The hostapd manager resolves the same way from the
-/// same inputs, so the two agree without this holding a lock on it. `None`
-/// when no onboard WiFi resolves; the sidecar then reports `null`.
-fn ap_interface() -> Option<String> {
-    ados_protocol::netif::resolve_ap_interface(
-        &crate::managers::hostapd::configured_ap_interface(),
-        ados_protocol::netif::radio_interface().as_deref(),
-    )
-    .ok()
-}
+/// How long a change an operator asked for gets to come on the air before the
+/// answer says it did not, and how often it is looked at meanwhile.
+const START_BUDGET: Duration = Duration::from_secs(12);
+const START_POLL: Duration = Duration::from_millis(500);
+
+/// How long a lone radio group must stay on its channel before the hotspot makes
+/// room for it.
+const ONE_GROUP_SETTLES: Duration = Duration::from_secs(60);
+
+/// The operator's switch (`network.hotspot.enabled`), mirrored by the installer
+/// and by every config write.
+const HOTSPOT_ENABLED_FLAG: &str = "/etc/ados/hotspot-enabled";
 
 /// Reason strings surfaced on the guard sidecar / status for diagnosability.
 pub const REASON_STANDDOWN: &str = "single_radio_client_uplink";
 pub const REASON_NOT_SINGLE_RADIO: &str = "not_single_radio";
 pub const REASON_NO_CLIENT_UPLINK: &str = "no_client_uplink";
 
-/// The stand-down decision for the setup AP.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ApGuardDecision {
-    /// True when the AP must stand down (both guard conditions hold).
-    pub stand_down: bool,
-    /// The number of wifi-capable phys on the box at decision time.
-    pub wifi_phy_count: usize,
-    /// Whether the AP interface carries an active wifi-client uplink.
-    pub client_uplink_active: bool,
-    /// A stable reason string for the sidecar / status.
-    pub reason: &'static str,
-}
-
-/// The pure decision: stand down only when there is exactly one wifi radio AND
-/// it is already carrying a client uplink. No IO — every other case preserves
-/// today's behavior (AP untouched).
-pub fn decide(wifi_phy_count: usize, client_uplink_active: bool) -> ApGuardDecision {
-    let stand_down = wifi_phy_count == 1 && client_uplink_active;
-    let reason = if stand_down {
-        REASON_STANDDOWN
-    } else if wifi_phy_count != 1 {
-        REASON_NOT_SINGLE_RADIO
-    } else {
-        REASON_NO_CLIENT_UPLINK
-    };
-    ApGuardDecision {
-        stand_down,
-        wifi_phy_count,
-        client_uplink_active,
-        reason,
+/// Whether the hotspot stands down, and why: only on a node with exactly one
+/// Wi-Fi radio, the flight radio not counted, that is carrying a client uplink.
+pub fn decide(wifi_phy_count: usize, client_uplink_active: bool) -> (bool, &'static str) {
+    match (wifi_phy_count, client_uplink_active) {
+        (1, true) => (true, REASON_STANDDOWN),
+        (1, false) => (false, REASON_NO_CLIENT_UPLINK),
+        _ => (false, REASON_NOT_SINGLE_RADIO),
     }
 }
 
-/// Count the wifi-capable phys on the box by enumerating `/sys/class/ieee80211/`
-/// (one entry per registered wiphy). A missing / unreadable directory — a board
-/// with no wifi, or a dev host — counts as zero, so the guard never fires when it
-/// cannot confirm the single-radio premise.
-pub fn count_wifi_phys(dir: &Path) -> usize {
-    match std::fs::read_dir(dir) {
-        Ok(entries) => entries.filter_map(Result::ok).count(),
-        Err(_) => 0,
+/// The files the guard reads and writes.
+#[derive(Debug, Clone)]
+pub struct GuardPaths {
+    pub config: PathBuf,
+    /// The operator's switch.
+    pub enabled: PathBuf,
+    /// Names the interface a client join has taken; see
+    /// [`crate::paths::ap_was_enabled_flag`].
+    pub claimed: PathBuf,
+    pub sidecar: PathBuf,
+    /// Holds the radio groups and the fleet document.
+    pub run_dir: PathBuf,
+}
+
+impl Default for GuardPaths {
+    fn default() -> Self {
+        Self {
+            config: ados_protocol::paths::config_path(),
+            enabled: PathBuf::from(HOTSPOT_ENABLED_FLAG),
+            claimed: crate::paths::ap_was_enabled_flag(),
+            sidecar: ados_protocol::paths::ap_guard_json(),
+            run_dir: ados_protocol::paths::run_dir(),
+        }
+    }
+}
+
+/// The hotspot and the config file version it was last configured from.
+struct Hotspot {
+    manager: HostapdManager,
+    config_seen: Option<Option<SystemTime>>,
+    /// The channel of the one radio group that runs, and since when.
+    one_group: Option<(u8, Instant)>,
+}
+
+/// The one owner of the hotspot, shared by its loop and the command socket.
+#[derive(Clone)]
+pub struct SetupApGuard {
+    hotspot: Arc<Mutex<Hotspot>>,
+    paths: Arc<GuardPaths>,
+    armed: Arc<dyn ArmedProbe>,
+    start_budget: Duration,
+    one_group_settles: Duration,
+}
+
+impl SetupApGuard {
+    /// Guard over `manager` with the canonical paths. `armed` answers for the
+    /// drones of this ground station.
+    pub fn new(manager: HostapdManager, armed: Arc<dyn ArmedProbe>) -> Self {
+        Self::with_paths(manager, armed, GuardPaths::default())
+    }
+
+    /// Full constructor (tests).
+    pub fn with_paths(
+        manager: HostapdManager,
+        armed: Arc<dyn ArmedProbe>,
+        paths: GuardPaths,
+    ) -> Self {
+        Self {
+            hotspot: Arc::new(Mutex::new(Hotspot {
+                manager,
+                config_seen: None,
+                one_group: None,
+            })),
+            paths: Arc::new(paths),
+            armed,
+            start_budget: START_BUDGET,
+            one_group_settles: ONE_GROUP_SETTLES,
+        }
+    }
+
+    /// Wait this long in [`Self::apply`] instead (tests).
+    #[cfg(test)]
+    fn with_start_budget(mut self, budget: Duration) -> Self {
+        self.start_budget = budget;
+        self
+    }
+
+    /// Drop a claim left by a join this process was not there for: the daemon
+    /// that held the radio for it is gone. A client that is still connected is
+    /// seen on the radio itself.
+    pub fn forget_stale_claim(&self) {
+        let _ = std::fs::remove_file(&self.paths.claimed);
+    }
+
+    /// Whether the operator wants the hotspot.
+    fn wanted(&self) -> bool {
+        self.paths.enabled.exists()
+    }
+
+    /// One pass.
+    pub async fn tick(&self) {
+        let mut hotspot = self.hotspot.lock().await;
+        self.pass(&mut hotspot).await;
+    }
+
+    async fn pass(&self, hotspot: &mut Hotspot) -> HotspotStatus {
+        self.reload(hotspot);
+        self.follow_groups(hotspot);
+        let on = self.wanted();
+        let claimed = std::fs::read_to_string(&self.paths.claimed).ok();
+        let armed = self.drone_armed();
+        let manager = &mut hotspot.manager;
+        manager
+            .tick(
+                on,
+                claimed.as_deref().map(str::trim).filter(|c| !c.is_empty()),
+                armed,
+            )
+            .await;
+        let wifi_phy_count = manager.wifi_phy_count();
+        let client_uplink_active = manager.client_uplink_active();
+        let (standing_down, reason) = decide(wifi_phy_count, client_uplink_active);
+        let status = HotspotStatus {
+            ssid: manager.ssid(),
+            radios: manager.radios(on),
+            standing_down,
+            reason: reason.to_string(),
+            wifi_phy_count,
+            client_uplink_active,
+            pending: manager.pending(),
+            warnings: manager.warnings(),
+            updated_ms: now_ms(),
+        };
+        if let Err(e) =
+            ados_protocol::sidecar::write_json_atomic(&self.paths.sidecar, &status, 0o644)
+        {
+            warn!(error = %e, "ap_guard_sidecar_write_failed");
+        }
+        status
+    }
+
+    /// Tell the hotspot which channels the long-range radio runs on. A missing or
+    /// old document says nothing. One group counts once it has stayed on its
+    /// channel for a while: a receive plane that restarts brings its groups back
+    /// one at a time, and a lone one may hop.
+    fn follow_groups(&self, hotspot: &mut Hotspot) {
+        let doc = RadioGroupsDoc::read_fresh(&self.paths.run_dir, SystemTime::now());
+        let Some(doc) = doc.filter(|d| !d.groups.is_empty()) else {
+            hotspot.one_group = None;
+            return;
+        };
+        if doc.several() {
+            hotspot.one_group = None;
+        } else {
+            let channel = doc.groups[0].channel;
+            let since = match hotspot.one_group {
+                Some((on, since)) if on == channel => since,
+                _ => Instant::now(),
+            };
+            hotspot.one_group = Some((channel, since));
+            if since.elapsed() < self.one_group_settles {
+                return;
+            }
+        }
+        let channels = doc.groups.iter().map(|g| g.channel.into()).collect();
+        hotspot.manager.set_radio_groups(channels);
+    }
+
+    /// Whether a drone may be flying on this ground station: by the relayed
+    /// MAVLink, or by its own word in the fleet document.
+    fn drone_armed(&self) -> bool {
+        if self.armed.treated_as_armed() {
+            return true;
+        }
+        let path = self.paths.run_dir.join(FLEET_MEMBERS_JSON);
+        read_fresh_from::<serde_json::Value>(&path, "fleet-members", SystemTime::now())
+            .fresh()
+            .as_ref()
+            .and_then(|doc| doc.get("members")?.as_array())
+            .is_some_and(|all| all.iter().any(|m| m["armed"] == true))
+    }
+
+    /// Read the config when the file changed. One that does not parse leaves the
+    /// hotspot on what it runs: a typo must not take the network down.
+    fn reload(&self, hotspot: &mut Hotspot) {
+        let modified = std::fs::metadata(&self.paths.config)
+            .and_then(|m| m.modified())
+            .ok();
+        if hotspot.config_seen == Some(modified) {
+            return;
+        }
+        hotspot.config_seen = Some(modified);
+        match HotspotConfig::load(&self.paths.config) {
+            Ok(config) => hotspot.manager.configure(config),
+            Err(e) => warn!(error = %e, "hotspot_config_invalid_keeping_the_last_one"),
+        }
+    }
+
+    /// Apply the saved settings now, with a new passphrase if one is given, and
+    /// wait for the result. `Err` carries `E_AP_INVALID_CONFIG`,
+    /// `E_AP_APPLY_FAILED` or `E_AP_START_FAILED`; after the last one the loop
+    /// keeps trying.
+    pub async fn apply(&self, passphrase: Option<&str>) -> Result<(), String> {
+        let mut hotspot = self.hotspot.lock().await;
+        if let Some(value) = passphrase {
+            crate::managers::validate_ap_settings(None, Some(value), None)
+                .map_err(|e| format!("E_AP_INVALID_CONFIG: {e}"))?;
+            hotspot
+                .manager
+                .set_passphrase(value)
+                .map_err(|e| format!("E_AP_APPLY_FAILED: {e}"))?;
+        }
+        let deadline = Instant::now() + self.start_budget;
+        loop {
+            let status = self.pass(&mut hotspot).await;
+            let settled = !self.wanted()
+                || status.standing_down
+                || hotspot.manager.keeps_own_wifi()
+                || (hotspot.manager.any_up() && hotspot.manager.all_up());
+            if settled {
+                info!(ssid = %status.ssid, radios = status.radios.len(), "ap_config_applied");
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return if hotspot.manager.any_up() {
+                    Ok(())
+                } else {
+                    Err("E_AP_START_FAILED".to_string())
+                };
+            }
+            tokio::time::sleep(START_POLL).await;
+        }
     }
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
+    SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-/// The operator's setup-AP enable marker (`network.hotspot.enabled`, mirrored
-/// by the installer). While it exists the AP is wanted, so a failed start is
-/// retried every health tick.
-const HOTSPOT_ENABLED_FLAG: &str = "/etc/ados/hotspot-enabled";
-
-/// Re-resolves the AP interface on a manager whose interface is still unset
-/// (the onboard chip was not enumerated yet when the daemon started).
-pub type ApIfaceResolver = Box<dyn Fn(&mut HostapdManager) + Send + Sync>;
-
-fn resolve_live(hostapd: &mut HostapdManager) {
-    hostapd.resolve_interface(&crate::managers::hostapd::configured_ap_interface());
-}
-
-/// Reconciles the setup AP against the single-radio-plus-client-uplink guard.
-pub struct SetupApGuard {
-    /// The live hostapd manager, shared with the daemon + the operator command
-    /// socket so the guard drives the same AP instance (not a parallel owner).
-    hostapd: Arc<Mutex<HostapdManager>>,
-    /// A read-only wifi-client manager used only to probe `is_up()` (the uplink
-    /// manager's "wlan0 is an active client uplink" signal). It queries the live
-    /// system and holds no lock, so it never contends with the router's manager.
-    wifi: WifiClientManager,
-    ieee80211_dir: PathBuf,
-    sidecar_path: PathBuf,
-    ap_was_enabled_flag: PathBuf,
-    hotspot_enabled_flag: PathBuf,
-    resolver: ApIfaceResolver,
-    /// Whether the guard itself stood the AP down. The reconcile only ever
-    /// restores an AP it took down, so the fresh-headless and operator
-    /// join/leave paths are never touched.
-    stood_down: AtomicBool,
-}
-
-impl SetupApGuard {
-    /// Guard with canonical paths.
-    pub fn new(hostapd: Arc<Mutex<HostapdManager>>, wifi: WifiClientManager) -> Self {
-        Self::with_paths(
-            hostapd,
-            wifi,
-            PathBuf::from(IEEE80211_DIR),
-            ados_protocol::paths::ap_guard_json(),
-            crate::paths::ap_was_enabled_flag(),
-            PathBuf::from(HOTSPOT_ENABLED_FLAG),
-        )
-    }
-
-    /// Full constructor (tests inject the phy directory + sidecar + flag paths).
-    pub fn with_paths(
-        hostapd: Arc<Mutex<HostapdManager>>,
-        wifi: WifiClientManager,
-        ieee80211_dir: PathBuf,
-        sidecar_path: PathBuf,
-        ap_was_enabled_flag: PathBuf,
-        hotspot_enabled_flag: PathBuf,
-    ) -> Self {
-        Self {
-            hostapd,
-            wifi,
-            ieee80211_dir,
-            sidecar_path,
-            ap_was_enabled_flag,
-            hotspot_enabled_flag,
-            resolver: Box::new(resolve_live),
-            stood_down: AtomicBool::new(false),
-        }
-    }
-
-    /// Replace the late interface resolver (tests stand in for sysfs).
-    pub fn with_resolver(mut self, resolver: ApIfaceResolver) -> Self {
-        self.resolver = resolver;
-        self
-    }
-
-    /// True while a client-join owns the radio: the wifi-client manager writes
-    /// the `ap-was-enabled` handoff flag when it stops the AP to take `wlan0` for
-    /// a station connection and clears it on `leave`. While the flag is present
-    /// the join/leave path owns AP restoration, so the guard must not race it by
-    /// bringing the AP back up.
-    fn client_join_owns_radio(&self) -> bool {
-        self.ap_was_enabled_flag.exists()
-    }
-
-    /// Compute the live decision (phy count + client-uplink probe) and record it
-    /// to the sidecar. Split out so a caller can inspect the decision in tests.
-    pub async fn evaluate(&self) -> ApGuardDecision {
-        let phys = count_wifi_phys(&self.ieee80211_dir);
-        let client_up = self.wifi.is_up().await;
-        let decision = decide(phys, client_up);
-        self.write_sidecar(&decision);
-        decision
-    }
-
-    fn write_sidecar(&self, d: &ApGuardDecision) {
-        let body = json!({
-            "standing_down": d.stand_down,
-            "reason": d.reason,
-            "wifi_phy_count": d.wifi_phy_count,
-            "client_uplink_active": d.client_uplink_active,
-            "ap_interface": ap_interface(),
-            "updated_ms": now_ms(),
-        });
-        match serde_json::to_vec(&body) {
-            Ok(bytes) => {
-                if let Err(exc) = ados_protocol::sidecar::write_durable(&self.sidecar_path, &bytes)
-                {
-                    warn!(error = %exc, "ap_guard_sidecar_write_failed");
-                }
-            }
-            Err(exc) => warn!(error = %exc, "ap_guard_sidecar_encode_failed"),
-        }
-    }
-
-    /// One reconcile pass. `startup` = the boot-time call, which brings the AP up
-    /// in the non-stand-down case exactly as the daemon did unconditionally
-    /// before this guard existed. Steady-state ticks restore an AP the guard
-    /// itself stood down, and retry an operator-enabled AP that is not running
-    /// (a failed boot start, or an onboard chip that enumerated late), with no
-    /// cap: every tick re-resolves an unset interface and starts again.
-    pub async fn reconcile(&self, startup: bool) {
-        let decision = self.evaluate().await;
-
-        if decision.stand_down {
-            let hostapd = self.hostapd.lock().await;
-            if hostapd.is_running().await {
-                info!(
-                    wifi_phy_count = decision.wifi_phy_count,
-                    ap_interface = ?ap_interface(),
-                    "ap_setup_standdown: sole radio is a client uplink; bringing the setup AP down"
-                );
-                hostapd.stop().await;
-                hostapd.release_ip().await;
-            } else if startup {
-                info!(
-                    wifi_phy_count = decision.wifi_phy_count,
-                    ap_interface = ?ap_interface(),
-                    "ap_setup_standdown: sole radio is a client uplink; leaving the setup AP down"
-                );
-            }
-            drop(hostapd);
-            self.stood_down.store(true, Ordering::SeqCst);
-            return;
-        }
-
-        // The AP is allowed. On startup, bring it up unconditionally (today's
-        // behavior). At steady state, only restore an AP the guard itself stood
-        // down, and only when no client join owns the radio.
-        if startup {
-            let mut hostapd = self.hostapd.lock().await;
-            hostapd.ensure_passphrase();
-            if !hostapd.start().await {
-                let ssid = hostapd.ssid().to_string();
-                warn!(ssid = %ssid, "ap_start_incomplete");
-            }
-        } else if !self.client_join_owns_radio() {
-            let restoring = self.stood_down.load(Ordering::SeqCst);
-            if restoring || self.hotspot_enabled_flag.exists() {
-                let mut hostapd = self.hostapd.lock().await;
-                if !hostapd.is_running().await {
-                    if hostapd.interface().is_empty() {
-                        (self.resolver)(&mut hostapd);
-                    }
-                    hostapd.ensure_passphrase();
-                    if hostapd.start().await {
-                        info!(
-                            ap_interface = %hostapd.interface(),
-                            restoring,
-                            "ap_setup_started: bringing the setup AP up"
-                        );
-                    } else {
-                        let ssid = hostapd.ssid().to_string();
-                        warn!(ssid = %ssid, "ap_start_incomplete_retrying_next_tick");
-                    }
-                }
-            }
-        }
-        self.stood_down.store(false, Ordering::SeqCst);
-    }
 }
 
 #[cfg(test)]

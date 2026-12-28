@@ -8,35 +8,11 @@
 //! by averaging. Every function returns `false`, writing nothing, when `src`
 //! is too short for the frame; `out` is the exact frame-bus frame length.
 
-fn clamp8(v: i32) -> u8 {
-    v.clamp(0, 255) as u8
-}
-
-/// A limited-range BT.601 sample as full-range RGB.
-pub fn rgb_from_limited(y: u8, u: u8, v: u8) -> [u8; 3] {
-    let c = 298 * (i32::from(y) - 16);
-    let d = i32::from(u) - 128;
-    let e = i32::from(v) - 128;
-    [
-        clamp8((c + 409 * e + 128) >> 8),
-        clamp8((c - 100 * d - 208 * e + 128) >> 8),
-        clamp8((c + 516 * d + 128) >> 8),
-    ]
-}
+use crate::yuv::{chroma_to_limited, luma_to_limited, rgb_from_limited};
 
 /// Limited-range luma as full-range gray.
 pub fn gray_from_limited(y: u8) -> u8 {
-    clamp8(((i32::from(y) - 16) * 255 + 109) / 219)
-}
-
-/// Full-range luma as limited range.
-pub fn luma_to_limited(y: u8) -> u8 {
-    (16 + (u32::from(y) * 219 + 127) / 255) as u8
-}
-
-/// A full-range chroma value as limited range.
-pub fn chroma_to_limited(c: u8) -> u8 {
-    ((u32::from(c) * 224 + 128 * 31 + 127) / 255) as u8
+    (((i32::from(y) - 16) * 255 + 109) / 219).clamp(0, 255) as u8
 }
 
 /// Whether `src` holds `h` rows of `row_len` bytes at `stride`.

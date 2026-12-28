@@ -69,6 +69,16 @@ fn armed_drone() -> (tempfile::TempDir, AppState) {
 /// A router with the guard over one native route and a fallback standing in
 /// for the proxy, each counting how often it ran.
 fn guarded_router(state: AppState, hits: Arc<AtomicUsize>) -> Router {
+    guarded_router_with(state, hits, || false)
+}
+
+/// [`guarded_router`] of a ground station whose hotspot drones answer
+/// `hotspot_armed`.
+fn guarded_router_with(
+    state: AppState,
+    hits: Arc<AtomicUsize>,
+    hotspot_armed: fn() -> bool,
+) -> Router {
     let native_hits = Arc::clone(&hits);
     let fallback_hits = hits;
     Router::new()
@@ -91,8 +101,8 @@ fn guarded_router(state: AppState, hits: Arc<AtomicUsize>) -> Router {
         })
         .layer(axum::middleware::from_fn_with_state(
             ArmedGuardState {
-                app: state.clone(),
-                vehicle: VehicleArmed::default(),
+                hotspot_armed,
+                ..ArmedGuardState::new(state.clone(), VehicleArmed::default())
             },
             armed_guard,
         ))
@@ -232,6 +242,50 @@ async fn a_ground_station_refuses_while_the_drone_it_relays_is_armed() {
         let router = guarded_router(state, Arc::clone(&hits));
         let (status, _) = send(router, "PUT", "/api/v1/ground-station/role", "{}").await;
         assert_eq!((status, hits.load(Ordering::SeqCst)), (StatusCode::OK, 1));
+    }
+}
+
+/// Changing the access point can drop every drone on it, so any armed vehicle
+/// this node knows of refuses it, and the override still works.
+#[tokio::test]
+async fn an_access_point_change_is_refused_while_any_vehicle_is_armed() {
+    let ap = "/api/v1/ground-station/network/ap";
+    let radios = r#"{"radios":[{"id":"a","channel":149}]}"#;
+    let forced = r#"{"radios":[{"id":"a","channel":149}],"force":true}"#;
+    let mut own_armed = gs_state(None);
+    own_armed["armed"] = json!(true);
+    own_armed["fc_connected"] = json!(true);
+    let landed = gs_state(Some((true, false)));
+    let on: fn() -> bool = || true;
+    let off: fn() -> bool = || false;
+    for (what, profile, state, hotspot, refused) in [
+        ("own", "drone", json!({"armed": true}), off, true),
+        ("own, on a station", "ground_station", own_armed, off, true),
+        (
+            "relayed",
+            "ground_station",
+            gs_state(Some((true, true))),
+            off,
+            true,
+        ),
+        ("on the hotspot", "ground_station", landed.clone(), on, true),
+        ("none", "ground_station", landed, off, false),
+    ] {
+        let (_dir, app) = state_for_profile(profile);
+        app.state.set_snapshot_for_test(state);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let router = guarded_router_with(app, Arc::clone(&hits), hotspot);
+        let (status, body) = send(router.clone(), "PUT", ap, radios).await;
+        let ran = usize::from(!refused);
+        assert_eq!(status == StatusCode::CONFLICT, refused, "{what}");
+        assert_eq!(body["error"] == "E_ARMED", refused, "{what}");
+        assert_eq!(hits.load(Ordering::SeqCst), ran, "{what}");
+        let (status, _) = send(router, "PUT", ap, forced).await;
+        assert_eq!(
+            (status, hits.load(Ordering::SeqCst)),
+            (StatusCode::OK, ran + 1),
+            "{what}"
+        );
     }
 }
 
@@ -687,7 +741,7 @@ fn guard_verdict_per_unit() {
             "ados-batman",
             "ados-crsf",
             "ados-dnsmasq-gs",
-            "ados-hostapd",
+            "ados-hostapd@",
             "ados-input",
             "ados-mavlink",
             "ados-mediamtx-gs",
@@ -727,7 +781,7 @@ fn the_guarded_set_covers_each_link_dropping_action() {
         ("PUT", "/api/wfb/tx-power"),
         ("PUT", "/api/v1/ground-station/wfb"),
         ("DELETE", "/api/v1/ground-station/wfb/pair"),
-        ("DELETE", "/api/v1/ground-station/wfb/pair/drone-1"),
+        ("DELETE", "/api/v1/ground-station/fleet/members/drone-1"),
         ("POST", "/api/v1/ground-station/factory-reset"),
         ("POST", "/api/v1/setup/profile"),
         ("POST", "/api/params/FRAME_CLASS"),

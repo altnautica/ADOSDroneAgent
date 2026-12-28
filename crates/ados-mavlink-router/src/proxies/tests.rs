@@ -85,7 +85,7 @@ fn at(peer: std::net::IpAddr) -> Arrival {
     Arrival {
         peer: Some(peer),
         local: lifeline_local(&peer.to_string()),
-        on_lifeline_link: false,
+        lifeline_link: None,
     }
 }
 
@@ -377,7 +377,11 @@ const LAN: CallerClass = CallerClass::OperatorLan;
 #[test]
 fn unpaired_refuses_a_caller_that_is_not_on_box_or_a_lifeline() {
     let (_d, auth) = unpaired_auth(true);
-    for caller in [CallerClass::Remote, CallerClass::OperatorLan] {
+    for caller in [
+        CallerClass::Remote,
+        CallerClass::OperatorLan,
+        CallerClass::FleetHotspot,
+    ] {
         let (admit, access) = auth.should_admit(caller, None, &[]);
         assert!(!admit, "{caller:?} must be refused while unpaired");
         assert_eq!(access, Access::Unauthorized);

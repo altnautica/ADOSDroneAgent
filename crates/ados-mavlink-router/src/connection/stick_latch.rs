@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use ados_protocol::aux_mux::DroneAddress;
 use ados_protocol::ipc::IpcPeer;
 use ados_protocol::mavlink::{msg_id, payload, Frames};
 
@@ -35,6 +36,9 @@ pub struct Caller {
     /// This node's own services produced the bytes (the router, the control
     /// front, the pilot), so the agent's signing key speaks for them.
     pub node: bool,
+    /// The drone of the fleet the client named, which everything it sends is
+    /// for.
+    pub drone: Option<DroneAddress>,
 }
 
 impl Caller {
@@ -44,6 +48,7 @@ impl Caller {
             origin: ClientOrigin::Trusted,
             link: None,
             node: true,
+            drone: None,
         }
     }
 
@@ -59,6 +64,7 @@ impl Caller {
             origin: ClientOrigin::from_ipc_peer(peer),
             link: Some(LinkId::Ipc(peer.conn)),
             node: service && !peer.off_box_source && !peer.plugin_relay,
+            drone: None,
         }
     }
 }
@@ -69,6 +75,7 @@ impl From<ClientOrigin> for Caller {
             origin,
             link: None,
             node: false,
+            drone: None,
         }
     }
 }
@@ -79,16 +86,26 @@ impl From<(ClientOrigin, LinkId)> for Caller {
             origin,
             link: Some(link),
             node: false,
+            drone: None,
         }
     }
+}
+
+/// The aircraft a stick frame is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Vehicle {
+    /// This node's own flight controller, whatever id a client writes.
+    Local,
+    /// A drone of the fleet.
+    Drone(DroneAddress),
+    /// A system id no one drone of the fleet is known by.
+    System(u8),
 }
 
 /// Who holds one vehicle's sticks.
 #[derive(Debug, Clone, Copy)]
 struct Holder {
-    /// The system id the sticks are addressed to; `None` for the local
-    /// flight controller, whatever id a client writes.
-    vehicle: Option<u8>,
+    vehicle: Vehicle,
     link: Option<LinkId>,
     heard_at: Instant,
 }
@@ -108,14 +125,14 @@ pub(crate) struct StickLatch {
 
 impl StickLatch {
     /// The bytes of `link`'s write that may go on: `data` without the stick
-    /// frames for a vehicle another connection holds. `local` when they go to
-    /// this node's own flight controller. Bytes that are not whole frames
-    /// pass untouched.
+    /// frames for a vehicle another connection holds. `vehicle` says which one a
+    /// frame that names a system id is for. Bytes that are not whole frames pass
+    /// untouched.
     pub(super) fn admit<'a>(
         &self,
         data: &'a [u8],
         link: Option<LinkId>,
-        local: bool,
+        vehicle: impl Fn(u8) -> Vehicle,
         now: Instant,
     ) -> Cow<'a, [u8]> {
         if !Frames::new(data).any(|f| stick_target(f).is_some()) {
@@ -126,7 +143,7 @@ impl StickLatch {
         let mut frames = Frames::new(data);
         for frame in frames.by_ref() {
             match stick_target(frame) {
-                Some(t) if !self.hold((!local).then_some(t), link, now) => dropped += 1,
+                Some(t) if !self.hold(vehicle(t), link, now) => dropped += 1,
                 _ => kept.extend_from_slice(frame),
             }
         }
@@ -144,7 +161,7 @@ impl StickLatch {
     }
 
     /// `link` sends sticks to `vehicle` at `now`: whether it holds them.
-    fn hold(&self, vehicle: Option<u8>, link: Option<LinkId>, now: Instant) -> bool {
+    fn hold(&self, vehicle: Vehicle, link: Option<LinkId>, now: Instant) -> bool {
         let mut holders = locked(&self.holders);
         holders.retain(|h| h.live(now));
         match holders.iter_mut().find(|h| h.vehicle == vehicle) {
@@ -170,16 +187,24 @@ impl StickLatch {
         self.dropped.load(Ordering::Relaxed)
     }
 
-    /// The connections holding sticks at `now`: `{"link", "system"}` each,
-    /// `system` null for the local flight controller.
+    /// The connections holding sticks at `now`: `{"link", "slot", "system"}`
+    /// each. `slot` is the drone's fleet slot, `system` the id of an aircraft
+    /// that is known by nothing else, and both are null for the local flight
+    /// controller.
     fn holders(&self, now: Instant) -> serde_json::Value {
         locked(&self.holders)
             .iter()
             .filter(|h| h.live(now))
             .map(|h| {
+                let (slot, system) = match h.vehicle {
+                    Vehicle::Local => (None, None),
+                    Vehicle::Drone(d) => (Some(d.slot), None),
+                    Vehicle::System(id) => (None, Some(id)),
+                };
                 serde_json::json!({
                     "link": h.link.map_or_else(|| "router".to_owned(), LinkId::label),
-                    "system": h.vehicle,
+                    "slot": slot,
+                    "system": system,
                 })
             })
             .collect()
@@ -221,6 +246,10 @@ mod tests {
     const A: Option<LinkId> = Some(LinkId::Ws(1));
     const B: Option<LinkId> = Some(LinkId::Ws(2));
 
+    fn own(_: u8) -> Vehicle {
+        Vehicle::Local
+    }
+
     fn frame(m: MavMessage) -> Vec<u8> {
         let gcs = MavHeader {
             system_id: 255,
@@ -254,23 +283,23 @@ mod tests {
         let t0 = Instant::now();
         let at = |ms| t0 + Duration::from_millis(ms);
         let s = sticks(1);
-        assert_eq!(&*l.admit(&s, A, true, at(0)), &s[..]);
-        assert!(l.admit(&s, B, true, at(20)).is_empty());
+        assert_eq!(&*l.admit(&s, A, own, at(0)), &s[..]);
+        assert!(l.admit(&s, B, own, at(20)).is_empty());
         // Any stick message and any address: one local flight controller.
-        assert!(l.admit(&rc_override(0), B, true, at(40)).is_empty());
+        assert!(l.admit(&rc_override(0), B, own, at(40)).is_empty());
         assert_eq!(l.dropped(), 2);
         assert_eq!(
             l.holders(at(40)),
-            serde_json::json!([{"link": "ws-1", "system": null}])
+            serde_json::json!([{"link": "ws-1", "slot": null, "system": null}])
         );
-        assert_eq!(&*l.admit(&s, A, true, at(900)), &s[..]);
+        assert_eq!(&*l.admit(&s, A, own, at(900)), &s[..]);
         assert!(
-            l.admit(&s, B, true, at(1899)).is_empty(),
+            l.admit(&s, B, own, at(1899)).is_empty(),
             "the holder's own frames keep it, the other's do not end it"
         );
         assert_eq!(l.holders(at(1900)), serde_json::json!([]));
-        assert_eq!(&*l.admit(&s, B, true, at(1900)), &s[..]);
-        assert!(l.admit(&s, A, true, at(1920)).is_empty());
+        assert_eq!(&*l.admit(&s, B, own, at(1900)), &s[..]);
+        assert!(l.admit(&s, A, own, at(1920)).is_empty());
     }
 
     #[test]
@@ -278,17 +307,28 @@ mod tests {
         let l = StickLatch::default();
         let now = Instant::now();
         let (one, two) = (sticks(1), sticks(2));
-        assert_eq!(&*l.admit(&one, A, false, now), &one[..]);
-        assert_eq!(&*l.admit(&two, B, false, now), &two[..]);
-        assert!(l.admit(&rc_override(2), A, false, now).is_empty());
-        assert!(l.admit(&one, B, false, now).is_empty());
+        assert_eq!(&*l.admit(&one, A, Vehicle::System, now), &one[..]);
+        assert_eq!(&*l.admit(&two, B, Vehicle::System, now), &two[..]);
+        assert!(l.admit(&rc_override(2), A, Vehicle::System, now).is_empty());
+        assert!(l.admit(&one, B, Vehicle::System, now).is_empty());
+    }
+
+    #[test]
+    fn two_drones_on_one_id_have_a_holder_each() {
+        let l = StickLatch::default();
+        let now = Instant::now();
+        let s = sticks(1);
+        let drone = |slot| move |_| Vehicle::Drone(DroneAddress::new(slot, "drone-0001"));
+        assert_eq!(&*l.admit(&s, A, drone(1), now), &s[..]);
+        assert_eq!(&*l.admit(&s, B, drone(2), now), &s[..]);
+        assert!(l.admit(&s, B, drone(1), now).is_empty());
     }
 
     #[test]
     fn a_dropped_stick_frame_takes_nothing_else_with_it() {
         let l = StickLatch::default();
         let now = Instant::now();
-        l.admit(&sticks(1), A, true, now);
+        l.admit(&sticks(1), A, own, now);
         let heartbeat = frame(MavMessage::HEARTBEAT(HEARTBEAT_DATA::default()));
         let mut write = heartbeat.clone();
         write.extend(sticks(1));
@@ -297,11 +337,8 @@ mod tests {
         let mut want = heartbeat.clone();
         want.extend(&heartbeat);
         want.extend([0xFD, 0x01]);
-        assert_eq!(&*l.admit(&write, B, true, now), &want[..]);
+        assert_eq!(&*l.admit(&write, B, own, now), &want[..]);
         // Bytes with no stick frame are never touched.
-        assert!(matches!(
-            l.admit(&heartbeat, B, true, now),
-            Cow::Borrowed(_)
-        ));
+        assert!(matches!(l.admit(&heartbeat, B, own, now), Cow::Borrowed(_)));
     }
 }

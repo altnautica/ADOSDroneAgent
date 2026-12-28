@@ -42,7 +42,7 @@ pub(super) async fn run(shutdown: Shutdown, state: Arc<Mutex<ReceiverState>>, li
     // The forwarder with the drone link it captures.
     let mut forwarder: Option<(u32, Forwarder)> = None;
     loop {
-        let link = crate::fleet_hero::served_video_link_id();
+        let link = crate::selection::shown_video_link().map(|(_, link)| link);
         if let Some((on, mut running)) = forwarder.take() {
             if running.state(Instant::now()) == ForwarderState::Exited {
                 tracing::warn!("wfb_receiver_local_forwarder_exited_respawning");

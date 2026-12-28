@@ -12,6 +12,8 @@
 //!   idempotent — it returns the live `api_key` unchanged and does not rewrite
 //!   or rotate: rotating on re-claim would silently lock out every client
 //!   already holding the key. A key change is an explicit unpair-then-claim.
+//! - **pair with**: the supervisor writes the same object once a ground station
+//!   has registered this node over its hotspot, with the key the node gave it.
 //! - **unpair**: write an empty object `{}`.
 //!
 //! Both writes are atomic (temp sibling + fsync + rename) and 0600.
@@ -28,6 +30,7 @@ use std::path::Path;
 mod claim;
 
 pub use claim::claim;
+pub use claim::pair_with;
 pub use claim::ClaimError;
 pub use claim::ClaimOutcome;
 
@@ -201,8 +204,14 @@ pub fn generate_api_key() -> Result<String, getrandom::Error> {
 /// removed too: the next ground station's offer must be accepted, and the
 /// previous holder's relay tickets must stop verifying.
 pub fn unpair(path: &Path, relay_secret: &Path) -> std::io::Result<()> {
-    ados_protocol::sidecar::write_atomic(path, b"{}", 0o600)?;
+    clear(path)?;
     remove_relay_secret(relay_secret)
+}
+
+/// Clear the pairing alone. For a node whose relay secret belongs to another
+/// ground station than the one it is paired to.
+pub fn clear(path: &Path) -> std::io::Result<()> {
+    ados_protocol::sidecar::write_atomic(path, b"{}", 0o600)
 }
 
 /// Remove the relay peer secret. Absent is success.

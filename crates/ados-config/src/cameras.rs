@@ -24,6 +24,8 @@ use serde_norway::{Mapping, Value};
 
 use crate::camera_source::{check_network_url, is_network_url};
 
+mod ribbon;
+
 /// The source scheme naming a camera the vision engine owns.
 pub const FRAMEBUS_SCHEME: &str = "framebus://";
 
@@ -110,7 +112,8 @@ fn default_fps() -> u32 {
 pub struct CaptureCamera {
     #[serde(default = "default_id")]
     pub id: String,
-    /// A V4L2 device path (`/dev/video0`) or an `rtsp://` URL.
+    /// A V4L2 device path (`/dev/video0`), an `rtsp://` URL, or a Raspberry Pi
+    /// ribbon camera (`csi` for camera 0, `csi:<n>` for camera `n`).
     #[serde(default = "default_source")]
     pub source: String,
     #[serde(default)]
@@ -135,6 +138,13 @@ pub struct CaptureCamera {
     /// Sensor gain control value written to the driver; absent leaves it.
     #[serde(default)]
     pub gain: Option<f32>,
+    /// The picture is turned this many degrees clockwise.
+    #[serde(default)]
+    pub rotation: u32,
+    #[serde(default)]
+    pub hflip: bool,
+    #[serde(default)]
+    pub vflip: bool,
     #[serde(default)]
     pub trigger: CameraTrigger,
     /// The hub trigger output wired to this camera. Absent is the entry's index
@@ -232,6 +242,16 @@ pub struct CameraEntries {
     pub invalid: Vec<InvalidCamera>,
 }
 
+impl CameraEntries {
+    /// The transport primary: the entry whose role is `primary`, else the first.
+    pub fn primary(&self) -> Option<&CaptureCamera> {
+        let all = || self.valid.iter().map(|(_, _, c)| c);
+        all()
+            .find(|c| c.role.as_deref() == Some("primary"))
+            .or_else(|| all().next())
+    }
+}
+
 /// Invalid entries already warned about, so a config re-read on every
 /// request logs each problem once.
 static WARNED: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashSet<String>>> =
@@ -239,12 +259,16 @@ static WARNED: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashSet<
 
 /// Validate the `cameras[]` list in `text` entry by entry. One bad entry is
 /// skipped (and warned about once) without taking the others down; a
-/// missing list, or a document that does not parse, has no entries.
+/// missing list, or a document that does not parse, has no entries. A captured
+/// ribbon camera listed as the primary is completed from `video.camera`
+/// ([`ribbon`]).
 pub fn camera_entries(text: &str) -> CameraEntries {
     #[derive(Default, Deserialize)]
     struct Raw {
         #[serde(default)]
         cameras: Option<Value>,
+        #[serde(default)]
+        video: Option<Value>,
     }
     let raw: Raw = crate::yaml_or_default(text, "cameras");
     let mut out = CameraEntries::default();
@@ -256,7 +280,15 @@ pub fn camera_entries(text: &str) -> CameraEntries {
             return out;
         }
     };
-    for (index, entry) in list.into_iter().enumerate() {
+    let primary = list
+        .iter()
+        .position(|e| e.get("role").and_then(Value::as_str) == Some("primary"))
+        .unwrap_or(0);
+    let single = raw.video.as_ref().and_then(|v| v.get("camera"));
+    for (index, mut entry) in list.into_iter().enumerate() {
+        if index == primary {
+            entry = ribbon::complete(entry, single);
+        }
         match check_entry(&entry) {
             Ok(mut c) => {
                 c.trigger_channel = c.trigger_channel.or_else(|| u8::try_from(index).ok());
@@ -319,20 +351,20 @@ fn camera_list(text: &str) -> Vec<CaptureCamera> {
         .collect()
 }
 
-/// The enabled `capture: true` entries of the `cameras[]` list in `text`, each
+/// The entries the vision engine owns ([`CaptureCamera::engine_captures`]) of the `cameras[]` list in `text`, each
 /// with its trigger channel resolved. A missing or malformed list is empty.
 pub fn capture_cameras_from(text: &str) -> Vec<CaptureCamera> {
     camera_list(text)
         .into_iter()
-        .filter(|c| c.capture && c.enabled)
+        .filter(CaptureCamera::engine_captures)
         .collect()
 }
 
 /// What the `cameras[]` list asks the node to run, for the service gates.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DeclaredCameras {
-    /// Enabled `capture: true` entries: the vision engine must run, and the
-    /// video pipeline encodes them from the frame bus.
+    /// Entries the vision engine owns: it must run, and the video pipeline
+    /// encodes them from the frame bus.
     pub captured: usize,
     /// An enabled, not captured entry with a network URL source: the video
     /// pipeline pulls it with no local camera node present.
@@ -343,7 +375,7 @@ pub struct DeclaredCameras {
 pub fn declared_cameras_from(text: &str) -> DeclaredCameras {
     let mut out = DeclaredCameras::default();
     for c in camera_list(text).into_iter().filter(|c| c.enabled) {
-        if c.capture {
+        if c.engine_captures() {
             out.captured += 1;
         } else {
             out.network |= is_network_url(&c.source);

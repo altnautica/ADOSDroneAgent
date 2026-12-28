@@ -37,6 +37,7 @@ use tokio::sync::Mutex;
 
 use crate::aux_mux::{self, AuxChannel};
 use crate::commands::AuxCommand;
+use crate::radio_groups::{Addressee, UplinkPorts};
 
 /// Bound on one aux command-socket round trip.
 ///
@@ -88,8 +89,11 @@ enum Route {
     /// pair on demand and replies with its transmit port. The drone side.
     Radio(PathBuf),
     /// A fixed loopback port that an already running `wfb_tx` listens on. The
-    /// ground station side, which has no aux command socket.
+    /// ground station's provisional uplink, which has no aux command socket.
     Direct(u16),
+    /// The aux transmitters of a ground station's radio groups: the ports are
+    /// looked up on every send, since a drone can change group between two.
+    Uplink(UplinkPorts),
 }
 
 /// A producer's handle on the auxiliary application stream.
@@ -109,6 +113,9 @@ pub struct AuxEgress {
     /// serialises sends; the open handshake deliberately runs outside it so a
     /// hung radio stalls only its own caller.
     conn: Mutex<Option<UdpSocket>>,
+    /// The uplink route's connected sockets, one per port sent to. Connected,
+    /// so a group whose transmitter is down is an error and not a silent loss.
+    links: Mutex<Vec<(u16, UdpSocket)>>,
 }
 
 impl AuxEgress {
@@ -124,6 +131,7 @@ impl AuxEgress {
             route: Route::Radio(cmd_sock.into()),
             request_timeout,
             conn: Mutex::new(None),
+            links: Mutex::default(),
         }
     }
 
@@ -140,6 +148,7 @@ impl AuxEgress {
             route: Route::Direct(port),
             request_timeout: AUX_REQUEST_TIMEOUT,
             conn: Mutex::new(Some(sock)),
+            links: Mutex::default(),
         }
     }
 
@@ -171,12 +180,25 @@ impl AuxEgress {
             route: Route::Direct(target_port),
             request_timeout: AUX_REQUEST_TIMEOUT,
             conn: Mutex::new(None),
+            links: Mutex::default(),
+        }
+    }
+
+    /// A ground station's uplink to its fleet, over whichever radio group each
+    /// drone is on. No I/O here; every send looks the ports up and opens what
+    /// it needs, so a transmitter that restarted is picked up by the next one.
+    pub fn uplink(ports: UplinkPorts) -> Self {
+        Self {
+            route: Route::Uplink(ports),
+            request_timeout: AUX_REQUEST_TIMEOUT,
+            conn: Mutex::new(None),
+            links: Mutex::default(),
         }
     }
 
     /// Whether the egress socket is currently held open by this client.
     pub async fn is_open(&self) -> bool {
-        self.conn.lock().await.is_some()
+        self.conn.lock().await.is_some() || !self.links.lock().await.is_empty()
     }
 
     /// One newline-JSON request/response round trip, bounded by the configured
@@ -286,14 +308,11 @@ impl AuxEgress {
         let tx_port = match &self.route {
             Route::Direct(port) => *port,
             Route::Radio(_) => self.open_radio_pair().await?,
+            // Opened per port, by the send that needs it.
+            Route::Uplink(_) => return Ok(()),
         };
 
-        let sock = UdpSocket::bind("127.0.0.1:0")
-            .await
-            .map_err(|e| AuxEgressError::Unavailable(e.to_string()))?;
-        sock.connect(("127.0.0.1", tx_port))
-            .await
-            .map_err(|e| AuxEgressError::Unavailable(e.to_string()))?;
+        let sock = connect_loopback(tx_port).await?;
         let mut guard = self.conn.lock().await;
         if guard.is_none() {
             *guard = Some(sock);
@@ -350,9 +369,26 @@ impl AuxEgress {
     /// that only ever emits oversized frames never brings the radio pair up.
     /// `Ok` means the datagram entered the kernel — see the module note on what
     /// that does not prove.
+    ///
+    /// On a ground station's uplink it goes to the whole fleet, on every radio
+    /// group; [`send_to`](Self::send_to) names one drone.
     pub async fn send(&self, channel: AuxChannel, payload: &[u8]) -> Result<(), AuxEgressError> {
+        self.send_to(Addressee::Fleet, channel, payload).await
+    }
+
+    /// [`send`](Self::send) on the radio group `to` is on. Only a ground
+    /// station's uplink has groups; every other route has one way out.
+    pub async fn send_to(
+        &self,
+        to: Addressee<'_>,
+        channel: AuxChannel,
+        payload: &[u8],
+    ) -> Result<(), AuxEgressError> {
         let frame =
             aux_mux::encode(channel, payload).ok_or(AuxEgressError::TooLarge(payload.len()))?;
+        if let Route::Uplink(ports) = &self.route {
+            return self.send_on_groups(&ports.aux(to), &frame).await;
+        }
         // `ensure_open` installs its socket under the same lock a write takes,
         // so it cannot be called with that lock held. That leaves a window in
         // which a SIBLING call's failed write nulls the socket between our open
@@ -368,6 +404,53 @@ impl AuxEgress {
             .await?
             .ok_or_else(|| AuxEgressError::Unavailable("socket closed".into()))
     }
+
+    /// Hand `frame` to the transmitter on each of `ports`. An error only when
+    /// none took it: a group that is down does not fail a send that reached
+    /// another one.
+    async fn send_on_groups(&self, ports: &[u16], frame: &[u8]) -> Result<(), AuxEgressError> {
+        let mut links = self.links.lock().await;
+        let mut sent = false;
+        let mut failed = None;
+        for &port in ports {
+            let open = links.iter().position(|(p, _)| *p == port);
+            let at = match open {
+                Some(at) => at,
+                None => match connect_loopback(port).await {
+                    Ok(sock) => {
+                        links.push((port, sock));
+                        links.len() - 1
+                    }
+                    Err(e) => {
+                        failed = Some(e);
+                        continue;
+                    }
+                },
+            };
+            match links[at].1.send(frame).await {
+                Ok(_) => sent = true,
+                Err(e) => {
+                    // The next send opens it again.
+                    links.swap_remove(at);
+                    failed = Some(AuxEgressError::Send(e.to_string()));
+                }
+            }
+        }
+        match failed {
+            Some(e) if !sent => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A socket that sends to loopback `port` and hears when nothing listens there.
+async fn connect_loopback(port: u16) -> Result<UdpSocket, AuxEgressError> {
+    let unavailable = |e: std::io::Error| AuxEgressError::Unavailable(e.to_string());
+    let sock = UdpSocket::bind("127.0.0.1:0").await.map_err(unavailable)?;
+    sock.connect(("127.0.0.1", port))
+        .await
+        .map_err(unavailable)?;
+    Ok(sock)
 }
 
 #[cfg(test)]
@@ -416,6 +499,65 @@ mod tests {
                     .await;
             }
         })
+    }
+
+    /// Two groups: a frame for one drone goes out on its group alone, one for
+    /// the fleet on both, and a group that is down does not fail the other.
+    #[tokio::test]
+    async fn an_uplink_send_follows_the_drone_s_group() {
+        use crate::radio_groups::{GroupDrone, RadioGroupStatus, RadioGroupsDoc};
+        let g1 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let g2 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let ports = UplinkPorts::live(1, 1);
+        let group = |id: &str, sock: &UdpSocket, slot: u8| RadioGroupStatus {
+            id: id.into(),
+            aux_port: sock.local_addr().unwrap().port(),
+            drones: vec![GroupDrone {
+                slot,
+                device_id: format!("drone-{slot:04}"),
+                mcs: None,
+            }],
+            ..Default::default()
+        };
+        ports.publish(RadioGroupsDoc {
+            groups: vec![group("g1", &g1, 1), group("g2", &g2, 2)],
+            ..Default::default()
+        });
+        let egress = AuxEgress::uplink(ports);
+        let heard = |sock: &UdpSocket| {
+            let mut buf = [0u8; 64];
+            let n = sock.try_recv(&mut buf).ok()?;
+            Some(aux_mux::decode(&buf[..n]).unwrap().1.to_vec())
+        };
+        let ready = || tokio::time::sleep(Duration::from_millis(20));
+
+        egress
+            .send_to(Addressee::Slot(2), AuxChannel::Pilot, b"two")
+            .await
+            .unwrap();
+        ready().await;
+        assert_eq!((heard(&g1), heard(&g2)), (None, Some(b"two".to_vec())));
+
+        egress.send(AuxChannel::Pilot, b"all").await.unwrap();
+        ready().await;
+        assert_eq!(heard(&g1), Some(b"all".to_vec()));
+        assert_eq!(heard(&g2), Some(b"all".to_vec()));
+
+        drop(g1);
+        for _ in 0..4 {
+            egress.send(AuxChannel::Pilot, b"left").await.unwrap();
+            ready().await;
+        }
+        assert_eq!(heard(&g2), Some(b"left".to_vec()));
+        let mut failed = false;
+        for _ in 0..4 {
+            failed |= egress
+                .send_to(Addressee::Device("drone-0001"), AuxChannel::Pilot, b"one")
+                .await
+                .is_err();
+            ready().await;
+        }
+        assert!(failed, "a drone whose group is down is not reached");
     }
 
     #[tokio::test]

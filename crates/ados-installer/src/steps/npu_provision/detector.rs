@@ -14,10 +14,12 @@ use serde_norway::Value as Yaml;
 /// config, with the `auto` backend, so a `.rknn` variant built for the board's
 /// RKNN platform wins and a platform the registry has no `.rknn` file for takes
 /// the ONNX variant instead of coming up with no detector. `identity` names
-/// the SoC of a board the profiles do not list.
+/// the SoC of a board the profiles do not list. A Hailo accelerator is left out:
+/// its detector comes with its own packages ([`super::hailo`]), and this pick is
+/// what runs without one.
 fn model_env(config: &Path, board: &BoardFingerprint, identity: &str) -> Result<ModelEnv, String> {
     let board = serde_json::to_value(board).map_err(|e| e.to_string())?;
-    let mut env = ModelEnv::for_board(config, &board, &ados_protocol::paths::etc_dir());
+    let mut env = ModelEnv::for_board(config, &board, &ados_protocol::paths::etc_dir(), false);
     env.backend = "auto".to_string();
     if env.platform().is_none() {
         env.board = Some(identity.to_string());

@@ -4,7 +4,7 @@
 //! `stats_reader_loop` runs once per video receiver. It reads `wfb_rx` stdout
 //! line-by-line, feeds the link monitor, and updates the shared counter, the
 //! slot's LinkStats and the stdout-liveness stamp on every parsed line. The
-//! reader of the served slot also publishes the ground sidecar, the store event
+//! reader of the shown drone also publishes the ground sidecar, the store event
 //! and the metric samples whenever the snapshot they describe has moved (or the
 //! re-assert interval is up, so an unchanged link can never age into reading as
 //! stale). `zombie_watchdog` terminates the data RX when its per-second stats
@@ -27,9 +27,10 @@ use ados_protocol::logd::emitter::IngestEmitter;
 use ados_protocol::wfb_status::LinkState;
 use ados_radio::adapter::AdapterPlan;
 
+use crate::groups::{AirReader, GroupLane};
 use crate::watchdog::{Clock, SharedRxHealth, RX_HEALTH_SILENCE_THRESHOLD_S};
 
-use super::adapter_stats::AdapterStatsTracker;
+use super::adapter_stats::{insert_body, AdapterStatsTracker};
 use super::args::RX_HEALTH_POLL_INTERVAL_S;
 use super::links::SlotLinks;
 use super::seams::{DataRxHandle, SharedValidCounter};
@@ -153,6 +154,8 @@ impl PublishGate {
 /// What every stats reader of one generation shares: the counters it feeds and
 /// the facts the sidecar carries beside the link block.
 pub struct StatsContext {
+    /// The radio group the generation runs.
+    pub lane: GroupLane,
     /// Valid decodes of every video receiver: proof that the radio sits on the
     /// fleet's channel, whichever drone is heard.
     pub counter: SharedValidCounter,
@@ -173,16 +176,16 @@ pub struct StatsContext {
     /// Receivers respawned in place after they exited.
     pub child_restarts: Arc<AtomicU32>,
     pub ingest: IngestEmitter,
-    pub fanout: crate::fanout::FanoutCounters,
     pub aux: crate::aux_consumer::AuxCounters,
 }
 
 /// Read the stdout of `slot`'s video receiver line-by-line: feed the link
 /// monitor and the per-adapter tracker, save the epoch of every session it
 /// accepts, and update the shared counter, the slot's LinkStats and the
-/// stdout-liveness stamp. While `slot` is the served one, write the ground
-/// `wfb-stats.json` sidecar when the snapshot moves. Ends on EOF (process
-/// death) or task abort.
+/// stdout-liveness stamp. While `slot` is the one its group reports by, hand on
+/// the adapter figures; while it is the station's shown drone too, write the
+/// ground `wfb-stats.json` sidecar when the snapshot moves. Ends on EOF
+/// (process death) or task abort.
 pub async fn stats_reader_loop(
     stdout: tokio::process::ChildStdout,
     slot: u8,
@@ -193,6 +196,7 @@ pub async fn stats_reader_loop(
     let mut lines = ados_proc::lines::BoundedLines::new(stdout);
     let mut mon = LinkQualityMonitor::new();
     let mut adapters = AdapterStatsTracker::new(&ctx.plan);
+    let mut air = AirReader::new(ctx.lane.air());
     // Last successfully-read live channel; seeded to the operating channel so a
     // momentary `iw info` failure keeps reporting the last-known live value.
     let mut last_live_channel = ctx.channel;
@@ -207,19 +211,26 @@ pub async fn stats_reader_loop(
         }
         epochs.on_stats_line(line).await;
         adapters.feed_line(line);
+        air.feed_line(line);
         let Some(snap) = mon.feed_line(line, &now_iso()) else {
             continue;
         };
         // Per-interval valid-decode count feeds the cumulative counter the
         // watchdog/acquirer poll.
         ctx.counter.add(snap.packets_received);
-        // Everything below describes the served drone's link.
+        // Everything below describes the link its group reports by.
         let Some(served) = ctx
             .links
             .record(slot, snap.clone(), std::time::Instant::now())
         else {
             continue;
         };
+        let mut body = adapters.body();
+        body.adapters = ctx.lane.exchange_reports(body.adapters);
+        // One drone's link is published for the whole station.
+        if !served.shown {
+            continue;
+        }
         // Decoding valid video on the current channel is the received-side proof
         // of a link, and a lock even when no sweep ran. `wfb_rx` prints a PKT
         // line every second even when it hears nothing, so producing stats lines
@@ -259,7 +270,7 @@ pub async fn stats_reader_loop(
             ctx.health.silent_seconds().await,
             snap.bitrate_kbps as f64 * 1000.0 / 8.0,
         );
-        adapters.insert_into(&mut payload);
+        insert_body(&mut payload, &body);
         if let Some(obj) = payload.as_object_mut() {
             // Which drone the link block describes.
             obj.insert("slot".to_string(), served.slot.into());
@@ -268,16 +279,13 @@ pub async fn stats_reader_loop(
                 "rx_child_restarts".to_string(),
                 ctx.child_restarts.load(Ordering::SeqCst).into(),
             );
-            // The cumulative fan-out totals, so the video-pipeline harness can
-            // attribute the fan-out hop (decoded packets climbing but
-            // `fanout_forwarded` flat isolates the fault to the fan-out; both
-            // climbing but the media server's bytesReceived flat isolates it to
-            // the media ingest).
-            obj.insert(
-                "fanout_forwarded".to_string(),
-                ctx.fanout.forwarded().into(),
-            );
-            obj.insert("fanout_drops".to_string(), ctx.fanout.drops().into());
+            // Every radio group, when there is more than the one the fields
+            // above describe.
+            if ctx.lane.one_of_several() {
+                if let Ok(v) = serde_json::to_value(ctx.lane.board().doc().groups) {
+                    obj.insert("radio_groups".to_string(), v);
+                }
+            }
             // The auxiliary application lane's full tally, under one key. The
             // video counters above describe the video decoder; these describe
             // the separate lane carrying the drone's MAVLink, so a healthy video

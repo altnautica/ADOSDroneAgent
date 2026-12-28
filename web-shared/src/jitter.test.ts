@@ -34,6 +34,9 @@ const counters = (over: Partial<InboundVideoCounters> = {}): InboundVideoCounter
   jitter: 0,
   freezeCount: 0,
   decoderImplementation: null,
+  codec: null,
+  frameWidth: 0,
+  frameHeight: 0,
   ...over,
 });
 

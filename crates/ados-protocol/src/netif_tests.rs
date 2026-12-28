@@ -8,6 +8,7 @@ fn ifaces(pairs: &[(&str, &str)]) -> Vec<WirelessIface> {
         .map(|(n, d)| WirelessIface {
             name: (*n).to_string(),
             driver: (*d).to_string(),
+            ..WirelessIface::default()
         })
         .collect()
 }
@@ -62,54 +63,45 @@ fn usb_ids_are_read_from_the_parent_device_node() {
 /// The bug itself: the same two devices under both name orderings must
 /// yield the same answer. Measured on the bench across three reboots.
 #[test]
-fn the_choice_survives_the_names_racing() {
+fn the_station_survives_the_names_racing() {
     let onboard_first = ifaces(&[("wlan0", "brcmfmac"), ("wlan1", "rtl88x2eu")]);
     let radio_first = ifaces(&[("wlan0", "rtl88x2eu"), ("wlan1", "brcmfmac")]);
-
+    let station = |list| choose_station_interface(list, None, &[]);
+    assert_eq!(station(&onboard_first).as_deref(), Some("wlan0"));
     assert_eq!(
-        choose_ap_interface(&onboard_first, "", None).unwrap(),
-        "wlan0"
+        station(&radio_first).as_deref(),
+        Some("wlan1"),
+        "when the radio takes the wlan0 name a join must follow the onboard chip"
     );
-    assert_eq!(
-        choose_ap_interface(&radio_first, "", None).unwrap(),
-        "wlan1",
-        "when the radio takes the wlan0 name the AP must follow the onboard chip"
-    );
+    assert_eq!(station(&ifaces(&[("wlan0", "rtl88x2eu")])), None);
 }
 
 #[test]
-fn the_radios_own_verdict_overrides_classification() {
-    // Even if the driver were misclassified, the interface the radio says
-    // it took is refused. Belt and braces, because the cost of being wrong
-    // is taking down the aircraft's link.
-    let list = ifaces(&[("wlan0", "brcmfmac"), ("wlan1", "brcmfmac")]);
+fn a_join_leaves_the_flight_radio_and_the_hotspot_alone_when_it_can() {
+    // Even if the driver were misclassified, the interface the radio says it
+    // took is refused.
+    let two = ifaces(&[("wlan0", "brcmfmac"), ("wlan1", "brcmfmac")]);
     assert_eq!(
-        choose_ap_interface(&list, "", Some("wlan0")).unwrap(),
-        "wlan1"
+        choose_station_interface(&two, Some("wlan0"), &[]).as_deref(),
+        Some("wlan1")
     );
-}
-
-#[test]
-fn a_box_with_only_the_radio_gets_no_access_point() {
-    let list = ifaces(&[("wlan0", "rtl88x2eu")]);
+    // A computer with two hotspot adapters and its own card joins on the card.
+    let desk = ifaces(&[
+        ("wlan1", "mt7921u"),
+        ("wlan2", "mt7921u"),
+        ("wlp2s0", "iwlwifi"),
+    ]);
+    let hosting = ["wlan1".to_string(), "wlan2".to_string()];
     assert_eq!(
-        choose_ap_interface(&list, "", None),
-        Err(ApIfaceError::NoOnboardWifi)
+        choose_station_interface(&desk, None, &hosting).as_deref(),
+        Some("wlp2s0")
     );
-}
-
-#[test]
-fn an_operator_pin_is_honoured_but_never_onto_the_radio() {
-    let list = ifaces(&[("wlan0", "brcmfmac"), ("wlan1", "rtl88x2eu")]);
-    assert_eq!(choose_ap_interface(&list, "wlan0", None).unwrap(), "wlan0");
-    assert!(matches!(
-        choose_ap_interface(&list, "wlan1", None),
-        Err(ApIfaceError::ConfiguredIsRadio { .. })
-    ));
-    assert!(matches!(
-        choose_ap_interface(&list, "wlan9", None),
-        Err(ApIfaceError::ConfiguredMissing { .. })
-    ));
+    // With one radio there is nothing else to take.
+    let one = ifaces(&[("wlan0", "brcmfmac")]);
+    assert_eq!(
+        choose_station_interface(&one, None, &["wlan0".to_string()]).as_deref(),
+        Some("wlan0")
+    );
 }
 
 #[test]
@@ -190,6 +182,52 @@ fn wired_ports_are_classified_by_device_not_name() {
         vec!["end1".to_string(), "enx001122334455".to_string()],
         "gadget, tether, modem and virtual interfaces are not wired ports"
     );
+}
+
+/// What stays the same across boots is read beside the name that does not.
+#[cfg(unix)]
+#[test]
+fn an_adapter_is_known_by_its_own_address_and_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rig(
+        root,
+        "wlan1",
+        "usb1/1-1.2/1-1.2:1.3",
+        "mt7921u",
+        Some(("0e8d", "7961")),
+        true,
+    );
+    let net = root.join("net");
+    let phy = net.join("wlan1").join("phy80211");
+    std::fs::write(phy.join("name"), "phy3\n").unwrap();
+    std::fs::write(phy.join("macaddress"), "00:C0:CA:00:00:01\n").unwrap();
+    // A network manager randomized the interface's current address.
+    std::fs::write(net.join("wlan1").join("address"), "5e:11:22:33:44:55\n").unwrap();
+    assert_eq!(
+        list_wireless_in(&net),
+        [WirelessIface {
+            name: "wlan1".into(),
+            driver: "mt7921u".into(),
+            phy: Some("phy3".into()),
+            mac: Some("00:c0:ca:00:00:01".into()),
+            usb_path: Some("1-1.2".into()),
+            usb_id: Some((0x0e8d, 0x7961)),
+        }]
+    );
+
+    // A chip with no address of its own gets a new made-up one at every boot;
+    // the interface keeps the pinned one.
+    std::fs::write(phy.join("macaddress"), "8a:11:22:33:44:55\n").unwrap();
+    std::fs::write(net.join("wlan1").join("address"), "00:c0:ca:00:00:09\n").unwrap();
+    assert_eq!(
+        list_wireless_in(&net)[0].mac.as_deref(),
+        Some("00:c0:ca:00:00:09")
+    );
+
+    std::fs::create_dir_all(net.join("br-ados").join("brif").join("wlan1")).unwrap();
+    assert_eq!(bridge_ports_in(&net, HOTSPOT_BRIDGE), ["wlan1"]);
+    assert!(bridge_ports_in(&net, "br-none").is_empty());
 }
 
 /// One netdev under `root`: link type, a backing device at `device` (relative
@@ -337,4 +375,20 @@ fn usb0_gadget_excluded() {
         false,
     );
     assert!(list_cellular_in(&root.join("net")).is_empty());
+}
+
+#[test]
+fn a_flight_radio_without_a_network_interface_is_seen_on_usb() {
+    let usb = tempfile::tempdir().unwrap();
+    let plug = |port: &str, vid: &str, pid: &str| {
+        let dir = usb.path().join(port);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("idVendor"), format!("{vid}\n")).unwrap();
+        std::fs::write(dir.join("idProduct"), format!("{pid}\n")).unwrap();
+    };
+    std::fs::create_dir(usb.path().join("1-1:1.0")).unwrap();
+    plug("1-1", "0e8d", "7961");
+    assert!(!flight_radio_plugged_in(usb.path()));
+    plug("1-2", "0bda", "a81a");
+    assert!(flight_radio_plugged_in(usb.path()));
 }

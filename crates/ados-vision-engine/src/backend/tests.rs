@@ -113,22 +113,26 @@ fn rknn_infer_round_trips_with_mock_sidecar() {
 }
 
 #[test]
-fn picker_auto_selects_sidecar_on_rockchip() {
-    let prefs = BackendPrefs {
-        preference: "auto",
-        rknn_socket_path: "/run/ados/vision-rknn.sock".into(),
-        hailo_socket_path: "/run/ados/vision-hailo.sock".into(),
-        mock_target: false,
-        onnx_threads: 1,
-        depth_threads: 1,
+fn the_resolved_auto_backend_is_the_one_built() {
+    let build = |soc: &str, has_hailo: bool| {
+        let prefs = BackendPrefs {
+            preference: ados_config::vision::auto_backend(soc, None, has_hailo),
+            rknn_socket_path: "/run/ados/vision-rknn.sock".into(),
+            hailo_socket_path: "/run/ados/vision-hailo.sock".into(),
+            mock_target: false,
+            onnx_threads: 1,
+            depth_threads: 1,
+        };
+        select_backend(soc, &prefs)
     };
-    assert_eq!(select_backend("rk3576", &prefs).name(), "rknn");
-    assert_eq!(select_backend("RK3588S2", &prefs).name(), "rknn");
+    assert_eq!(build("BCM2712", true).name(), "hailo");
+    assert_eq!(build("rk3576", false).name(), "rknn");
+    assert_eq!(build("RK3588S2", false).name(), "rknn");
     // A Jetson has no NPU: auto must not route it to the RKNN sidecar, which
     // cannot run there. It takes the ONNX backend on its CUDA GPU, which names
     // itself `onnx` when it runs on the CPU (no CUDA provider in this build or
     // runtime library), and is unavailable only without the onnx runtime.
-    let jetson = select_backend("Tegra Orin", &prefs);
+    let jetson = build("Tegra Orin", false);
     #[cfg(feature = "onnx")]
     {
         assert!(
@@ -143,10 +147,10 @@ fn picker_auto_selects_sidecar_on_rockchip() {
         assert_eq!(jetson.name(), "onnx-cuda");
         assert_eq!(jetson.state(), BackendState::Unavailable);
     }
-    assert_ne!(select_backend("tegra234", &prefs).name(), "rknn");
+    assert_ne!(build("tegra234", false).name(), "rknn");
     // A CPU-only SoC under auto takes the ONNX CPU backend when it is compiled
     // in; without it the picker says so (unavailable), never a silent mock.
-    let cpu = select_backend("bcm2711", &prefs);
+    let cpu = build("bcm2711", false);
     #[cfg(feature = "onnx")]
     {
         assert_eq!(cpu.name(), "onnx");
@@ -168,7 +172,7 @@ fn an_unavailable_backend_loads_nothing_and_says_why() {
     assert_eq!(b.name(), "onnx");
     assert_eq!(b.state(), BackendState::Unavailable);
     assert_eq!(b.state().as_str(), "unavailable");
-    assert_eq!(b.unavailable_reason(), Some("not compiled in"));
+    assert_eq!(b.unavailable_reason().as_deref(), Some("not compiled in"));
     let err = b.load(&meta()).err().expect("load is refused").to_string();
     assert!(err.contains("not compiled in"), "{err}");
 }
@@ -206,6 +210,49 @@ fn a_sidecar_that_is_not_answering_is_not_inference_capable() {
     assert!(!SidecarBackend::new(stale.to_str().unwrap(), "rknn").is_inference_capable());
 }
 
+/// Take one connection and answer its health request: ready, or `error`.
+#[cfg(unix)]
+fn answer_health(listener: &std::os::unix::net::UnixListener, error: Option<&str>) {
+    use std::io::{Read, Write};
+
+    let (mut conn, _) = listener.accept().unwrap();
+    let mut len = [0u8; 4];
+    conn.read_exact(&mut len).unwrap();
+    let mut req = vec![0u8; u32::from_be_bytes(len) as usize];
+    conn.read_exact(&mut req).unwrap();
+    let req = rmpv::decode::read_value(&mut &req[..]).unwrap();
+    assert_eq!(
+        map_get(req.as_map().unwrap(), "op").and_then(|v| v.as_str()),
+        Some("health")
+    );
+    let status = if error.is_some() { "error" } else { "ok" };
+    let mut map = vec![(mv("status"), mv(status))];
+    map.extend(error.map(|e| (mv("error"), mv(e))));
+    let mut body = Vec::new();
+    rmpv::encode::write_value(&mut body, &rmpv::Value::Map(map)).unwrap();
+    conn.write_all(&(body.len() as u32).to_be_bytes()).unwrap();
+    conn.write_all(&body).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sidecar_without_its_runtime_is_not_capable_before_any_inference() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("hailo.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    let server = std::thread::spawn(move || {
+        answer_health(&listener, Some("HailoRT finds no Hailo device"));
+        listener
+    });
+    let backend = SidecarBackend::new(sock.to_str().unwrap(), "hailo");
+    assert_eq!(backend.state(), BackendState::Unavailable);
+    assert_eq!(
+        backend.unavailable_reason().as_deref(),
+        Some("HailoRT finds no Hailo device")
+    );
+    drop(server.join().unwrap());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_sidecar_that_dies_stops_reporting_capable_on_the_failed_exchange() {
@@ -215,14 +262,18 @@ fn a_sidecar_that_dies_stops_reporting_capable_on_the_failed_exchange() {
     let sock = dir.path().join("rknn.sock");
     let listener = UnixListener::bind(&sock).unwrap();
     let backend = SidecarBackend::new(sock.to_str().unwrap(), "rknn");
+    let server = std::thread::spawn(move || {
+        answer_health(&listener, None);
+        listener
+    });
     assert!(
         backend.is_inference_capable(),
-        "a sidecar that is listening is capable"
+        "a sidecar that says it is ready is capable"
     );
     let model = backend.load(&meta()).unwrap();
 
     // The sidecar goes away mid-flight, socket and all.
-    drop(listener);
+    drop(server.join().unwrap());
     std::fs::remove_file(&sock).unwrap();
     assert!(model.infer(&[0u8; 4], 1, 1, FrameFormat::Rgb24).is_err());
 
@@ -272,8 +323,13 @@ fn a_sidecar_that_refuses_every_inference_is_not_capable() {
     let model = backend.load(&meta()).unwrap();
     assert!(model.infer(&[0u8; 4], 1, 1, FrameFormat::Rgb24).is_err());
     assert!(!backend.is_inference_capable(), "up, but it cannot infer");
+    assert_eq!(
+        backend.unavailable_reason().as_deref(),
+        Some("runtime not installed")
+    );
     assert!(model.infer(&[0u8; 4], 1, 1, FrameFormat::Rgb24).is_ok());
     assert!(backend.is_inference_capable());
+    assert_eq!(backend.unavailable_reason(), None);
     drop(server.join().unwrap());
 }
 
@@ -314,6 +370,10 @@ fn a_sidecar_that_never_answers_is_not_capable_though_it_accepts() {
         "it still takes connections"
     );
     assert!(!backend.is_inference_capable());
+    assert!(backend
+        .unavailable_reason()
+        .unwrap()
+        .contains("did not answer"));
     release.send(()).unwrap();
     drop(server.join().unwrap());
 }

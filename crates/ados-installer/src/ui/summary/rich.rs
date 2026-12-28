@@ -114,7 +114,7 @@ fn success_card(s: &SummaryData, theme: &Theme, width: usize) -> Vec<String> {
     }
 
     // A ground station on somebody's own computer: the same reassurance the
-    // plain card carries, in place of the access-point block it does not have.
+    // plain card carries.
     if s.is_personal_host() {
         body.push(String::new());
         body.push(section(theme, PERSONAL_HEADING));
@@ -124,6 +124,7 @@ fn success_card(s: &SummaryData, theme: &Theme, width: usize) -> Vec<String> {
             theme.bold(PERSONAL_REASSURANCE)
         ));
         body.push(theme.dim(PERSONAL_REACH));
+        body.push(theme.dim(personal_reach(s)));
         if !s.host_basis.is_empty() {
             let padded = "detected".to_string();
             body.push(format!(

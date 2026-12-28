@@ -1,0 +1,538 @@
+{
+  "$defs": {
+    "Bearer": {
+      "description": "The link that carries a drone's traffic to the ground station.",
+      "oneOf": [
+        {
+          "const": "wifi",
+          "description": "The ground station's own hotspot.",
+          "type": "string"
+        },
+        {
+          "const": "rtl",
+          "description": "The long-range radio.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "Not heard on either.",
+          "type": "string"
+        }
+      ]
+    },
+    "FleetMember": {
+      "description": "One drone.",
+      "properties": {
+        "ap_id": {
+          "description": "The id of the hotspot radio it is on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "armed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "battery_pct": {
+          "description": "Charge left, 0-100.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bearer": {
+          "$ref": "#/$defs/Bearer"
+        },
+        "detections_hz": {
+          "description": "Detection batches a second arriving from it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "boolean"
+        },
+        "group": {
+          "description": "The long-range radio group it is on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_seen_ms": {
+          "description": "When it was last heard on any link, in unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "link_note": {
+          "description": "What an operator should know about its link: why it is on the radio, or\nthat it has no second link. `null` when there is nothing to say.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moving": {
+          "description": "It is changing its long-range radio group.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "retry_pct": {
+          "description": "Share of the last two seconds' transmissions to it that were retries,\n0-100.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rx_mbps": {
+          "description": "The rate its transmitter last used, in Mbps.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "signal_dbm": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "slot": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "system_id": {
+          "description": "Its autopilot's MAVLink system id, once a heartbeat was heard.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "system_id_conflict": {
+          "description": "Another drone's autopilot uses the same system id. This station and\nMission Control name drones by device id and are not affected; a program\nthat addresses one by that id is refused.",
+          "type": "boolean"
+        },
+        "tier": {
+          "$ref": "#/$defs/VideoTier",
+          "description": "What it streams on the link that carries it: `main` in focus, and over\nthe long-range radio only while its channel has the room."
+        },
+        "tier_pinned": {
+          "description": "An operator fixed the tier; the quality controller leaves it alone.",
+          "type": "boolean"
+        },
+        "video": {
+          "$ref": "#/$defs/MemberVideo"
+        }
+      },
+      "required": [
+        "ap_id",
+        "armed",
+        "battery_pct",
+        "bearer",
+        "detections_hz",
+        "device_id",
+        "focus",
+        "group",
+        "last_seen_ms",
+        "link_note",
+        "moving",
+        "name",
+        "retry_pct",
+        "rx_mbps",
+        "signal_dbm",
+        "slot",
+        "system_id",
+        "system_id_conflict",
+        "tier",
+        "tier_pinned",
+        "video"
+      ],
+      "type": "object"
+    },
+    "FleetSummary": {
+      "description": "The counts a header shows.",
+      "properties": {
+        "drones": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "focus_max": {
+          "description": "The most drones that can be in focus at once.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "focus_used": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offline": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rtl": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wifi": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "drones",
+        "focus_max",
+        "focus_used",
+        "offline",
+        "rtl",
+        "wifi"
+      ],
+      "type": "object"
+    },
+    "HotspotView": {
+      "description": "One hotspot radio.",
+      "properties": {
+        "bssid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "busy_pct": {
+          "description": "Share of the last two seconds the channel was busy, 0-100.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "channel": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "description": "Why the radio is not up, in words an operator can act on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The id of its entry in `network.hotspot.radios`.",
+          "type": "string"
+        },
+        "iface": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_stations": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "standard": {
+          "type": "string"
+        },
+        "stations": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "up": {
+          "type": "boolean"
+        },
+        "width_mhz": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bssid",
+        "busy_pct",
+        "channel",
+        "error",
+        "id",
+        "iface",
+        "max_stations",
+        "standard",
+        "stations",
+        "up",
+        "width_mhz"
+      ],
+      "type": "object"
+    },
+    "MemberVideo": {
+      "description": "What of a drone's video reaches the ground station.",
+      "properties": {
+        "grid_kbps": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "grid_path": {
+          "description": "The camera name `/whep` plays the always-on stream by now, `null` while\nthe drone has none. Over the long-range radio there is one stream, and\nboth names are its.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_frame_age_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "main_kbps": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "main_path": {
+          "description": "The camera name `/whep` plays the full-quality stream by.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "grid_kbps",
+        "grid_path",
+        "last_frame_age_ms",
+        "main_kbps",
+        "main_path"
+      ],
+      "type": "object"
+    },
+    "RadioAdapterView": {
+      "description": "One long-range radio adapter.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "description": "`rxtx` or `rx`.",
+          "type": "string"
+        },
+        "up": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "up"
+      ],
+      "type": "object"
+    },
+    "RadioGroupView": {
+      "description": "One channel of the long-range radio and the adapters on it.",
+      "properties": {
+        "adapters": {
+          "items": {
+            "$ref": "#/$defs/RadioAdapterView"
+          },
+          "type": "array"
+        },
+        "busy_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "channel": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "drones": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "loss_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "adapters",
+        "busy_pct",
+        "channel",
+        "drones",
+        "id",
+        "loss_pct"
+      ],
+      "type": "object"
+    },
+    "ReservedSlot": {
+      "description": "The slot of a drone that was removed and did not confirm: it may still hold\nthe fleet's radio key and answer on the slot. Fields in sorted wire order.",
+      "properties": {
+        "device_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it did not confirm, in words for the operator.",
+          "type": "string"
+        },
+        "removed_at_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "slot": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device_id",
+        "name",
+        "reason",
+        "removed_at_ms",
+        "slot"
+      ],
+      "type": "object"
+    },
+    "VideoTier": {
+      "description": "How much video a drone sends, from least to most.",
+      "oneOf": [
+        {
+          "const": "thumb",
+          "description": "Proof of life over the long-range radio: 320x180, 1 fps, 50 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "A congested or long-range link: 640x360, 10 fps, 600 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "grid",
+          "description": "The video wall: 848x480, 15 fps, 800 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "main",
+          "description": "In focus: 1280x720, 30 fps, 4000 kbps.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The whole document. Fields in sorted wire order.",
+  "properties": {
+    "hotspots": {
+      "items": {
+        "$ref": "#/$defs/HotspotView"
+      },
+      "type": "array"
+    },
+    "members": {
+      "description": "Every registered drone, in slot order.",
+      "items": {
+        "$ref": "#/$defs/FleetMember"
+      },
+      "type": "array"
+    },
+    "radio_groups": {
+      "description": "The long-range radio's channel groups; empty without one.",
+      "items": {
+        "$ref": "#/$defs/RadioGroupView"
+      },
+      "type": "array"
+    },
+    "reserved": {
+      "description": "The slots of removed drones that did not confirm, in slot order. No new\ndrone gets one.",
+      "items": {
+        "$ref": "#/$defs/ReservedSlot"
+      },
+      "type": "array"
+    },
+    "selected": {
+      "description": "The drone the ground station's own cockpit, controller and screens are\nabout: the operator's choice, else the only drone. `null` with several\nand none chosen.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "summary": {
+      "$ref": "#/$defs/FleetSummary"
+    },
+    "v": {
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "hotspots",
+    "members",
+    "radio_groups",
+    "reserved",
+    "selected",
+    "summary",
+    "v"
+  ],
+  "title": "FleetMembers",
+  "type": "object"
+}

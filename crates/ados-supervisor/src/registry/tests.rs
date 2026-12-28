@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn registry_has_expected_shape() {
     let specs = build_specs();
-    assert_eq!(specs.len(), 32, "service count drifted from the catalog");
+    assert_eq!(specs.len(), 30, "service count drifted from the catalog");
     // The sensor plane is Hardware tier, gated to the profiles that carry it.
     for (name, gate) in [
         ("ados-clock", "drone|ground_station|visor"),
@@ -31,13 +31,19 @@ fn registry_has_expected_shape() {
     let rx = specs.iter().find(|s| s.name == "ados-wfb-rx").unwrap();
     assert_eq!(rx.profile_gate, Some("ground_station"));
     assert_eq!(rx.role_gate, Some("direct"));
-    // The units ados-net owns in-process carry no row at all: a packaged
-    // unit that every profile tears down must not be something the
-    // supervisor reports on or tries to reconcile.
-    for absent in ["ados-modem", "ados-wifi-client", "ados-ethernet"] {
+    // What ados-net owns has no row here: it does the job in-process, or it
+    // starts and stops the unit itself, and a second owner that restarts the
+    // unit whenever it is down would fight it.
+    for absent in [
+        "ados-modem",
+        "ados-wifi-client",
+        "ados-ethernet",
+        "ados-hostapd",
+        "ados-dnsmasq-gs",
+    ] {
         assert!(
             !specs.iter().any(|s| s.name == absent),
-            "{absent} is torn down on every profile and must not be registered"
+            "{absent} belongs to the network daemon and must not be registered"
         );
     }
     // The vision engine is a camera-node (drone, visor) Hardware unit and is

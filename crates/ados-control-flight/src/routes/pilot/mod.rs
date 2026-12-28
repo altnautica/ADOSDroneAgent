@@ -5,7 +5,12 @@
 //!   Client frames are the `pilot.v1` requests as JSON text; server frames are
 //!   `{kind:"pilot", ts_ms, data}` at 10 Hz, `{kind:"action_result", name, id?,
 //!   ok, err?}` per action and `{kind:"keepalive", ts_ms}` once a second when
-//!   nothing else was sent. MCP tokens never reach this scope.
+//!   nothing else was sent. MCP tokens never reach this scope. On a ground
+//!   station the socket behind it is the pilot relay: a client frame names its
+//!   drone in `target_device` (its device id), and `{op:"subscribe", target_device}`
+//!   chooses whose state comes back.
+//! * `GET /api/v1/pilot/target`: the drone a ground station's own cockpit
+//!   flies ([`target`]).
 //! * The nav ingest: the pilot's `state` and `obstacles` become the nav-stream
 //!   kinds `pilot` and `obstacles`, and the nav hub's view demand goes back to
 //!   the pilot so it projects obstacles only for watched cameras.
@@ -13,6 +18,7 @@
 pub mod command;
 pub mod ingest;
 mod stream;
+pub mod target;
 
 use std::path::PathBuf;
 

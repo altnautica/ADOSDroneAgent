@@ -1,0 +1,110 @@
+Wiphy phy0
+	wiphy index: 0
+	max # scan SSIDs: 20
+	max scan IEs length: 365 bytes
+	Retry short limit: 7
+	Retry long limit: 4
+	Coverage class: 0 (up to 0m)
+	Device supports RSN-IBSS.
+	Supported Ciphers:
+		* CCMP-128 (00-0f-ac:4)
+	Available Antennas: TX 0x1 RX 0x1
+	Configured Antennas: TX 0x1 RX 0x1
+	Supported interface modes:
+		 * IBSS
+		 * managed
+		 * AP
+		 * AP/VLAN
+		 * monitor
+		 * P2P-client
+		 * P2P-GO
+		 * P2P-device
+	Band 1:
+		Capabilities: 0x1963
+			RX LDPC
+			HT20/HT40
+			Static SM Power Save
+			RX HT20 SGI
+			RX HT40 SGI
+			No TX STBC
+			RX STBC 1-stream
+			Max AMSDU length: 7935 bytes
+			DSSS/CCK HT40
+		HE Iftypes: managed
+			HE MAC Capabilities (0x78019a30abc0):
+				+HTC HE Supported
+		HE Iftypes: AP
+			HE MAC Capabilities (0x080119001040):
+				+HTC HE Supported
+		Frequencies:
+			* 2412 MHz [1] (22.0 dBm)
+			* 2417 MHz [2] (22.0 dBm)
+			* 2422 MHz [3] (22.0 dBm)
+			* 2427 MHz [4] (22.0 dBm)
+			* 2432 MHz [5] (22.0 dBm)
+			* 2437 MHz [6] (22.0 dBm)
+			* 2442 MHz [7] (22.0 dBm)
+			* 2447 MHz [8] (22.0 dBm)
+			* 2452 MHz [9] (22.0 dBm)
+			* 2457 MHz [10] (22.0 dBm)
+			* 2462 MHz [11] (22.0 dBm)
+			* 2467 MHz [12] (22.0 dBm)
+			* 2472 MHz [13] (22.0 dBm)
+			* 2484 MHz [14] (disabled)
+	Band 2:
+		Capabilities: 0x1963
+			RX LDPC
+			HT20/HT40
+			Static SM Power Save
+			RX HT20 SGI
+			RX HT40 SGI
+			No TX STBC
+			RX STBC 1-stream
+			Max AMSDU length: 7935 bytes
+			DSSS/CCK HT40
+		VHT Capabilities (0x03907132):
+			Max MPDU length: 11454
+			Supported Channel Width: neither 160 nor 80+80
+			RX LDPC
+			short GI (80 MHz)
+			SU Beamformee
+			MU Beamformee
+		HE Iftypes: managed
+			HE MAC Capabilities (0x78019a30abc0):
+				+HTC HE Supported
+		HE Iftypes: AP
+			HE MAC Capabilities (0x080119001040):
+				+HTC HE Supported
+		Frequencies:
+			* 5180 MHz [36] (22.0 dBm) (no IR)
+			* 5200 MHz [40] (22.0 dBm) (no IR)
+			* 5220 MHz [44] (22.0 dBm) (no IR)
+			* 5240 MHz [48] (22.0 dBm) (no IR)
+			* 5260 MHz [52] (22.0 dBm) (no IR, radar detection)
+			* 5280 MHz [56] (22.0 dBm) (no IR, radar detection)
+			* 5300 MHz [60] (22.0 dBm) (no IR, radar detection)
+			* 5320 MHz [64] (22.0 dBm) (no IR, radar detection)
+			* 5500 MHz [100] (22.0 dBm) (no IR, radar detection)
+			* 5520 MHz [104] (22.0 dBm) (no IR, radar detection)
+			* 5540 MHz [108] (22.0 dBm) (no IR, radar detection)
+			* 5560 MHz [112] (22.0 dBm) (no IR, radar detection)
+			* 5580 MHz [116] (22.0 dBm) (no IR, radar detection)
+			* 5600 MHz [120] (22.0 dBm) (no IR, radar detection)
+			* 5620 MHz [124] (22.0 dBm) (no IR, radar detection)
+			* 5640 MHz [128] (22.0 dBm) (no IR, radar detection)
+			* 5660 MHz [132] (22.0 dBm) (no IR, radar detection)
+			* 5680 MHz [136] (22.0 dBm) (no IR, radar detection)
+			* 5700 MHz [140] (22.0 dBm) (no IR, radar detection)
+			* 5720 MHz [144] (22.0 dBm) (no IR, radar detection)
+			* 5745 MHz [149] (22.0 dBm) (no IR)
+			* 5765 MHz [153] (22.0 dBm) (no IR)
+			* 5785 MHz [157] (22.0 dBm) (no IR)
+			* 5805 MHz [161] (22.0 dBm) (no IR)
+			* 5825 MHz [165] (22.0 dBm) (no IR)
+			* 5845 MHz [169] (disabled)
+			* 5865 MHz [173] (disabled)
+	Supported commands:
+		 * new_interface
+	valid interface combinations:
+		 * #{ managed } <= 1, #{ AP, P2P-client, P2P-GO } <= 1, #{ P2P-device } <= 1,
+		   total <= 3, #channels <= 2

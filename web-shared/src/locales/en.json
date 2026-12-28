@@ -23,6 +23,7 @@
     "video": "Video",
     "transmit": "Radio transmit",
     "receive": "Radio receive",
+    "links": "Links",
     "io": "Controllers & display",
     "mesh": "Mesh",
     "sources": "Sources",
@@ -176,6 +177,7 @@
     "pages": {
       "transmitBlurb": "WFB-tx adapter, channel, bandwidth, MCS index, and TX power.",
       "receiveBlurb": "WFB-rx adapter, channel, link quality, and FEC counters.",
+      "linksBlurb": "Which link carries each drone on this ground station, and what it streams.",
       "meshBlurb": "batman-adv role, gateway election, and partition state.",
       "sourcesBlurb": "Per-relay aggregation and FEC dedup stats.",
       "gnssBlurb": "GNSS receivers, base station mode and RTCM output.",
@@ -314,7 +316,15 @@
       "title": "Network",
       "uplink": "Uplink",
       "rssi": "RSSI",
-      "noInterfaces": "No interfaces reported."
+      "noInterfaces": "No interfaces reported.",
+      "join": {
+        "title": "Ground station",
+        "joining": "Joining",
+        "joined": "Joined",
+        "refused": "Refused",
+        "slot": "Fleet slot",
+        "station": "Ground station ID"
+      }
     },
     "hardware": {
       "rescanned": "Hardware rescanned.",
@@ -1411,7 +1421,7 @@
       "backends": {
         "auto": {
           "label": "Auto",
-          "description": "Rockchip NPU on Rockchip boards, ONNX on the CUDA GPU on Jetson boards, else ONNX on the CPU. Never picks Hailo."
+          "description": "Rockchip NPU on Rockchip boards, ONNX on the CUDA GPU on Jetson boards, Hailo when an AI HAT is fitted and the detector is not an ONNX model, else ONNX on the CPU."
         },
         "rknn": {
           "label": "RKNN",
@@ -1965,6 +1975,99 @@
       "options": "{{layer}} options"
     }
   },
+  "fleetLinks": {
+    "stale": "Not updating. These readings are {{age}} old.",
+    "readFailed": "Could not read the fleet from this ground station.",
+    "empty": "No drones have joined yet. Press Add drones to download the file they join with.",
+    "noHotspot": "No hotspot radio is running. Plug in a Wi-Fi adapter that can host a 5 GHz network and turn the hotspot on.",
+    "count": {
+      "drones": "Drones",
+      "wifi": "Wi-Fi",
+      "radio": "Radio",
+      "offline": "Offline",
+      "focus": "In focus"
+    },
+    "up": "Running",
+    "down": "Down",
+    "noReason": "This radio is not running. The ground station gave no reason.",
+    "channel": "Channel",
+    "channelWidth": "{{channel}} ({{width}} MHz)",
+    "busy": "Channel busy",
+    "busyOf": "{{name}}, channel busy",
+    "hotspot": {
+      "title": "Hotspot {{id}}",
+      "stations": "Drones and devices connected",
+      "stationsOf": "{{name}}, devices connected"
+    },
+    "radio": {
+      "title": "Radio channel {{channel}}",
+      "drones": "Drones",
+      "adapter": "Adapter {{id}}",
+      "adapterDown": "Down",
+      "sendsReceives": "Sends and receives",
+      "receives": "Receives"
+    },
+    "reserved": {
+      "title": "Removed, not confirmed",
+      "help": "These drones may still hold the fleet's radio key, so no new drone gets their slot. The slot is free once the drone confirms. If it will not fly again with its old settings, free the slot on the ground station with <code>ados fleet release</code>.",
+      "row": "Slot {{slot}}, {{name}}"
+    },
+    "tableCaption": "Drones on this ground station",
+    "col": {
+      "drone": "Drone",
+      "link": "Link",
+      "signal": "Signal",
+      "speed": "Speed",
+      "loss": "Loss",
+      "tier": "Tier",
+      "video": "Video",
+      "boxes": "Boxes",
+      "lastSeen": "Last seen"
+    },
+    "lossHelp": "The share of Wi-Fi frames to this drone that had to be sent again in the last two seconds. Over 30%, the ground station lowers its video.",
+    "link": {
+      "wifi": "Wi-Fi",
+      "wifiOn": "Wi-Fi {{id}}",
+      "radio": "Radio",
+      "radioOn": "Radio {{channel}}",
+      "moving": "Changing channel",
+      "none": "Offline"
+    },
+    "tier": {
+      "main": "Main",
+      "grid": "Grid",
+      "low": "Low",
+      "thumb": "Thumbnail"
+    },
+    "tierFocus": "{{tier}}, in focus",
+    "tierFixed": "{{tier}}, fixed",
+    "noVideo": "No video",
+    "frozen": "stopped {{seconds}} s ago",
+    "hz": "{{rate}} Hz",
+    "now": "Now",
+    "idConflict": "Another drone uses the same MAVLink ID. Programs that address drones by it are refused.",
+    "invite": {
+      "add": "Add drones",
+      "title": "Add drones",
+      "where": "Copy <code>ados-join.json</code> to the <code>bootfs</code> drive of each drone's SD card, then power the drone on.",
+      "timeLeft": "Time left",
+      "uses": "Used",
+      "usedUp": "Every use is taken. To add more drones, download a new file.",
+      "waiting": "Waiting for the first drone.",
+      "joined": "Slot {{slot}}, {{name}}",
+      "newFile": "Download a new file",
+      "newTitle": "Download a new join file?",
+      "newBody": "The file you downloaded before stops working. Drones that already joined stay.",
+      "newFailed": "Could not make a join file.",
+      "downloaded": "ados-join.json downloaded",
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke the join file?",
+      "revokeBody": "Drones that have not joined yet can no longer use it. Drones that already joined stay.",
+      "revoked": "Join file revoked",
+      "revokeFailed": "Could not revoke the join file.",
+      "readFailed": "Could not read whether a join file is active."
+    }
+  },
   "lora": {
     "title": "LoRa",
     "loadFailed": "Could not read the LoRa status.",
@@ -2480,6 +2583,8 @@
       "peerUnknown": "Drone not identified",
       "keyShort": "key {{fp}}",
       "unpairedState": "Unpaired",
+      "awaitingDrone": "Ready, no drone yet",
+      "awaitingDroneNote": "This radio is ready. Pair a drone here, or let one join from a join file.",
       "windowOpen": "Pair window open",
       "rfLink": "Radio link",
       "pairedDrone": "Bound {{peer}}",
@@ -2928,7 +3033,6 @@
     "link": {
       "noHistory": "No link-quality history yet.",
       "perSecond": "{{n}} /s",
-      "total": "{{n}} total",
       "regionUnrestricted": "Unrestricted",
       "video": {
         "title": "Video receive",
@@ -2951,8 +3055,6 @@
       "framesSeenHint": "Captured off-air before decrypt (0 = a deaf radio)",
       "decryptErrors": "Decrypt errors",
       "decryptErrorsHint": "Wrong key or wrong link id",
-      "forwarded": "Forwarded",
-      "forwardedHint": "Decoded packets relayed to the video pipeline",
       "signal": "Signal",
       "rssi": "RSSI",
       "snr": "SNR",
@@ -3031,6 +3133,7 @@
         "pair": "Pair",
         "bound": "Bound",
         "more": "More readings",
+        "awaitingDrone": "Ready, no drone yet",
         "none": "None",
         "cpu": "CPU",
         "temp": "Temp",
@@ -3043,7 +3146,7 @@
         "unpairedBody": "It answers its own identity and nothing else, so every reading below is unavailable rather than empty.",
         "signedOutBody": "It is paired, and this browser holds no credential for it, so its readings are unavailable rather than empty.",
         "enterPin": "Enter this node's access PIN below to unlock it from this browser.",
-        "addInMissionControl": "Add this node in Mission Control: <code>{{hosts}}</code>, or reach it over its hotspot or a USB cable."
+        "addInMissionControl": "Add this node in Mission Control: <code>{{hosts}}</code>, or reach it over a USB cable, or over its hotspot until the first drone is invited."
       }
     },
     "entry": {
@@ -3089,6 +3192,25 @@
       "resumed": "Swarm resumed. {{done}} of {{total}} drones handed back.",
       "resumeFailed": "The stop is still in force: {{reason}}",
       "noPath": "no command path"
+    },
+    "drones": {
+      "title": "Choose a drone",
+      "choose": "Choose a drone",
+      "none": "No drones yet. Add one on the Links page.",
+      "loading": "Reading the drones…",
+      "current": "the current drone",
+      "armed": "Armed",
+      "disarmed": "Disarmed",
+      "battery": "Battery {{pct}}",
+      "link": {
+        "wifi": "Wi-Fi",
+        "rtl": "Radio",
+        "none": "Offline"
+      },
+      "leaveTitle": "Stop flying {{from}}?",
+      "leaveBody": "{{from}} is armed. The sticks move to {{to}} and {{from}} is left without a pilot here.",
+      "leaveStay": "Stay on {{from}}",
+      "leaveGo": "Fly {{to}}"
     }
   },
   "remoteAccess": {

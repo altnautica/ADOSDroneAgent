@@ -30,6 +30,7 @@ pub mod camera_optics;
 pub mod camera_source;
 pub mod cameras;
 pub mod capture_storage;
+pub mod fleet_policy;
 pub mod fleet_slot;
 pub mod host;
 pub mod hotspot;

@@ -10,6 +10,7 @@ description = "Loud-fail config loading for the agent services: parse a YAML con
 
 [dependencies]
 ados-macpin = { workspace = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_norway = { workspace = true }
 serde_json = { workspace = true }

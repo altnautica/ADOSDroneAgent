@@ -1,4 +1,34 @@
 use super::*;
+use crate::groups::GroupLane;
+
+/// What one radio group's watchdog knows of its drones. Alone it is the whole
+/// cache; beside other groups only the drones on its slots and channel count,
+/// and none of them can point it at another channel.
+pub struct GroupPresence {
+    cache: GsPresenceCache,
+    lane: GroupLane,
+}
+
+impl PresenceCache for GroupPresence {
+    fn presence_age_s(&self) -> Option<f64> {
+        let board = self.lane.board();
+        if !board.several() {
+            return self.cache.presence_age_s();
+        }
+        let channel = board.doc().group(self.lane.id())?.channel;
+        let last = self
+            .cache
+            .last_seen_on(&board.slots(self.lane.id()), channel)?;
+        Some((now_unix() - last).max(0.0))
+    }
+
+    fn announced_channel(&self) -> Option<u8> {
+        if self.lane.one_of_several() {
+            return None;
+        }
+        self.cache.announced_channel()
+    }
+}
 
 impl GsPresenceCache {
     pub fn new() -> Self {
@@ -154,6 +184,44 @@ impl GsPresenceCache {
         out
     }
 
+    /// The last beacon of `device_id`: the channel it named and when it came.
+    pub fn heard(&self, device_id: &str) -> Option<crate::groups::Heard> {
+        let s = self.state();
+        let peer = s.peers.get(crate::uplink::beacon_id(device_id))?;
+        (!peer.provisional).then_some(crate::groups::Heard {
+            channel: peer.channel,
+            at_unix: peer.last_seen_unix,
+        })
+    }
+
+    /// When a drone on one of `slots` last said it is on `channel`.
+    fn last_seen_on(&self, slots: &[u8], channel: u8) -> Option<f64> {
+        self.state()
+            .peers
+            .values()
+            .filter(|p| !p.provisional && p.channel == channel && slots.contains(&p.slot))
+            .map(|p| p.last_seen_unix)
+            .max_by(f64::total_cmp)
+    }
+
+    /// The presence of the drones of `lane`'s group, for its watchdog.
+    pub fn of_group(&self, lane: GroupLane) -> GroupPresence {
+        GroupPresence {
+            cache: self.clone(),
+            lane,
+        }
+    }
+
+    /// Several radio groups run (or no longer do): a drone that announces a hop
+    /// is refused, since it would land on another group's channel.
+    pub fn hold_channels(&self, hold: bool) {
+        self.held.store(hold, Ordering::Relaxed);
+    }
+
+    pub(super) fn channels_held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
+    }
+
     /// Record a verified HopAnnounce (writer side, from the listener).
     ///
     /// A HopAnnounce is the drone telling the receiver which channel to follow
@@ -216,7 +284,7 @@ impl GsPresenceCache {
     pub fn hop_snapshot(&self, band: &str) -> HopSnapshot {
         let s = self.state();
         HopSnapshot {
-            enabled: true,
+            enabled: !self.channels_held(),
             band: band.to_string(),
             hop_period_seconds: None,
             loss_threshold_percent: None,

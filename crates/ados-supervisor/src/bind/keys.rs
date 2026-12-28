@@ -3,11 +3,12 @@
 //!
 //! Parity-critical, called once at `RESTARTING_SERVICES`:
 //!   1. validate the inbound blob is exactly 64 bytes (libsodium crypto_box);
-//!   2. atomic 0600 write to the role's canonical key (`tx.key`/`rx.key`);
+//!   2. atomic 0600 write to the role's canonical key (`tx.key`/`rx.key`),
+//!      unless the rig already runs on that key;
 //!   3. blake2b-8 fingerprint of the peer-public half (16 hex chars);
 //!   4. persist `video.wfb.{paired_with_device_id,paired_at,auto_pair_enabled}`
 //!      (+ the `ground_station.*` mirror on GS) through `ados_config::store`;
-//!   5. drop the setup-complete sentinel; restart the normal wfb unit.
+//!   5. drop the setup-complete sentinel; bring the normal wfb unit up on it.
 //!
 //! Three invariants the Python comments call out, preserved here:
 //!   - `auto_pair_enabled` is disarmed **unconditionally** on a real key write,
@@ -22,7 +23,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ados_config::store::{section, section_path, update_config};
-use ados_link_model::config::{apply_fleet_fields, unissued_drone_fleet, FleetIdentity};
+use ados_link_model::config::{
+    apply_fleet_fields, unissued_drone_fleet, FleetIdentity, WfbConfig, CONFIG_POINTER,
+};
 
 use serde_norway::{Mapping, Value};
 
@@ -99,6 +102,7 @@ pub fn apply_pair_fields(
     paired_at: Option<&str>,
     auto_pair_enabled: Option<bool>,
     fleet: Option<FleetIdentity>,
+    fleet_channel: Option<u8>,
 ) {
     let fleet = fleet.or_else(|| {
         (role == BindRole::Drone && paired_at.is_some())
@@ -124,6 +128,14 @@ pub fn apply_pair_fields(
                 Value::String("auto_pair_enabled".to_string()),
                 Value::Bool(b),
             );
+        }
+        match fleet_channel {
+            Some(c) => {
+                wfb.insert("fleet_channel".into(), Value::Number(c.into()));
+            }
+            None => {
+                wfb.remove("fleet_channel");
+            }
         }
     }
     if let Some(f) = fleet {
@@ -159,6 +171,7 @@ pub fn persist_pair_state(
     paired_at: Option<&str>,
     auto_pair_enabled: Option<bool>,
     fleet: Option<FleetIdentity>,
+    fleet_channel: Option<u8>,
 ) -> bool {
     rewrite_config(config_path, |root| {
         apply_pair_fields(
@@ -168,8 +181,37 @@ pub fn persist_pair_state(
             paired_at,
             auto_pair_enabled,
             fleet,
+            fleet_channel,
         )
     })
+}
+
+/// What the agent config records about the pair a rig holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedPair {
+    pub peer_device_id: Option<String>,
+    /// The fleet addressing the radio comes up on.
+    pub fleet: FleetIdentity,
+    /// The channel the ground station put this drone on, `None` for its own home.
+    pub fleet_channel: Option<u8>,
+    /// The channel the radio comes up on.
+    pub home_channel: u8,
+}
+
+/// Read the [`RecordedPair`]; the radio's own defaults for a config that is
+/// absent or cannot be read (logged by the reader).
+pub fn recorded_pair(config_path: &Path) -> RecordedPair {
+    let cfg = ados_config::schema::load_slice::<WfbConfig>(config_path, CONFIG_POINTER)
+        .unwrap_or_default();
+    RecordedPair {
+        fleet: FleetIdentity {
+            fleet_id: cfg.fleet_id,
+            fleet_slot: cfg.fleet_slot,
+        },
+        fleet_channel: cfg.fleet_channel,
+        home_channel: cfg.rendezvous_channel(),
+        peer_device_id: cfg.paired_with_device_id,
+    }
 }
 
 /// Persist only the fleet addressing, the way [`persist_pair_state`] does.
@@ -190,16 +232,26 @@ fn rewrite_config(config_path: &Path, mutate: impl FnOnce(&mut Mapping)) -> bool
     written.is_ok()
 }
 
-/// Persist an inbound 64-byte key file + pair state and prompt the normal wfb
-/// unit to pick it up. The async surface mirrors `PairManager.apply_keypair`;
+/// Persist an inbound 64-byte key file + pair state and bring the normal wfb
+/// unit up on it. The async surface mirrors `PairManager.apply_keypair`;
 /// the `Err(String)` path is what the orchestrator wraps into a phase-tagged
 /// `BindError` at `RESTARTING_SERVICES`.
+///
+/// A rig that already runs on this key and addressing keeps its processes: the
+/// ground station's radio serves the whole fleet, and restarting it for a drone
+/// that joins on the same key would blink every other drone's link and make
+/// each of them open a new session. Its radio is only started if the bind left
+/// it stopped, and the peer it had stays recorded unless this pair names one.
 ///
 /// `fleet` is the addressing the ground station issued for this pair — slot 0
 /// on a GS, the registry-allocated drone slot on a drone. `None` leaves any
 /// existing `video.wfb.fleet_id` / `fleet_slot` alone, so a bind that carries
 /// no assignment never strips a drone's slot; a drone that holds no usable
 /// addressing takes the provisional first slot ([`unissued_drone_fleet`]).
+///
+/// `fleet_channel` is the channel a ground station with several gave this drone
+/// with the key. A radio bind names none, and the pair then meets on each side's
+/// own home channel.
 ///
 /// The stop → confirm-inactive → write → start sequence runs inside a spawned
 /// task that this function JOINS rather than awaiting inline. A `JoinHandle`
@@ -214,6 +266,7 @@ pub async fn apply_keypair(
     role: BindRole,
     peer_device_id: Option<&str>,
     fleet: Option<FleetIdentity>,
+    fleet_channel: Option<u8>,
 ) -> Result<PairResult, String> {
     validate_blob(blob)?;
 
@@ -223,7 +276,8 @@ pub async fn apply_keypair(
     let blob = blob.to_vec();
     let peer_device_id = peer_device_id.map(|s| s.to_string());
     let handle = tokio::spawn(async move {
-        apply_keypair_inner(pm, host, &blob, role, peer_device_id.as_deref(), fleet).await
+        let peer = peer_device_id.as_deref();
+        apply_keypair_inner(pm, host, &blob, role, peer, fleet, fleet_channel).await
     });
     // Joining propagates the inner result; a JoinError (the task panicked) is the
     // only way to land here without a result, surfaced as a write failure.
@@ -243,7 +297,16 @@ async fn apply_keypair_inner(
     role: BindRole,
     peer_device_id: Option<&str>,
     fleet: Option<FleetIdentity>,
+    fleet_channel: Option<u8>,
 ) -> Result<PairResult, String> {
+    let unit = role.normal_unit();
+    let target = role.key_path();
+    let recorded = host.recorded_pair();
+    let key_held = host.read_file(target).is_ok_and(|held| held == blob);
+    let settled = key_held
+        && fleet.is_none_or(|f| f == recorded.fleet)
+        && fleet_channel == recorded.fleet_channel;
+    let radio_kept = settled && pm.is_active(unit).await == Some(true);
     // Stop the consumer unit BEFORE writing the key, and confirm it actually
     // went inactive. The prior write-then-restart order raced the supervisor's
     // own service-recovery loop: a `systemctl restart` issued while a start job
@@ -252,32 +315,35 @@ async fn apply_keypair_inner(
     // one second before the new rx.key landed and silently decoded nothing.
     // stop → confirm-inactive → write → start guarantees any process running
     // after the start read the new key.
-    let unit = role.normal_unit();
-    let _ = pm.stop(unit).await;
-    let mut confirmed_inactive = false;
-    for _ in 0..10 {
-        // Only a definite answer confirms the stop; an unanswered probe is not
-        // evidence the old process is gone.
-        if pm.is_active(unit).await == Some(false) {
-            confirmed_inactive = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    if !settled {
+        stop_confirmed(pm.as_ref(), unit).await;
     }
-    if !confirmed_inactive {
-        tracing::warn!(unit, "wfb_unit_still_active_before_key_write");
+    if !key_held {
+        host.write_key(target, blob)
+            .map_err(|e| format!("key write failed: {e}"))?;
     }
-
-    let target = role.key_path();
-    host.write_key(target, blob)
-        .map_err(|e| format!("key write failed: {e}"))?;
     let fingerprint = host.read_public_fingerprint(target).ok();
     let paired_at = iso_now();
+    let peer_device_id = peer_device_id.or(recorded.peer_device_id.as_deref().filter(|_| key_held));
 
     // Disarm auto_pair UNCONDITIONALLY (see module doc) — never gate on peer id.
     // Safe now that the orchestrator's peer-evidence gate keeps an unverified
     // (solo/phantom) bind from ever reaching this apply.
-    host.persist_pair_state(role, peer_device_id, Some(&paired_at), Some(false), fleet);
+    host.persist_pair_state(
+        role,
+        peer_device_id,
+        Some(&paired_at),
+        Some(false),
+        fleet,
+        fleet_channel,
+    );
+
+    // The station's key is a drone's now, whoever made it.
+    if role == BindRole::Gs {
+        if let Err(e) = host.remove_file(&ados_protocol::first_drone::awaits_drone_path()) {
+            tracing::warn!(error = %e, "fleet_key_note_remove_failed");
+        }
+    }
 
     // Best-effort setup-complete sentinel (the captive portal stands down).
     let body = format!("{paired_at}\n");
@@ -285,34 +351,18 @@ async fn apply_keypair_inner(
         tracing::warn!(error = %e, "setup_complete_sentinel_failed");
     }
 
-    // Start (not restart): the unit was stopped above, so this always spawns a
-    // fresh process tree that reads the key written this session.
+    // Start (not restart): a unit stopped for the bind or above spawns a fresh
+    // process tree on the key and addressing on disk, and one that never stopped
+    // stays as it is. Issued either way, so a stop job still in flight is
+    // replaced instead of taking the radio down after this returns.
     if !pm.start(unit).await {
         tracing::info!(
             unit,
             "wfb_unit_start_skipped (unit may not be installed yet)"
         );
     }
-
-    // The radio re-brings-up with the new key, but the drone's video pipeline
-    // (camera → mediamtx → tee → UDP 5600 → wfb_tx) does not re-attach to the
-    // freshly restarted wfb_tx on its own — it recovers only via its slow
-    // backoff FSM, so video can be silent for many seconds after a bind. Restart
-    // it too so the feed re-establishes promptly without a drone reboot.
-    // `try_restart`: only a pipeline that is running is cycled; one the
-    // supervisor never started (video off, no camera) stays stopped.
-    if role == BindRole::Drone && !pm.try_restart("ados-video.service").await {
-        tracing::info!("ados_video_restart_failed");
-    }
-    // The swarm bus derives its beacon key from the shared key file this bind
-    // just delivered, on both roles. It also re-reads that file on its own
-    // cadence; the restart makes the new key take effect now rather than within
-    // the next poll, and re-attaches it to the freshly re-brought-up adapter.
-    if !pm
-        .try_restart(ados_link_model::roles::ADOS_SWARMBUS_UNIT)
-        .await
-    {
-        tracing::info!("ados_swarmbus_restart_failed");
+    if !radio_kept {
+        nudge_radio_followers(pm.as_ref(), role).await;
     }
 
     Ok(PairResult {
@@ -322,6 +372,65 @@ async fn apply_keypair_inner(
         fingerprint,
         role,
     })
+}
+
+/// Install the key a ground station made for itself. It pairs the station with
+/// nobody, so the pair state, auto-pair and the captive portal stay as they
+/// are. A receive unit that is running comes up again on the key; one that is
+/// not is left to whoever starts it.
+pub(super) async fn install_first_key(
+    pm: &dyn ProcessManager,
+    host: &dyn BindHost,
+    blob: &[u8],
+) -> Result<(), String> {
+    let unit = BindRole::Gs.normal_unit();
+    let running = pm.is_active(unit).await != Some(false);
+    if running {
+        stop_confirmed(pm, unit).await;
+    }
+    let written = host.write_key(BindRole::Gs.key_path(), blob);
+    if running {
+        pm.start(unit).await;
+        nudge_radio_followers(pm, BindRole::Gs).await;
+    }
+    written.map_err(|e| format!("key write failed: {e}"))
+}
+
+/// Stop `unit` and wait up to 5 s for the service manager to report it gone.
+async fn stop_confirmed(pm: &dyn ProcessManager, unit: &str) {
+    let _ = pm.stop(unit).await;
+    for _ in 0..10 {
+        // Only a definite answer confirms the stop; an unanswered probe is not
+        // evidence the old process is gone.
+        if pm.is_active(unit).await == Some(false) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    tracing::warn!(unit, "wfb_unit_still_active_before_key_write");
+}
+
+/// Restart what does not follow a restarted radio on its own.
+async fn nudge_radio_followers(pm: &dyn ProcessManager, role: BindRole) {
+    // The drone's video pipeline (camera → mediamtx → tee → UDP 5600 → wfb_tx)
+    // does not re-attach to a freshly started wfb_tx on its own — it recovers
+    // only via its slow backoff FSM, so video can be silent for many seconds
+    // after a bind. Restart it too so the feed re-establishes promptly without
+    // a drone reboot. `try_restart`: only a pipeline that is running is cycled;
+    // one the supervisor never started (video off, no camera) stays stopped.
+    if role == BindRole::Drone && !pm.try_restart("ados-video.service").await {
+        tracing::info!("ados_video_restart_failed");
+    }
+    // The swarm bus derives its beacon key from the shared key file, on both
+    // roles. It also re-reads that file on its own cadence; the restart makes a
+    // new key take effect now rather than within the next poll, and re-attaches
+    // it to the freshly re-brought-up adapter.
+    if !pm
+        .try_restart(ados_link_model::roles::ADOS_SWARMBUS_UNIT)
+        .await
+    {
+        tracing::info!("ados_swarmbus_restart_failed");
+    }
 }
 
 #[cfg(test)]

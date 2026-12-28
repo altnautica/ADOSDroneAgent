@@ -262,7 +262,7 @@ async fn reconcile_publishes_over_the_socket_then_goes_quiet() {
 
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("video-encoder.sock");
-    let sidecar = dir.path().join("video-profile.json");
+    let sidecar = dir.path().join("video-tier.json");
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
 
     // Stand in for ados-video: accept one request, echo an applied state.
@@ -276,7 +276,7 @@ async fn reconcile_publishes_over_the_socket_then_goes_quiet() {
                 continue;
             }
             seen_srv.lock().await.push(line.trim().to_string());
-            let reply = br#"{"ok":true,"profile":"hero","ceiling_kbps":1200,"width":1280,"height":720,"fps":30,"bitrate_kbps":1200}
+            let reply = br#"{"ok":true,"tier":"main","base_tier":"thumb","dual":false,"ceiling_kbps":1200,"width":1280,"height":720,"fps":30,"bitrate_kbps":1200}
 "#;
             let _ = reader.into_inner().write_all(reply).await;
         }
@@ -302,7 +302,7 @@ async fn reconcile_publishes_over_the_socket_then_goes_quiet() {
     // ados-video now publishes 1200 as live: the next reconcile is silent.
     std::fs::write(
         &sidecar,
-        br#"{"profile":"hero","ceiling_kbps":1200,"width":1280,"height":720,"fps":30,"bitrate_kbps":1200}"#,
+        br#"{"tier":"main","base_tier":"thumb","dual":false,"ceiling_kbps":1200,"width":1280,"height":720,"fps":30,"bitrate_kbps":1200}"#,
     )
     .unwrap();
     let observed = ados_link_model::encoder::read_state_from(&sidecar).expect("sidecar parses");

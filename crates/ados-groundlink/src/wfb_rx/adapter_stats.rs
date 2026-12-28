@@ -82,6 +82,7 @@ impl AdapterStatsTracker {
                     packets: 0,
                     lost: 0,
                     fec_rec: (receives && single_rx).then_some(0),
+                    group: None,
                     verified: r.adapter.verified,
                 }
             })

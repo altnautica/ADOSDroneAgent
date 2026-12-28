@@ -245,7 +245,7 @@ pub fn stand_down_reason(sentinel: &Path, dnsmasq_owns_dns: bool) -> Option<&'st
 }
 
 /// True when `ados-dnsmasq-gs` is configured and enabled. On a ground station
-/// it owns `wlan0:53`; a portal bound to `0.0.0.0:53` first would win the boot
+/// it owns port 53 on the hotspot; a portal bound to `0.0.0.0:53` first would win the boot
 /// race and keep it from ever starting (Linux refuses the interface bind once
 /// the wildcard is taken), so the portal yields without binding.
 pub async fn dnsmasq_gs_owns_dns() -> bool {

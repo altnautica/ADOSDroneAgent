@@ -20,7 +20,7 @@
 //! ramp-until-accepted path. See [`crate::tx_cmd::PINNED_BANDWIDTH_MHZ`].
 //!
 //! The rung's bitrate is published to `ados-video` as a ceiling composed under
-//! the hero/thumbnail profile (`min(profile, ceiling)`), so a degrading link
+//! the video tier (`min(tier, ceiling)`), so a degrading link
 //! emits FEWER on-air bytes rather than more. The ceiling is also held to a
 //! fixed share of what the live modulation and FEC ratio can carry, so a narrow
 //! channel is never offered a rung it cannot fit.
@@ -124,7 +124,7 @@ pub struct BitrateSnapshot {
     /// operator cannot tell a link-limited rung from a policy-limited one.
     pub mcs_ladder_cap: u8,
     /// The encoder bitrate `ados-video` reports actually running, in kbps —
-    /// `min(profile nominal, ladder ceiling)` as resolved on that side. `None`
+    /// `min(tier nominal, ladder ceiling)` as resolved on that side. `None`
     /// means `ados-video` published no state (service down, or no pipeline on
     /// this node), which is deliberately distinct from "running unclamped": an
     /// unreachable encoder must not render as a healthy one.

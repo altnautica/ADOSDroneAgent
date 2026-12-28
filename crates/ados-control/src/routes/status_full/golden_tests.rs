@@ -196,6 +196,7 @@ fn ground_station() -> StatusFullResponse {
         wfb.as_mut().unwrap(),
         &PairStatus {
             paired: true,
+            awaiting_drone: false,
             peer: json!("drone-0001"),
             paired_at: Value::Null,
             fingerprint: json!("0123456789abcdef"),

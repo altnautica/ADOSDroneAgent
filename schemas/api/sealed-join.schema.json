@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a drone posts to [`super::JOIN_ROUTE`]: a [`JoinRequest`] only the\nground station can read. `ados_link_model::join_seal` makes and opens it.",
+  "properties": {
+    "eph_pub": {
+      "description": "The public half of a key made for this one message, as hex.",
+      "type": "string"
+    },
+    "nonce": {
+      "description": "12 bytes, as hex.",
+      "type": "string"
+    },
+    "sealed": {
+      "description": "The encrypted request, as base64.",
+      "type": "string"
+    },
+    "v": {
+      "description": "[`super::JOIN_FILE_VERSION`].",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "v",
+    "eph_pub",
+    "nonce",
+    "sealed"
+  ],
+  "title": "SealedJoin",
+  "type": "object"
+}

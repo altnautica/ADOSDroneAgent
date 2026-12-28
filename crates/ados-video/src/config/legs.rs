@@ -1,9 +1,9 @@
 //! The top-level `cameras:` list as stream legs: per-leg declarations and the
 //! resolved legs the orchestrator drives.
 
-use ados_config::camera_source::is_network_url;
+use ados_config::camera_source::{csi_camera_index, is_network_url};
 use ados_config::cameras::{framebus_source, CaptureFormat};
-use ados_protocol::framebus::FrameFormat;
+use ados_link_model::encoder::{EncoderSettings, GRID_PATH, ROLE_GRID};
 use serde::{Deserialize, Serialize};
 
 use super::camera::{
@@ -178,6 +178,17 @@ impl CameraLeg {
             self.source.clone()
         }
     }
+
+    /// The rotation, horizontal and vertical flip left for the encoder. None
+    /// for a ribbon camera the vision engine captures: the engine publishes its
+    /// frames already turned.
+    pub(crate) fn encoder_orientation(&self) -> (u32, bool, bool) {
+        if self.capture && csi_camera_index(&self.source).is_some() {
+            (0, false, false)
+        } else {
+            (self.rotation, self.hflip, self.vflip)
+        }
+    }
 }
 
 /// The role that designates the transport primary leg.
@@ -199,12 +210,18 @@ pub fn role_label(role: &str) -> Option<&'static str> {
 /// The legs of the top-level `cameras[]` list in `text`: every entry that
 /// validates for all camera consumers (`ados_config::cameras::camera_entries`),
 /// so an entry the vision engine or the supervisor skips is skipped here too
-/// and one bad entry never takes the others down.
+/// and one bad entry never takes the others down. A camera marked `capture:
+/// true` that the engine cannot take as configured is not captured here either:
+/// the pipeline opens it itself.
 pub fn legs_from(text: &str) -> Vec<CameraLeg> {
     ados_config::cameras::camera_entries(text)
         .valid
         .into_iter()
-        .filter_map(|(_, entry, _)| serde_norway::from_value::<CameraLeg>(entry).ok())
+        .filter_map(|(_, entry, c)| {
+            let mut leg = serde_norway::from_value::<CameraLeg>(entry).ok()?;
+            leg.capture &= c.capture_refusal().is_none();
+            Some(leg)
+        })
         .collect()
 }
 
@@ -235,27 +252,59 @@ pub struct ResolvedLeg {
     pub encoder: String,
     /// Keyframe interval in frames; 0 ⇒ encoder picks a short low-latency GOP.
     pub keyframe_interval: u32,
-    /// The raw frame format of a `framebus://` source (a camera the vision
-    /// engine captures); `None` for every other source.
-    pub framebus_format: Option<FrameFormat>,
+    /// The raw frames a `framebus://` source (a camera the vision engine
+    /// captures) carries; `None` for every other source.
+    pub framebus_input: Option<crate::encoder::RawInput>,
 }
 
 impl ResolvedLeg {
-    /// The raw frames this leg's `framebus://` source carries (the captured
-    /// format at the leg's configured geometry), or `None` for any other source.
-    pub fn raw_input(&self) -> Option<crate::encoder::RawInput> {
-        self.framebus_format.map(|format| crate::encoder::RawInput {
-            format,
-            width: self.width,
-            height: self.height,
-            fps: self.fps,
+    /// The second output of a dual-encode drone: the primary camera again, at a
+    /// lower tier, on its own media path [`GRID_PATH`]. `None` when the vision
+    /// engine does not capture the primary, because a camera one encoder owns
+    /// cannot be opened twice.
+    ///
+    /// It reads the frame bus through a pipe of its own, so it and the `main`
+    /// encoder never wait on each other. It is always encoded in software: the
+    /// hardware encoder, on a board that has one, is `main`'s, and the grid tier
+    /// is small enough to leave it there.
+    pub fn second_output(&self, settings: EncoderSettings) -> Option<ResolvedLeg> {
+        self.framebus_input?;
+        Some(ResolvedLeg {
+            id: GRID_PATH.to_string(),
+            source: crate::framebus_input::second_reader(&self.source),
+            role: ROLE_GRID.to_string(),
+            is_primary: false,
+            is_network_pull: false,
+            width: settings.width,
+            height: settings.height,
+            fps: settings.fps,
+            bitrate_kbps: settings.bitrate_kbps,
+            encoder: "software".to_string(),
+            keyframe_interval: 0,
+            ..self.clone()
         })
     }
 
+    /// The settings this leg is encoded at.
+    pub fn settings(&self) -> EncoderSettings {
+        EncoderSettings {
+            width: self.width,
+            height: self.height,
+            fps: self.fps,
+            bitrate_kbps: self.bitrate_kbps,
+        }
+    }
+
+    /// Encode this leg at `s` from its next encoder start on.
+    pub fn set_settings(&mut self, s: EncoderSettings) {
+        self.width = s.width;
+        self.height = s.height;
+        self.fps = s.fps;
+        self.bitrate_kbps = s.bitrate_kbps;
+    }
+
     /// A [`CameraConfig`] view of this leg, so a secondary local-encode leg can
-    /// reuse the same encoder command builder as the primary. The `thumbnail`
-    /// attention profile is the default and unread: only the PRIMARY leg rides
-    /// the shared radio channel, so only it is attention-switched. The
+    /// reuse the same encoder command builder as the primary. The
     /// encode-plane keys (rotation/hflip/vflip/encoder/keyframe_interval) carry
     /// through so a per-leg orientation/encoder override reaches the builder.
     pub fn to_camera_config(&self) -> CameraConfig {
@@ -266,7 +315,6 @@ impl ResolvedLeg {
             height: self.height,
             fps: self.fps,
             bitrate_kbps: self.bitrate_kbps,
-            thumbnail: ados_link_model::encoder::EncoderSettings::default(),
             rotation: self.rotation,
             hflip: self.hflip,
             vflip: self.vflip,

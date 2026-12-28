@@ -81,6 +81,8 @@ mod tests {
             control_mode_source: ModeSource::Emergency,
             controller: None,
             rc_arm_block: None,
+            target_device: Some("drone-0001".into()),
+            target_block: None,
         };
         s.save(&path).unwrap();
         assert_eq!(apply(&path, &merge).await, ControlMode::Elrs);

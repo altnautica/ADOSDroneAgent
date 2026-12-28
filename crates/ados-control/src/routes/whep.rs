@@ -5,7 +5,10 @@
 //! binds loopback only, so this front is the way in. A browser reaches the live
 //! video plane through the same host and port as the REST surface: the status
 //! routes advertise the relative `/whep` (primary leg) and `/whep?camera=<id>`
-//! (a secondary leg), which resolve against whatever host reached the agent.
+//! (a secondary leg), which resolve against whatever host reached the agent. On
+//! a ground station `<id>` also names a fleet drone's stream: `d03-grid` or
+//! `d03-main` for the drone on slot 3. A name mediamtx has no path for is
+//! refused by mediamtx, and its answer is passed on as it is.
 //!
 //! - `POST /whep[?camera=<leg>]` forwards the SDP offer and returns the answer.
 //! - `DELETE /whep/{session_id}[?camera=<leg>]` tears the session down.

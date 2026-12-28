@@ -132,6 +132,46 @@ pub const FLAGS: &[FlagSpec] = &[
         "<path>",
         "File holding the --wifi-backup-ssid password (omit if open)",
     ),
+    flag(
+        "--hotspot",
+        "Ground station: run the hotspot the fleet's drones join, on every\n\
+         capable Wi-Fi adapter. A desktop PC keeps its desktop, login screen,\n\
+         sleep, updates and own Wi-Fi; its control page opens to the network\n\
+         so drones can reach it. An upgrade without the flag keeps the stored\n\
+         choice. Give --country with it: the 5 GHz channels depend on it.\n\
+         Linux only.",
+    ),
+    flag(
+        "--no-hotspot",
+        "Turn that hotspot off again. The last of --hotspot and --no-hotspot\n\
+         wins.",
+    ),
+    valued(
+        "--hotspot-ssid",
+        "<ssid>",
+        "Hotspot network name, starting with ADOS-GS- (requires --hotspot;\n\
+         generated when omitted)",
+    ),
+    valued(
+        "--hotspot-pass-file",
+        "<path>",
+        "File holding the hotspot passphrase, 8 to 63 characters (requires\n\
+         --hotspot; generated when omitted)",
+    ),
+    valued(
+        "--country",
+        "<CC>",
+        "Two-letter code of the country the radios operate in, for example\n\
+         IN. Pins the operating region for the hotspot and the long-range\n\
+         radio.",
+    ),
+    valued(
+        "--join-file",
+        "<path>",
+        "Drone: join a ground station's hotspot and fleet with this file\n\
+         (ados-join.json). The drone keeps trying until the ground station\n\
+         is in range. Linux only.",
+    ),
     with_short(
         valued(
             "--plugin-key",
@@ -261,6 +301,12 @@ impl Args {
             "--wifi-pass-file" => self.wifi_pass_file = value,
             "--wifi-backup-ssid" => self.wifi_backup_ssid = value,
             "--wifi-backup-pass-file" => self.wifi_backup_pass_file = value,
+            "--hotspot" => self.hotspot = Some(true),
+            "--no-hotspot" => self.hotspot = Some(false),
+            "--hotspot-ssid" => self.hotspot_ssid = value,
+            "--hotspot-pass-file" => self.hotspot_pass_file = value,
+            "--country" => self.country = value,
+            "--join-file" => self.join_file = value,
             "--plugin-key" => self.plugin_key.extend(value),
             "--tile-pack" => self.tile_pack = value,
             "--tailscale-auth-key" => self.tailscale_auth_key = value.map(super::Secret::new),
@@ -278,11 +324,20 @@ mod tests {
         for f in FLAGS {
             let mut argv = vec![f.name.to_string()];
             if f.takes_value {
-                argv.push("value".into());
+                let value = match f.name {
+                    "--country" => "IN",
+                    "--hotspot-ssid" => "ADOS-GS-FIELD",
+                    _ => "value",
+                };
+                argv.push(value.into());
             }
-            // A backup network is only accepted alongside a main one.
-            if f.name == "--wifi-backup-ssid" {
-                argv.extend(["--wifi-ssid".to_string(), "primary".to_string()]);
+            // Flags accepted only alongside the one they refine.
+            match f.name {
+                "--wifi-backup-ssid" => {
+                    argv.extend(["--wifi-ssid".to_string(), "primary".to_string()]);
+                }
+                "--hotspot-ssid" | "--hotspot-pass-file" => argv.push("--hotspot".into()),
+                _ => {}
             }
             let parsed = Args::parse(argv.clone())
                 .unwrap_or_else(|e| panic!("{} did not parse: {e}", f.name));

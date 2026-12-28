@@ -8,6 +8,48 @@ from pydantic import BaseModel, Field
 
 from ._bounds import I64_MAX, U8_MAX, U32_MAX
 
+# The channels a hotspot may use: 2.4 GHz, and the two 5 GHz blocks that are not
+# shared with radar. 6 GHz is left out on purpose: drones may not use it.
+HotspotChannel = Literal[
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+    36, 40, 44, 48,
+    149, 153, 157, 161, 165,
+]  # fmt: skip
+
+
+class HotspotRadioConfig(BaseModel):
+    """One radio of the hotspot. Every radio uses the hotspot's name and
+    passphrase, so a client moves between them on its own."""
+
+    id: str = Field(
+        pattern=r"^[a-z0-9]{1,8}$",
+        title="Name",
+        description="1 to 8 lowercase letters and digits, different on every radio.",
+    )
+    match: str = Field(
+        default="",
+        title="Wi-Fi adapter",
+        description=(
+            "The adapter's MAC address or the USB port it is plugged into "
+            "(1-1.2). Empty takes the next free adapter."
+        ),
+    )
+    channel: HotspotChannel = Field(
+        title="Channel",
+        description="1 to 13, 36 to 48, or 149 to 165.",
+    )
+    # Narrowed to what the channel and the adapter allow; a 2.4 GHz channel is
+    # always 20 MHz and 802.11n.
+    width_mhz: Literal[20, 40, 80] = Field(default=80, title="Channel width (MHz)")
+    standard: Literal["n", "ac", "ax"] = Field(default="ac", title="Wi-Fi standard")
+    max_stations: int = Field(
+        default=15,
+        ge=1,
+        le=128,
+        title="Most clients",
+        description="One more is turned away and joins another radio.",
+    )
+
 
 class HotspotConfig(BaseModel):
     # Off by default. The most common operator setup is "SBC is already
@@ -33,15 +75,13 @@ class HotspotConfig(BaseModel):
     #
     # Set this in config.yaml only to pin a deliberate shared passphrase.
     password: str = ""
-    channel: int = Field(default=6, ge=1, le=196)
-    # Which radio the access point binds. Empty means "resolve it by driver",
-    # which is what the agent does -- interface names are not stable across
-    # boots, so naming one here pins the AP to whatever that name happens to
-    # mean on the next boot. Set it only to override the resolution.
-    #
-    # A REST read route already reported this key while nothing consumed it, so
-    # a value set here used to be echoed back to the operator and then ignored.
-    interface: str = ""
+    # The radios to run the hotspot on. Empty is automatic: every Wi-Fi adapter
+    # that can host one, except the long-range radio, the first on channel 36
+    # and the second on 149. Adapters are named by MAC address or USB port
+    # because interface names move between boots.
+    # A plain default, not a factory: only that reaches the schema, where the
+    # native readers take a missing key's value from.
+    radios: list[HotspotRadioConfig] = Field(default=[], title="Hotspot radios")
 
 
 class MacPinConfig(BaseModel):

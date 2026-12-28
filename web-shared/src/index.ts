@@ -39,14 +39,14 @@ export {
   type VideoStatsSample,
 } from "./video-stats";
 export {
-  HERO_LEASE_S,
-  HERO_RELEASE_GRACE_MS,
-  HERO_RENEW_MS,
-  bindHeroHold,
-  createHeroHold,
-  useHeroHold,
-  type HeroHold,
-} from "./hero-hold";
+  TIER_LEASE_S,
+  TIER_RELEASE_GRACE_MS,
+  TIER_RENEW_MS,
+  bindMainTierHold,
+  createMainTierHold,
+  useMainTierHold,
+  type MainTierHold,
+} from "./main-tier-hold";
 export {
   PROFILE_RETRY_MS,
   invalidateProfile,

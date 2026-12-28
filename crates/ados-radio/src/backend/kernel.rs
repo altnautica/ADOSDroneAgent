@@ -309,7 +309,7 @@ impl RadioBackend for KernelMonitorBackend {
     /// Scan every adapter, resolve the configured roles, and read the
     /// selected adapter's enabled and DFS channel sets from its PHY.
     async fn detect(&self, cfg: &WfbConfig) -> Detection {
-        let outcome = adapter::detect_all(&cfg.interface).await;
+        let outcome = adapter::detect_all(&cfg.interface, &[]).await;
         let roles_cfg = ados_link_model::config::RadioAdaptersConfig::load_from(
             &ados_protocol::paths::config_path(),
         );

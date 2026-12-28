@@ -1,26 +1,54 @@
 //! The direct receive manager's generation loop: resolve the adapters, bring
 //! every WFB interface up, spawn the receive chain and its watchdogs, run the
 //! generation to completion, tear down and respawn.
+//!
+//! One loop runs per radio group ([`crate::groups`]), each with its own
+//! backend, receivers, transmitters and watchdogs. A loop reads and writes
+//! nothing of another's: a lost adapter, a refused bring-up or a watchdog that
+//! fires ends this group's generation and no other.
 
-use super::generation::{keep_receivers, served_drone, spawn_link_telemetry};
+use super::generation::{
+    first_drone, keep_receivers, served_drone, slot_set, spawn_link_telemetry,
+};
+use super::groups::AdapterDesk;
 use super::*;
+use crate::groups::GroupLane;
+use ados_protocol::radio_groups::GroupState;
 use ados_radio::session_epoch::KeyEpochs;
+
+/// What one group's receive loop runs with.
+pub(super) struct GroupLoop {
+    pub(super) lane: GroupLane,
+    pub(super) desk: Arc<AdapterDesk>,
+    pub(super) presence: GsPresenceCache,
+    /// Follows the drone's hops; `None` in a group that never leaves its
+    /// channel.
+    pub(super) hop_follower: Option<presence::HopFollower>,
+    pub(super) aux_counters: crate::AuxCounters,
+    pub(super) progress: MonitorProgress,
+}
 
 /// The receive manager's main loop: spawn a generation, run it to completion,
 /// restart with bounded backoff. Every radio verb goes through `backend`.
+/// `station` is the station's own config; the group's channel and ports are laid
+/// over it at the top of every pass.
 pub(super) async fn receive_loop(
-    config: &WfbConfig,
+    station: &WfbConfig,
     backend: &mut wfb_rx::DirectGroundBackend,
-    presence_cache: GsPresenceCache,
-    hop_follower: presence::HopFollower,
-    aux_counters: crate::AuxCounters,
-    progress: MonitorProgress,
+    run: GroupLoop,
 ) {
+    let GroupLoop {
+        lane,
+        desk,
+        presence: presence_cache,
+        hop_follower,
+        aux_counters,
+        progress,
+    } = run;
     let clock: Arc<dyn crate::watchdog::Clock> = Arc::new(SystemClock::default());
-    // Every retune (acquirer sweep, hop follow) lands on all WFB adapters at
-    // once, so the diversity receiver never splits across channels.
+    // Every retune (acquirer sweep, hop follow) lands on all the group's adapters
+    // at once, so the diversity receiver never splits across channels.
     let setter = backend.channel_setter();
-    let hint = wfb_rx::default_hint();
     // Telemetry emitter for the per-generation receive-link samples shipped to
     // the logging daemon. Constructed once for the service lifetime; each
     // generation spawns a 1 Hz task that clones it. Best-effort and
@@ -36,9 +64,12 @@ pub(super) async fn receive_loop(
     loop {
         // One stamp per pass, before the pairing gate. Every arm below either
         // completes a pass and comes back here or is itself inside a generation
-        // whose 1 s hero tick stamps again, so a healthy service always feeds
+        // whose 1 s receiver tick stamps again, so a healthy service always feeds
         // the watchdog and a loop wedged inside any one stage does not.
         progress.mark();
+        backend.manager_mut().run_as(station, &lane);
+        let config = backend.manager().config().clone();
+        let config = &config;
         // Pairing gate: without the rx key on disk there is nothing to receive.
         // (The Python side blocks here too; the pairing flow lands the key.)
         if !ados_link_model::keys::wfb_rx_key().exists() {
@@ -50,7 +81,8 @@ pub(super) async fn receive_loop(
             let due = unpaired_published
                 .map(|t| t.elapsed() >= UNPAIRED_SIDECAR_REFRESH)
                 .unwrap_or(true);
-            if due {
+            lane.set_state(GroupState::Down, Some("No drone is paired.".into()));
+            if due && lane.speaks_when_down() {
                 wfb_rx::write_blocked_unpaired_sidecar(
                     &config.interface,
                     config.rendezvous_channel(),
@@ -69,14 +101,13 @@ pub(super) async fn receive_loop(
         // (moved to the front when it passes the gate); otherwise every
         // verified RTL injection adapter is used (the management wifi and the
         // operator's control path are excluded and monitor mode is proven),
-        // with roles from `radio.adapters`. The direct role runs no mesh
-        // carrier, so no adapter is held back for it.
-        let plan = match backend
-            .manager()
-            .radio()
-            .resolve(&config.interface, false)
-            .await
-        {
+        // with roles from `radio.adapters`. The desk shares them out between
+        // the radio groups and never touches one another group runs on. The
+        // direct role runs no mesh carrier, so no adapter is held back for it.
+        let resolved = desk.resolve_for(&lane, backend, station).await;
+        let config = backend.manager().config().clone();
+        let config = &config;
+        let plan = match resolved {
             crate::adapter_plan::Resolution::Ready(plan) => plan,
             crate::adapter_plan::Resolution::NoInjection(sel) => {
                 // Injection setup did not establish. A slow USB link is the usual
@@ -89,13 +120,19 @@ pub(super) async fn receive_loop(
                     ..wfb_rx::GsAdapterInfo::from(&sel)
                 };
                 backend.manager_mut().set_adapter(adapter.clone());
-                wfb_rx::write_no_injection_sidecar(
-                    &sel.ifname,
-                    &adapter,
-                    config.rendezvous_channel(),
-                    config,
-                    Some(&ingest),
+                lane.set_state(
+                    GroupState::Down,
+                    Some(format!("Adapter {} cannot transmit.", sel.ifname)),
                 );
+                if lane.speaks_when_down() {
+                    wfb_rx::write_no_injection_sidecar(
+                        &sel.ifname,
+                        &adapter,
+                        config.rendezvous_channel(),
+                        config,
+                        Some(&ingest),
+                    );
+                }
                 tracing::warn!(
                     interface = %sel.ifname,
                     usb_speed_mbps = ?adapter.usb_speed_mbps,
@@ -109,15 +146,18 @@ pub(super) async fn receive_loop(
                 backend
                     .manager_mut()
                     .set_adapter(wfb_rx::GsAdapterInfo::default());
-                tracing::warn!("ground_no_wfb_adapter_found");
+                tracing::warn!(group = lane.id(), "ground_no_wfb_adapter_found");
+                lane.set_state(GroupState::Down, Some("No adapter is plugged in.".into()));
                 // Replace whatever the last generation published: an adapter
                 // pulled mid-session must not leave `connected` on the sidecar.
-                wfb_rx::write_no_adapter_sidecar(
-                    &config.interface,
-                    config.rendezvous_channel(),
-                    config,
-                    Some(&ingest),
-                );
+                if lane.speaks_when_down() {
+                    wfb_rx::write_no_adapter_sidecar(
+                        &config.interface,
+                        config.rendezvous_channel(),
+                        config,
+                        Some(&ingest),
+                    );
+                }
                 tokio::time::sleep(RETRY_INTERVAL).await;
                 continue;
             }
@@ -138,6 +178,7 @@ pub(super) async fn receive_loop(
         }
         backend.manager_mut().set_adapter(adapter.clone());
         backend.manager_mut().set_plan(&plan);
+        lane.set_state(GroupState::Starting, None);
         let interface = backend.manager().interface().to_string();
         // Stage boundary: the adapters are resolved. Stamped here as well as at
         // the top of the pass so the regulatory gate + monitor-mode + txpower
@@ -173,15 +214,24 @@ pub(super) async fn receive_loop(
                 enabled_channels: manager.enabled_channels().iter().copied().collect(),
                 posture,
             };
-            wfb_rx::write_reg_blocked_sidecar(
-                &interface,
-                &adapter,
-                config.rendezvous_channel(),
-                config,
-                &reg,
-                e.reason_code(),
-                Some(&ingest),
+            lane.set_state(
+                GroupState::Down,
+                Some(format!(
+                    "The regulatory domain does not permit channel {}.",
+                    config.rendezvous_channel()
+                )),
             );
+            if lane.speaks_when_down() {
+                wfb_rx::write_reg_blocked_sidecar(
+                    &interface,
+                    &adapter,
+                    config.rendezvous_channel(),
+                    config,
+                    &reg,
+                    e.reason_code(),
+                    Some(&ingest),
+                );
+            }
             tokio::time::sleep(RETRY_INTERVAL).await;
             continue;
         }
@@ -191,19 +241,21 @@ pub(super) async fn receive_loop(
         // the PRIMARY: its video receiver anchors the generation's liveness.
         // Every other slot (the other registered drones, and the provisional
         // slot an unissued drone transmits on) gets its own receivers on the
-        // same adapters. `fleet_slots` orders them that way; re-sorting here
-        // would make an empty provisional slot the primary.
-        let registry_path = std::path::Path::new(FLEET_REGISTRY_PATH);
-        let slots = wfb_rx::fleet_slots(&FleetRegistry::load(registry_path));
-        let primary_slot = slots[0];
+        // same adapters. The board orders them that way; re-sorting here would
+        // make an empty provisional slot the primary.
+        let Some(primary_slot) = first_drone(&lane, &progress).await else {
+            continue;
+        };
+        let slots = slot_set(&lane);
 
         // Shared liveness state for this generation. The counter takes the
         // valid decodes of every video receiver, so a radio on the fleet's
         // channel reads as linked whichever drone is heard.
         let counter = SharedValidCounter::new();
-        hop_follower.set_valid_counter(counter.clone());
-        let hero_path = std::path::PathBuf::from(crate::fleet_hero::hero_path());
-        let links = SlotLinks::new(served_drone(primary_slot, &hero_path, registry_path));
+        if let Some(follower) = &hop_follower {
+            follower.set_valid_counter(counter.clone());
+        }
+        let links = SlotLinks::new(served_drone(&lane, primary_slot, &slots));
         backend.attach_planes(wfb_rx::GroundPlanes {
             valid: counter.clone(),
             links: links.clone(),
@@ -218,8 +270,8 @@ pub(super) async fn receive_loop(
         // What the stats readers put on the sidecar beside the link block: the
         // rendezvous home, the regulatory snapshot the gate resolved, and the
         // resolved adapter facts, symmetric with the drone side.
-        let fanout_counters = fanout::FanoutCounters::new();
         let ctx = Arc::new(StatsContext {
+            lane: lane.clone(),
             counter: counter.clone(),
             links: links.clone(),
             clock: clock.clone(),
@@ -235,14 +287,13 @@ pub(super) async fn receive_loop(
             zombie_kills: zombie_kills.clone(),
             child_restarts: child_restarts.clone(),
             ingest: ingest.clone(),
-            fanout: fanout_counters.clone(),
             aux: aux_counters.clone(),
         });
         let mut receivers = match FleetReceivers::start(
             manager,
             ctx,
             primary_slot,
-            &slots[1..],
+            &slots,
             std::time::Instant::now(),
         ) {
             Ok(receivers) => receivers,
@@ -255,8 +306,10 @@ pub(super) async fn receive_loop(
         };
         tracing::info!(
             fleet_id = manager.fleet_id(),
+            group = lane.id(),
+            channel = manager.channel(),
             primary_slot,
-            slots = ?slots,
+            slots = ?slots.slots,
             "ground_receive_chain_spawned"
         );
 
@@ -275,20 +328,9 @@ pub(super) async fn receive_loop(
             tokio::time::sleep(RETRY_INTERVAL).await;
             continue;
         }
+        lane.set_state(GroupState::Up, None);
+        lane.set_transmitting(gen_tx.is_running().then(|| manager.tx_epoch()));
         let rx_handle = receivers.primary_rx();
-
-        // Fan-out as a sub-service (the HERO slot's video egress → 5600 media
-        // ingest + 5605 LCD), aborted with the generation. It follows the operator's
-        // hero selection, published as a sidecar by the hero route, and re-points
-        // itself when that changes; the primary slot is what it serves when no
-        // live selection exists, which is the boot state and the permanent state
-        // of a single-drone fleet. The shared counters are read by the stats
-        // reader so the wfb-stats sidecar surfaces the forwarded/drop totals (the
-        // fan-out hop, otherwise blind to the cross-process diagnostics).
-        let fanout_task = tokio::spawn(fanout::run_default_fanout(
-            primary_slot,
-            fanout_counters.clone(),
-        ));
 
         // 1 Hz receive-link telemetry for this generation: ship the link's
         // RSSI / SNR / uncorrected-FEC (the uplink command radio, mirroring the
@@ -322,11 +364,17 @@ pub(super) async fn receive_loop(
         let mut watchdog = manager
             .build_watchdog(
                 counter.clone(),
-                presence_cache.clone(),
+                Arc::new(presence_cache.of_group(lane.clone())),
                 rx_handle.clone(),
                 clock.clone(),
                 setter.clone(),
-                hint.clone(),
+                // The channel to try first after a restart, for a radio that
+                // may leave its home.
+                if lane.one_of_several() {
+                    wfb_rx::no_hint()
+                } else {
+                    wfb_rx::default_hint()
+                },
             )
             .with_health(rx_health.clone());
         let mut watchdog_task = tokio::spawn(async move {
@@ -336,18 +384,21 @@ pub(super) async fn receive_loop(
         // The per-second supervision of the receivers. It returns, ending the
         // generation, only when the primary slot is released: a new primary has
         // to be chosen by a fresh generation.
-        let keep = keep_receivers(&mut receivers, primary_slot, &progress);
+        let keep = keep_receivers(&mut receivers, &links, &lane, primary_slot, &progress);
         tokio::pin!(keep);
 
         let outranked = uplink_outranked(counter.clone(), wfb_rx::ground_epochs());
         tokio::pin!(outranked);
         let mut reclaimed = false;
+        // Adapters that were only shared out anew are there to be used.
+        let mut at_once = false;
 
         // The generation ends when any of: the primary video receiver cannot be
         // kept up, the zombie watchdog kills it, the valid-packet watchdog
-        // terminates it, a running ground transmitter stops producing bytes, or
-        // the primary slot leaves the fleet. A change of the uplink state is
-        // applied in place and the generation goes on.
+        // terminates it, a running ground transmitter stops producing bytes, the
+        // primary slot leaves the fleet, or the group's adapters were shared out
+        // anew. A change of the uplink state, and a request to transmit on a
+        // newer session, are applied in place and the generation goes on.
         // `&mut` the watchdog handles so the arm that did NOT win is not
         // dropped-and-detached here — a dropped JoinHandle leaves the task
         // running, so the zombie + valid-packet watchdogs would pile up across
@@ -363,12 +414,25 @@ pub(super) async fn receive_loop(
                 _ = &mut watchdog_task => break,
                 _ = gen_tx.wait_stall() => break,
                 _ = &mut keep => break,
+                _ = lane.until_dirty() => {
+                    tracing::info!(group = lane.id(), "ground_group_adapters_changed");
+                    at_once = true;
+                    break;
+                }
+                _ = lane.until_raised() => {
+                    tracing::info!(group = lane.id(), "ground_tx_restarting_for_a_moved_drone");
+                    if !gen_tx.restart().await {
+                        break;
+                    }
+                    lane.set_transmitting(gen_tx.is_running().then(|| manager.tx_epoch()));
+                }
                 _ = &mut outranked, if !reclaimed => {
                     reclaimed = true;
                     tracing::info!("ground_tx_restarting_above_the_drone_epoch");
                     if !gen_tx.restart().await {
                         break;
                     }
+                    lane.set_transmitting(gen_tx.is_running().then(|| manager.tx_epoch()));
                 }
                 ask = asks.next() => {
                     // The sender is the process-wide uplink; it never drops.
@@ -376,26 +440,29 @@ pub(super) async fn receive_loop(
                     if !gen_tx.apply(ask, || manager.spawn_uplink_watcher()).await {
                         break;
                     }
+                    lane.set_transmitting(gen_tx.is_running().then(|| manager.tx_epoch()));
                 }
             }
         }
 
         // Tear down the generation's sub-tasks before respawning. The two
-        // watchdog handles are aborted alongside the fan-out / telemetry /
-        // feedback tasks (an already-finished task's abort is a no-op), so no generation's
+        // watchdog handles are aborted alongside the telemetry and feedback
+        // tasks (an already-finished task's abort is a no-op), so no generation's
         // watchdog survives into the next, mirroring the air-side abort-siblings
         // discipline. Closing `gen_tx` stops both transmitters, waits until
         // both exited, and only then detaches the generation from the uplink,
         // so a take waiting on it is answered once nothing it ran transmits.
         zombie_task.abort();
         watchdog_task.abort();
-        fanout_task.abort();
         telemetry_task.abort();
         feedback_task.abort();
+        lane.set_state(GroupState::Starting, None);
         gen_tx.close().await;
         backend.detach_planes();
 
-        tokio::time::sleep(RETRY_INTERVAL).await;
+        if !at_once {
+            tokio::time::sleep(RETRY_INTERVAL).await;
+        }
     }
 }
 

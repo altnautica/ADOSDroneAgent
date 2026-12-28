@@ -273,6 +273,7 @@ fn snapshot(
 ) -> Map<String, Value> {
     ados_control_core::wfb_pair_state::PairStatus {
         paired,
+        awaiting_drone: false,
         peer,
         paired_at: Value::Null,
         fingerprint,

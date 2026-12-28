@@ -22,6 +22,8 @@ ados-control-core = { path = "../ados-control-core" }
 # switch builds its frames with.
 ados-protocol = { workspace = true, features = ["mavlink"] }
 ados-link-model = { workspace = true }
+# The client every request to a drone on the hotspot goes through.
+ados-fleet-link = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
 # The fleet slot registry, the receive chains and the linked-peer window.
@@ -32,7 +34,7 @@ ados-hid = { path = "../ados-hid" }
 ados-net = { path = "../ados-net" }
 # The tailnet logout of a factory reset.
 ados-tailscale = { path = "../ados-tailscale" }
-# The neighbour staleness window the hero reconciler reads.
+# The neighbour staleness window the fleet document reads.
 ados-swarm = { workspace = true }
 # The ground-station recorder lifecycle.
 ados-video = { path = "../ados-video" }
@@ -55,6 +57,9 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 hyper = { workspace = true, features = ["client"] }
 hyper-util = { workspace = true }
+# The connection to each fleet drone's own detection stream.
+tokio-tungstenite = "0.29"
+futures-util = { version = "0.3", default-features = false }
 axum = { workspace = true, features = ["ws"] }
 http = { workspace = true }
 http-body-util = { workspace = true }
@@ -66,6 +71,8 @@ pmtiles = { workspace = true }
 async-trait = { workspace = true }
 ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
 ados-mavlink-router = { path = "../ados-mavlink-router" }
+# The drone half of a radio group move, run against the station half.
+ados-radio = { path = "../ados-radio" }
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }
 pmtiles = { workspace = true, features = ["write"] }

@@ -174,7 +174,7 @@ fn agent_video_ground_station_gate() {
 }
 
 #[test]
-fn agent_video_profile_override_precedence() {
+fn the_video_sections_own_profile_wins_over_the_agents() {
     // video.profile overrides agent.profile when both are set.
     let yaml = "\
 agent:
@@ -197,7 +197,7 @@ fn agent_video_malformed_yaml_falls_back_to_default() {
     assert!(c.profile.is_none());
 }
 
-/// The `/video/camera/thumbnail` slice default agrees with the schema.
+/// The `/video/camera` slice default agrees with the schema.
 #[test]
 fn config_slice_conforms() {
     ados_config::schema::assert_slice_conforms::<CameraConfig>("/video/camera");

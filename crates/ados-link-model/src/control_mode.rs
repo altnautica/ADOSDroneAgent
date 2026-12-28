@@ -9,6 +9,8 @@ use ados_protocol::paths::GS_INPUT_STATE_MAX_AGE_MS;
 use ados_protocol::sidecar::read_fresh_from;
 use serde::{Deserialize, Serialize};
 
+use crate::pilot_target::TargetBlock;
+
 /// `control.mode` (per drone; the GS learns it from the relayed pilot state).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,6 +82,12 @@ pub struct GsInputState {
     /// Why an RC transmitter's arm switch is refused, while it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rc_arm_block: Option<String>,
+    /// The device id of the drone the pad flies.
+    #[serde(default)]
+    pub target_device: Option<String>,
+    /// Why the pad flies no drone: nothing is sent while it is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_block: Option<TargetBlock>,
 }
 
 pub fn wall_ms() -> u64 {
@@ -130,6 +138,8 @@ mod tests {
             control_mode_source: ModeSource::Emergency,
             controller: None,
             rc_arm_block: None,
+            target_device: None,
+            target_block: Some(TargetBlock::NoneSelected),
         };
         s.save(&p).unwrap();
         assert_eq!(read_control_mode(&p), ControlMode::Elrs);
@@ -138,5 +148,6 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
         assert_eq!(v["control_mode"], "elrs");
         assert_eq!(v["control_mode_source"], "emergency");
+        assert_eq!(v["target_block"], "none_selected");
     }
 }

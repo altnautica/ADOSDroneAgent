@@ -16,9 +16,8 @@ pub const STATUS_EMERGENCY: u8 = 1 << 2;
 /// `status` bit 3: the GPS fix is usable (3D or better). A beacon with this bit
 /// clear carries a position no other drone may separate against.
 pub const STATUS_GPS_OK: u8 = 1 << 3;
-/// `status` bit 4: this drone is the operator-selected hero (for example, the
-/// one streaming full video). Exclusive fleet-wide.
-pub const STATUS_HERO: u8 = 1 << 4;
+/// `status` bit 4: this drone sends full video now. Any number of drones may.
+pub const STATUS_FULL_VIDEO: u8 = 1 << 4;
 
 /// `status` bits 5-7: the sender's currently active
 /// [`ModePrecedence`](crate::ModePrecedence). Three bits hold all five levels

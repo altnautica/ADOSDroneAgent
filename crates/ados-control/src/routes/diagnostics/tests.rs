@@ -232,7 +232,7 @@ fn a_dead_source_hop_is_stalled_at_the_first_hop() {
     // point: its "upstream" is the physical source, treated as present.
     let (hops, dies) = resolve_hops(vec![
         finding("rf_to_decode", Some(false)),
-        finding("decode_to_fanout", Some(false)),
+        finding("decode_to_served", Some(false)),
     ]);
     assert_eq!(dies, json!("rf_to_decode"));
     assert_eq!(hops[0]["verdict"], json!("stalled"));
@@ -392,92 +392,34 @@ fn gs_deaf_link_stalls_at_decode_with_the_cause() {
 }
 
 #[test]
-fn gs_fanout_dead_is_isolated_from_a_healthy_decode() {
-    // Decoding fine, but fanout_forwarded flat → the fault is the fan-out, not
-    // the decode. The served hop is then starved (no_upstream).
-    let s0 = sample(
-        Some(1000),
-        true,
-        &[
-            ("packets_received", json!(550)),
-            ("fanout_forwarded", json!(10000)),
-        ],
-    );
-    let s1 = sample(
-        Some(1000),
-        true,
-        &[
-            ("packets_received", json!(550)),
-            ("fanout_forwarded", json!(10000)),
-        ],
-    );
-    let (hops, dies) = resolve_hops(gs_hops(&s0, &s1));
-    assert_eq!(verdicts(&hops), vec!["flowing", "stalled", "no_upstream"]);
-    assert_eq!(dies, json!("decode_to_fanout"));
-}
+fn gs_a_media_server_that_takes_nothing_in_is_told_from_a_healthy_decode() {
+    let decoding = [("packets_received", json!(550))];
+    let s0 = sample(Some(1000), true, &decoding);
+    let (hops, dies) = resolve_hops(gs_hops(&s0, &sample(Some(1000), true, &decoding)));
+    assert_eq!(verdicts(&hops), vec!["flowing", "stalled"]);
+    assert_eq!(dies, json!("decode_to_served"));
 
-#[test]
-fn gs_all_hops_flow_end_to_end() {
-    // Decode + fan-out + mediamtx ingest all advancing → every hop flows.
-    let s0 = sample(
-        Some(1000),
-        true,
-        &[
-            ("packets_received", json!(550)),
-            ("fanout_forwarded", json!(10000)),
-        ],
-    );
-    let s1 = sample(
-        Some(2000),
-        true,
-        &[
-            ("packets_received", json!(550)),
-            ("fanout_forwarded", json!(11000)),
-        ],
-    );
-    let (hops, dies) = resolve_hops(gs_hops(&s0, &s1));
-    assert_eq!(verdicts(&hops), vec!["flowing", "flowing", "flowing"]);
+    let (hops, dies) = resolve_hops(gs_hops(&s0, &sample(Some(2000), true, &decoding)));
+    assert_eq!(verdicts(&hops), vec!["flowing", "flowing"]);
     assert_eq!(dies, Value::Null);
 }
 
 #[test]
 fn gs_served_hop_is_unknown_on_whep_liveness_alone() {
-    // The ground mediamtx management API is auth-gated (mtx_bytes None), so the
+    // The ground mediamtx management API does not answer (mtx_bytes None), so the
     // served hop only knows whether WHEP is serving. Serving proves mediamtx is
     // up, not that frames move, so the verdict must be unknown, never flowing.
-    let s0 = sample(
-        None,
-        true,
-        &[
-            ("packets_received", json!(550)),
-            ("fanout_forwarded", json!(10000)),
-        ],
-    );
-    let s1 = sample(
-        None,
-        true,
-        &[
-            ("packets_received", json!(550)),
-            ("fanout_forwarded", json!(11000)),
-        ],
-    );
-    let (hops, _dies) = resolve_hops(gs_hops(&s0, &s1));
-    assert_eq!(hops[2]["verdict"], json!("unknown"));
+    let decoding = [("packets_received", json!(550))];
+    let s0 = sample(None, true, &decoding);
+    let (hops, _dies) = resolve_hops(gs_hops(&s0, &sample(None, true, &decoding)));
+    assert_eq!(hops[1]["verdict"], json!("unknown"));
     assert_eq!(
-        hops[2]["method"],
-        json!("WHEP endpoint serving (mediamtx API auth-gated)")
+        hops[1]["method"],
+        json!("WHEP endpoint serving (mediamtx API silent)")
     );
 
     // A WHEP endpoint that is not serving at all is a proven stall.
-    let s1 = sample(
-        None,
-        false,
-        &[
-            ("packets_received", json!(550)),
-            ("fanout_forwarded", json!(12000)),
-        ],
-    );
-    let (hops, dies) = resolve_hops(gs_hops(&s0, &s1));
-    assert_eq!(hops[2]["verdict"], json!("stalled"));
-    assert_eq!(dies, json!("fanout_to_served"));
+    let (hops, dies) = resolve_hops(gs_hops(&s0, &sample(None, false, &decoding)));
+    assert_eq!(hops[1]["verdict"], json!("stalled"));
+    assert_eq!(dies, json!("decode_to_served"));
 }

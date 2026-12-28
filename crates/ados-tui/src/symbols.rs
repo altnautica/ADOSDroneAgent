@@ -10,7 +10,7 @@ pub struct Symbols {
     /// Preset name as stored in the preferences file.
     pub name: &'static str,
     /// One icon per tab, in tab order. Empty strings draw the label only.
-    pub tab_icons: [&'static str; 9],
+    pub tab_icons: [&'static str; 10],
     pub ok: &'static str,
     pub warn: &'static str,
     pub err: &'static str,
@@ -59,6 +59,7 @@ pub const NERD: Symbols = Symbols {
         "\u{f09ed}", // md-text_box_outline
         "\u{f061a}", // md-chip
         "\u{f0493}", // md-cog
+        "\u{f0570}", // md-view_grid
     ],
     ok: "✓",
     warn: "▲",
@@ -82,7 +83,7 @@ pub const UNICODE: Symbols = Symbols {
     // `≡` for Params and `▤` for Logs: the variation-selector gear and `☰`
     // render at different widths across terminals and shift every cell after
     // them.
-    tab_icons: ["◎", "✈", "≋", "▶", "≡", "◇", "▤", "▣", "⚙"],
+    tab_icons: ["◎", "✈", "≋", "▶", "≡", "◇", "▤", "▣", "⚙", "▦"],
     ok: "✓",
     warn: "▲",
     err: "✗",
@@ -102,7 +103,7 @@ pub const UNICODE: Symbols = Symbols {
 /// 7-bit ASCII only.
 pub const ASCII: Symbols = Symbols {
     name: "ascii",
-    tab_icons: ["", "", "", "", "", "", "", "", ""],
+    tab_icons: ["", "", "", "", "", "", "", "", "", ""],
     ok: "+",
     warn: "!",
     err: "x",

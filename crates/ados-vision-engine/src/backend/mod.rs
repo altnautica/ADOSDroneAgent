@@ -173,9 +173,9 @@ pub trait VisionBackend: Send + Sync {
             BackendState::Unavailable
         }
     }
-    /// Why the backend cannot run inference, when the backend knows. `None`
-    /// for a working backend (and for a sidecar, whose reason is its socket).
-    fn unavailable_reason(&self) -> Option<&str> {
+    /// Why the backend cannot run inference, in words an operator can act on.
+    /// `None` for a working backend.
+    fn unavailable_reason(&self) -> Option<String> {
         None
     }
     /// Whether the requested backend does not exist in this build at all (its
@@ -246,7 +246,9 @@ pub use unavailable::UnavailableBackend;
 
 /// The minimal config view the picker needs (avoids a config dependency cycle).
 pub struct BackendPrefs<'a> {
-    /// Operator preference: "auto" | "mock" | "onnx" | "onnx-cuda" | "rknn" | "hailo".
+    /// The backend to run: "mock" | "onnx" | "onnx-cuda" | "rknn" | "hailo".
+    /// `auto` is resolved before this, by `VisionConfig::backend_for`, which
+    /// knows the detector file and the attached accelerators.
     pub preference: &'a str,
     /// The accelerator sidecar socket path for the rknn backend.
     pub rknn_socket_path: String,
@@ -265,10 +267,7 @@ pub struct BackendPrefs<'a> {
 /// Whether the build carries the ONNX CPU backend.
 const ONNX_COMPILED: bool = cfg!(feature = "onnx");
 
-/// Pick the backend for a board.
-///
-/// "auto" resolves by SoC through the shared resolver
-/// ([`ados_config::vision::auto_backend`]). An explicit preference is honoured.
+/// Build the backend `prefs` names; `soc` is for the log.
 ///
 /// A requested real backend that cannot exist in this build (ONNX without the
 /// `onnx` feature, an unknown name) resolves to an [`UnavailableBackend`], never
@@ -277,14 +276,8 @@ const ONNX_COMPILED: bool = cfg!(feature = "onnx");
 /// who enabled vision sees that no inference is running. The mock is selected
 /// only by an explicit `mock` preference.
 pub fn select_backend(soc: &str, prefs: &BackendPrefs) -> Box<dyn VisionBackend> {
-    let want = match prefs.preference {
-        "auto" => ados_config::vision::auto_backend(soc, None),
-        other => other,
-    };
-    let backend: Box<dyn VisionBackend> = match want {
+    let backend: Box<dyn VisionBackend> = match prefs.preference {
         "rknn" => Box::new(SidecarBackend::new(prefs.rknn_socket_path.clone(), "rknn")),
-        // The Pi 5 + AI HAT (Hailo-8) is selected explicitly, not by "auto": the HAT is a PCIe device,
-        // not the SoC, so the SoC string (bcm2712) does not reveal it. The Python sidecar owns HailoRT.
         "hailo" => Box::new(SidecarBackend::new(
             prefs.hailo_socket_path.clone(),
             "hailo",
@@ -316,7 +309,7 @@ pub fn select_backend(soc: &str, prefs: &BackendPrefs) -> Box<dyn VisionBackend>
             onnx_compiled = ONNX_COMPILED,
             reason = backend
                 .unavailable_reason()
-                .unwrap_or("the accelerator sidecar is not answering on its socket"),
+                .unwrap_or_default(),
             "vision_backend_unavailable"
         ),
     }

@@ -23,7 +23,7 @@
 //!
 //! Stall detection is a separate concern with its own wall-clock thresholds
 //! (`health::INBOUND_FLOW_STALL`, `health::STARTUP_GRACE_MAX`,
-//! `wfb_tee::WFB_TEE_PROGRESS_TIMEOUT`); sampling them more often does not
+//! `wfb_tee::progress::WFB_TEE_PROGRESS_TIMEOUT`); sampling them more often does not
 //! make them trip sooner.
 
 use std::time::Duration;

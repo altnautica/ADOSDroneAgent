@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from ados.services.vision.sidecar_protocol import (
     DenseRequest,
     EmbedRequest,
+    HealthRequest,
     InferRequest,
     LoadModelRequest,
     ProtocolError,
@@ -43,8 +44,8 @@ class Backend(Protocol):
     A backend turns typed requests into response mappings already in the
     protocol shape (see :func:`ok_response` / :func:`error_response`). Both the
     RKNN and Hailo sidecars implement this so the socket plumbing is shared.
-    The server serialises every call into a backend, so an implementation does
-    not need its own locking.
+    The server serialises every call into a backend except :meth:`health`, so an
+    implementation does not need its own locking.
     """
 
     def load_model(self, req: LoadModelRequest) -> dict[str, Any]: ...
@@ -56,6 +57,15 @@ class Backend(Protocol):
     def embed(self, req: EmbedRequest) -> dict[str, Any]: ...
 
     def unload(self, req: UnloadRequest) -> dict[str, Any]: ...
+
+    def health(self) -> dict[str, Any]:
+        """Whether the vendor runtime loads and finds its device. Runs beside an
+        inference, so it touches no resident model."""
+        ...
+
+    def close(self) -> None:
+        """Release every resident model and the device; the process is ending."""
+        ...
 
 
 class SidecarServer:
@@ -116,6 +126,9 @@ class SidecarServer:
         finally:
             with contextlib.suppress(FileNotFoundError):
                 path.unlink()
+            # Waits out a call still on the device: its runtime must not be
+            # released under it.
+            self._call_locked(self._run_deadline_s, self._backend.close)
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -145,8 +158,15 @@ class SidecarServer:
         except (ProtocolError, KeyError, ValueError) as exc:
             return error_response(f"bad request: {exc}")
 
+        limit = self._run_deadline_s
+        if isinstance(req, HealthRequest):
+            try:
+                return await asyncio.to_thread(self._backend.health)
+            except Exception as exc:  # a vendor import can fail in any way
+                return error_response(f"backend error: {exc}")
         if isinstance(req, LoadModelRequest):
             call: Any = self._backend.load_model
+            limit = self._load_deadline_s
         elif isinstance(req, EmbedRequest):
             call = self._backend.embed
         elif isinstance(req, DenseRequest):
@@ -158,25 +178,24 @@ class SidecarServer:
 
         # The backend call may block on the NPU, so run it off the loop.
         try:
-            return await asyncio.to_thread(self._call_locked, call, req)
+            response: dict[str, Any] = await asyncio.to_thread(
+                self._call_locked, limit, call, req
+            )
+            return response
         except Exception as exc:  # backend bug must not drop the connection
             self._log.error("sidecar_backend_error", error=str(exc))
             return error_response(f"backend error: {exc}")
 
-    def _call_locked(self, call: Any, req: Any) -> dict[str, Any]:
-        limit = (
-            self._load_deadline_s if isinstance(req, LoadModelRequest) else self._run_deadline_s
-        )
+    def _call_locked(self, limit: float, call: Any, *args: Any) -> Any:
         with self._backend_lock:
             # A stuck vendor call cannot be cancelled, and may hold the
             # interpreter lock: this timer runs in a C thread and ends the
             # process with every thread's stack on stderr.
-            faulthandler.dump_traceback_later(limit, exit=True, file=sys.__stderr__)
+            faulthandler.dump_traceback_later(limit, exit=True, file=sys.__stderr__ or sys.stderr)
             try:
-                result: dict[str, Any] = call(req)
+                return call(*args)
             finally:
                 faulthandler.cancel_dump_traceback_later()
-            return result
 
     async def _safe_write(
         self, writer: asyncio.StreamWriter, payload: dict[str, Any]

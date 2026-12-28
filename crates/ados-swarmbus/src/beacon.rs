@@ -38,7 +38,7 @@
 // The status bit layout is defined once, in the control-law crate, so the bits a
 // beacon encodes and the bits a control law reads cannot drift apart.
 use ados_swarm::status::{
-    STATUS_ARMED, STATUS_EMERGENCY, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO,
+    STATUS_ARMED, STATUS_EMERGENCY, STATUS_FULL_VIDEO, STATUS_GPS_OK, STATUS_GUIDED,
     STATUS_PRECEDENCE_MASK,
 };
 use ados_swarm::{FleetState, ModePrecedence, SwarmMode};
@@ -230,9 +230,9 @@ impl SwarmBeacon {
         self.status & STATUS_GPS_OK != 0
     }
 
-    /// This drone is the operator-selected hero ([`STATUS_HERO`]).
-    pub fn hero(&self) -> bool {
-        self.status & STATUS_HERO != 0
+    /// This drone's video tier is `main`: it sends full video ([`STATUS_FULL_VIDEO`]).
+    pub fn full_video(&self) -> bool {
+        self.status & STATUS_FULL_VIDEO != 0
     }
 
     /// The sender's active mode-precedence level, decoded from `status` bits 5-7.

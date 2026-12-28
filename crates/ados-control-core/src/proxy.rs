@@ -81,17 +81,48 @@ pub async fn forward(
     forward_plain(socket, request, on_absent).await
 }
 
+/// Forward any request, WebSocket upgrades included, over a connection the
+/// caller already opened, with the same streaming and the same deadlines. The
+/// caller aims the request and sets its headers. Answers 502 when the far end
+/// fails before answering and 504 when it stays silent.
+pub async fn forward_over<S>(stream: S, request: Request) -> Response
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let broken = || {
+        detail(
+            StatusCode::BAD_GATEWAY,
+            "the upstream API closed the connection",
+        )
+    };
+    if is_websocket_upgrade(request.headers()) {
+        upgrade_over(stream, request, UPSTREAM_HEAD_TIMEOUT, broken).await
+    } else {
+        exchange_over(stream, request, UPSTREAM_HEAD_TIMEOUT, broken).await
+    }
+}
+
 async fn forward_within(
     socket: &Path,
     request: Request,
     head_timeout: std::time::Duration,
     on_absent: impl FnOnce() -> Response,
 ) -> Response {
-    let stream = match UnixStream::connect(socket).await {
-        Ok(s) => s,
-        Err(_) => return on_absent(),
-    };
+    match UnixStream::connect(socket).await {
+        Ok(stream) => exchange_over(stream, request, head_timeout, on_absent).await,
+        Err(_) => on_absent(),
+    }
+}
 
+async fn exchange_over<S>(
+    stream: S,
+    request: Request,
+    head_timeout: std::time::Duration,
+    on_absent: impl FnOnce() -> Response,
+) -> Response
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
     // Drive the upstream connection on its own task. `handshake` returns a sender
     // and a connection future that must be polled for the exchange to progress.
     let (mut sender, conn) = match hyper::client::conn::http1::handshake(TokioIo::new(stream)).await
@@ -175,8 +206,14 @@ pub fn relay_response(upstream: http::Response<Incoming>) -> Response {
         }
         headers.append(name.clone(), value.clone());
     }
+    out.extensions_mut().insert(FromUpstream);
     out
 }
+
+/// On a response the far end sent, and not on one this module answered in its
+/// place.
+#[derive(Clone, Copy, Debug)]
+pub struct FromUpstream;
 
 /// True when the request is a WebSocket upgrade handshake (`Connection` lists
 /// `upgrade` AND `Upgrade: websocket`), so it routes through the transport-level
@@ -284,6 +321,7 @@ where
     // switch headers (Sec-WebSocket-Accept, etc.) minus hop-by-hop.
     let mut switching = Response::new(Body::empty());
     *switching.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    switching.extensions_mut().insert(FromUpstream);
     {
         let headers = switching.headers_mut();
         for (name, value) in upstream.headers().iter() {

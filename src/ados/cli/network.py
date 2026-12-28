@@ -1,4 +1,4 @@
-"""``ados network`` CLI: stable-MAC pinning, operating region, AP passphrase.
+"""``ados network`` CLI: hotspot, stable-MAC pinning, operating region, AP passphrase.
 
 Some onboard USB WiFi chipsets have no efuse MAC and randomize their address
 each boot, churning the DHCP lease (and the box's IP). The agent auto-pins a
@@ -27,12 +27,16 @@ from typing import Any
 import click
 
 from ados.cli import _agent_http
+from ados.cli._network_hotspot import hotspot_group
 from ados.core.paths import AP_PASSPHRASE_PATH, CONFIG_YAML, MAC_PINS_STATE_PATH
 
 
 @click.group("network", help="Inspect and manage network adapter settings.")
 def network_group() -> None:
     pass
+
+
+network_group.add_command(hotspot_group)
 
 
 @network_group.group("mac", help="Stable-MAC pinning for no-efuse adapters.")
@@ -82,7 +86,7 @@ def mac_status(as_json: bool) -> None:
     help="Also re-tag the LIVE interface now (drops connections over it).",
 )
 def mac_pin(iface: str, mac: str | None, apply_now: bool) -> None:
-    payload: dict = {"iface": iface, "mac": mac, "apply_now": apply_now}
+    payload: dict[str, Any] = {"iface": iface, "mac": mac, "apply_now": apply_now}
     _, body = _agent_http.request("POST", "/api/v1/network/mac/pin", json_body=payload)
     click.echo(
         f"iface={body.get('iface')} mac={body.get('mac')} "

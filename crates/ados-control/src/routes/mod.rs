@@ -33,6 +33,8 @@ pub mod mavlink_ports;
 pub mod mavlink_ws;
 pub mod mcp;
 pub mod network_client_read;
+pub mod network_fleet_ap;
+pub mod network_fleet_leave;
 pub mod observability;
 pub mod pairing;
 pub mod peer_backfill;
@@ -57,10 +59,10 @@ pub mod system;
 pub mod system_resources;
 pub mod video;
 pub mod video_config_write;
-pub mod video_profile;
 pub mod video_snapshot;
 pub mod video_status;
 pub(crate) mod video_streams;
+pub mod video_tier;
 pub mod vision;
 pub mod vision_detections;
 pub mod vision_detector;
@@ -68,6 +70,7 @@ pub mod vision_upload;
 pub mod wfb;
 pub mod wfb_history;
 pub mod wfb_local_bind;
+pub mod wfb_move;
 pub mod wfb_pair_write;
 pub mod wfb_write;
 pub mod whep;
@@ -128,10 +131,10 @@ pub fn build_router(state: FrontState, hid_native: bool) -> Router {
     router
         .fallback(non_native_fallback)
         .layer(axum::middleware::from_fn_with_state(
-            crate::armed_guard::ArmedGuardState {
-                app: state.app.clone(),
-                vehicle: state.vehicle_armed.clone(),
-            },
+            crate::armed_guard::ArmedGuardState::new(
+                state.app.clone(),
+                state.vehicle_armed.clone(),
+            ),
             crate::armed_guard::armed_guard,
         ))
         .layer(axum::middleware::from_fn_with_state(

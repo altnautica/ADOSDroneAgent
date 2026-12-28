@@ -25,10 +25,18 @@ const GROUNDLINK_CMD_TIMEOUT: Duration = Duration::from_secs(30);
 /// reply (its `ok` flag intact), or `None` when no object reply arrived within
 /// `GROUNDLINK_CMD_TIMEOUT`.
 pub async fn groundlink_cmd_roundtrip(request: &(impl serde::Serialize + ?Sized)) -> Option<Value> {
+    groundlink_cmd_within(request, GROUNDLINK_CMD_TIMEOUT).await
+}
+
+/// [`groundlink_cmd_roundtrip`] for an op that is answered from memory.
+pub async fn groundlink_cmd_within(
+    request: &(impl serde::Serialize + ?Sized),
+    timeout: Duration,
+) -> Option<Value> {
     ados_control_core::ipc::cmd::roundtrip_object(
         &ados_protocol::paths::groundlink_cmd_sock(),
         request,
-        GROUNDLINK_CMD_TIMEOUT,
+        timeout,
     )
     .await
     .ok()

@@ -2,6 +2,7 @@ use super::listen::{
     write_listener_health_to, LISTEN_RETRY_INTERVAL, PRESENCE_LISTENER_SIDECAR_NAME,
 };
 use super::*;
+use ados_link_model::hop::build_presence_beacon;
 use ados_link_model::hop::derive_pair_key;
 use std::future::Future;
 use std::pin::Pin;

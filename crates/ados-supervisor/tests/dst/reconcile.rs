@@ -142,10 +142,11 @@ pub async fn auto_pair(
                 }
                 g.rigs[rig].busy = true;
                 g.rigs[rig].last_bind_key = g.rigs[rig].key().map(<[u8]>::to_vec);
+                g.rigs[rig].last_bind_rekey = false;
                 g.log(format!("{name} auto-pair bind (re-arm: {})", out.rearm));
             }
             let res = orch
-                .start_local_bind(role, None, "auto", None, std::future::pending())
+                .start_local_bind(role, None, "auto", None, false, std::future::pending())
                 .await;
             let mut g = lock(&w);
             let r = &mut g.rigs[rig];

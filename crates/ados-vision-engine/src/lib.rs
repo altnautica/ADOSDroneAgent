@@ -43,6 +43,7 @@
 //!   modelled-latency release of results, and each camera's lockstep lane.
 //! - [`subject_bus`] — the `vision-subject.sock` broadcast of the designated
 //!   subject's world state (`vision.subject.v1`).
+//! - [`yuv`] — BT.601 range and colour conversions of 4:2:0 frames.
 //! - [`export_feed`] — what the engine reads off the plugin event export:
 //!   the planar scan for the depth fit and the follow beacon for the subject.
 
@@ -69,3 +70,4 @@ pub mod trigger;
 pub mod visionsock;
 mod work_rate;
 pub mod work_status;
+pub mod yuv;

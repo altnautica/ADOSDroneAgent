@@ -1,6 +1,6 @@
 use super::*;
 use crate::routes::ground_station_uplink::phones;
-use ados_groundlink::pairing::{generate_keypair, open_from_peer, seal_to_peer_with};
+use ados_link_model::sealed::{generate_keypair, open_from_peer, seal_to_peer_with};
 use axum::response::IntoResponse;
 
 const T0: i64 = 1_800_000_000_000;

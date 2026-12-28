@@ -60,7 +60,7 @@ fn cmdline(program: &str, args: &[String]) -> String {
         .join(" ")
 }
 
-/// An attention switch (and every adaptive-bitrate step) respawns ONLY the
+/// A tier change (and every adaptive-bitrate step) respawns ONLY the
 /// encoder. The pre-respawn sweep that clears a stale publisher off
 /// mediamtx's `main` slot used to match the bare URI — which the radio tap,
 /// the vision tap and the SEI tap all carry too, because they read that
@@ -71,7 +71,7 @@ fn cmdline(program: &str, args: &[String]) -> String {
 /// cannot drift away from what actually runs.
 #[test]
 fn encoder_respawn_sweep_kills_publishers_and_spares_every_reader() {
-    let uri = crate::wfb_tee::local_rtsp_url(RTSP_PORT);
+    let uri = crate::wfb_tee::local_rtsp_url(RTSP_PORT, "main");
 
     // --- must be swept: everything that can hold the `main` publisher slot.
     let ffmpeg_plain = build_encoder_command(
@@ -146,7 +146,11 @@ fn encoder_respawn_sweep_kills_publishers_and_spares_every_reader() {
             "wfb radio tap",
             cmdline(
                 "ffmpeg",
-                &crate::wfb_tee::wfb_tee_args(&uri, &crate::wfb_tee::rtp_destination_url()),
+                &crate::wfb_tee::wfb_tee_args(
+                    &uri,
+                    &crate::wfb_tee::rtp_destination_url(),
+                    crate::wfb_tee::RadioFeed::whole("main"),
+                ),
             ),
         ),
         (

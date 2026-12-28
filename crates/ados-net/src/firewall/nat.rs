@@ -2,32 +2,66 @@
 
 use super::*;
 
+/// The drop-in's note that forwarding was on before the uplink was shared.
+const WAS_ON: &str = "# Forwarding was already on.\n";
+
 impl ShareUplinkFirewall {
-    pub(super) fn sync_sysctl_dropin(&self, enabled: bool) -> std::io::Result<()> {
-        if !enabled {
-            return match std::fs::remove_file(&self.sysctl_dropin) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
+    /// Turn IPv4 forwarding on, or back off, for the shared uplink.
+    ///
+    /// The switch is the whole machine's, and others need it too (containers, a
+    /// virtual machine, the owner's own routing). The drop-in is the record of
+    /// what this agent did: it exists while sharing is on, and says whether
+    /// forwarding was on already. It is turned off only when this agent turned
+    /// it on.
+    pub(super) async fn sync_forwarding(&self, enabled: bool) -> Option<String> {
+        let ours = std::fs::read_to_string(&self.sysctl_dropin).ok();
+        if enabled {
+            let already_on = match &ours {
+                Some(body) => body.contains(WAS_ON),
+                None => self.forwarding_is_on().await,
             };
+            let was_on = if already_on { WAS_ON } else { "" };
+            let body = format!(
+                "# Managed by ADOS share_uplink. Do not edit by hand.\n{was_on}net.ipv4.ip_forward=1\n"
+            );
+            // The record goes first: without it, turning sharing off could not
+            // tell whose setting it is.
+            if ours.as_deref() != Some(body.as_str()) {
+                if let Err(e) =
+                    ados_protocol::sidecar::write_durable(&self.sysctl_dropin, body.as_bytes())
+                {
+                    return Some(format!("sysctl_dropin_failed: {e}"));
+                }
+            }
+            return self.write_forwarding("1").await;
         }
-        let body = "# Managed by ADOS share_uplink. Do not edit by hand.\nnet.ipv4.ip_forward=1\n";
-        if std::fs::read_to_string(&self.sysctl_dropin).is_ok_and(|cur| cur == body) {
-            return Ok(());
+        let body = ours?;
+        if !body.contains(WAS_ON) {
+            if let Some(err) = self.write_forwarding("0").await {
+                return Some(err);
+            }
         }
-        ados_protocol::sidecar::write_durable(&self.sysctl_dropin, body.as_bytes())
+        match std::fs::remove_file(&self.sysctl_dropin) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Some(format!("sysctl_dropin_failed: {e}"))
+            }
+            _ => None,
+        }
     }
 
-    pub(super) async fn apply_sysctl_runtime(&self, enabled: bool) -> Option<String> {
-        let arg = if enabled {
-            "net.ipv4.ip_forward=1"
-        } else {
-            "net.ipv4.ip_forward=0"
-        };
-        let out = self.runner.run(&["sysctl", "-w", arg], CMD_TIMEOUT).await;
-        if !out.ok() {
-            return Some(non_empty(&out.stderr, "sysctl_failed"));
-        }
-        None
+    async fn forwarding_is_on(&self) -> bool {
+        self.runner
+            .run(&["sysctl", "-n", "net.ipv4.ip_forward"], CMD_TIMEOUT)
+            .await
+            .stdout
+            .trim()
+            == "1"
+    }
+
+    async fn write_forwarding(&self, value: &str) -> Option<String> {
+        let arg = format!("net.ipv4.ip_forward={value}");
+        let out = self.runner.run(&["sysctl", "-w", &arg], CMD_TIMEOUT).await;
+        (!out.ok()).then(|| non_empty(&out.stderr, "sysctl_failed"))
     }
 
     async fn ipt(&self, args: &[&str]) -> crate::cmd::CmdOut {

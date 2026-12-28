@@ -1,6 +1,7 @@
 //! Reconciliation.
 
 use ados_config::camera_optics::is_calibrated;
+use ados_config::camera_source::csi_camera_index;
 
 use super::*;
 
@@ -45,7 +46,8 @@ pub(super) fn is_hint_source(source: &str) -> bool {
 /// Find the index of an unused discovered device this local leg identifies, or
 /// `None`. Matches a concrete path by `device_path == source`, else by
 /// fingerprint (a hot-plug renamed the node → re-pin); matches a bare hint source
-/// by device class. Never matches a network leg (no discovery covers it).
+/// by device class, and an indexed ribbon camera (`csi:<n>`) by its port. Never
+/// matches a network leg (no discovery covers it).
 pub(super) fn match_discovered(
     leg: &CameraLeg,
     discovered: &[DiscoveredCamera],
@@ -72,6 +74,12 @@ pub(super) fn match_discovered(
             }
         }
         return None;
+    }
+    if let Some(index) = csi_camera_index(source) {
+        return discovered.iter().zip(used).position(|(d, used)| {
+            let port = d.camera_match.as_ref().and_then(|m| m.csi_port);
+            !used && d.cam_type == "csi" && port == Some(index)
+        });
     }
     // Concrete path: exact device-path match first.
     if let Some(i) = discovered

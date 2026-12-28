@@ -9,9 +9,10 @@
 //! The orchestrator's health ladder only checks that this task is alive: no
 //! engine attached is healthy-idle, not a fault.
 //!
-//! While an engine is attached the leg holds the
-//! [`VISION_LEASE_HOLDER`] hero lease, so a thumbnail drone encodes at least
-//! the hero frame rate for the tap. The lease is taken before the first
+//! While an engine is attached the leg holds the [`VISION_LEASE_HOLDER`] lease
+//! on the tier the orchestrator names: the smallest one that gives the detector
+//! its frame rate and size, never `main` as a matter of course (see
+//! `vision_tier` in [`crate::orchestrator`]). The lease is taken before the first
 //! decoder starts (and the encoder switch is awaited, so the decoder does not
 //! open a stream that is about to respawn), kept across a decoder restart, and
 //! released when the engine has been gone for the idle window or the leg ends.
@@ -28,15 +29,15 @@ use tokio::net::UnixListener;
 #[cfg(unix)]
 use crate::process::ManagedProcess;
 #[cfg(unix)]
-use crate::profile::lease::LeaseGuard;
-#[cfg(unix)]
-use crate::profile::EncoderControl;
-#[cfg(unix)]
 use crate::tap::{serve_tap_session, TapSessionEnd};
 #[cfg(unix)]
-use crate::wfb_tee::{drain_wfb_tee_stderr, ProgressTracker};
+use crate::tier::lease::LeaseGuard;
 #[cfg(unix)]
-use ados_link_model::encoder::{APPLY_TIMEOUT, VISION_LEASE_HOLDER};
+use crate::tier::EncoderControl;
+#[cfg(unix)]
+use crate::wfb_tee::progress::{drain_wfb_tee_stderr, ProgressTracker};
+#[cfg(unix)]
+use ados_link_model::encoder::{VideoTier, APPLY_TIMEOUT, VISION_LEASE_HOLDER};
 
 /// Fixed wait before the decoder is respawned after it exited, stalled or
 /// failed to spawn.
@@ -71,7 +72,7 @@ impl TapLegState {
 
 /// Run the lazy leg until the listener fails. `spawn` starts one decoder with
 /// stdout captured (normally [`crate::tap::spawn_vision_tap`]). `control` is
-/// the encoder the leg holds the vision lease on.
+/// the encoder the leg holds the vision lease on, at `tier`.
 #[cfg(unix)]
 pub async fn run_lazy_vision_tap<F>(
     listener: UnixListener,
@@ -80,6 +81,7 @@ pub async fn run_lazy_vision_tap<F>(
     spawn: F,
     state: Arc<TapLegState>,
     control: Arc<EncoderControl>,
+    tier: VideoTier,
 ) where
     F: Fn() -> std::io::Result<ManagedProcess> + Send + 'static,
 {
@@ -108,7 +110,7 @@ pub async fn run_lazy_vision_tap<F>(
             }
         };
         if lease.is_none() {
-            lease = Some(hold_vision_lease(&control).await);
+            lease = Some(hold_vision_lease(&control, tier).await);
         }
         tracing::info!("vision_tap_engine_connected; starting decoder");
         let mut decoder = match spawn() {
@@ -158,11 +160,11 @@ pub async fn run_lazy_vision_tap<F>(
 
 /// Take the vision lease and wait for the encoder to apply it.
 #[cfg(unix)]
-async fn hold_vision_lease(control: &Arc<EncoderControl>) -> LeaseGuard {
-    let (guard, generation) = control.hold_lease(VISION_LEASE_HOLDER);
+async fn hold_vision_lease(control: &Arc<EncoderControl>, tier: VideoTier) -> LeaseGuard {
+    let (guard, generation) = control.hold_lease(VISION_LEASE_HOLDER, tier);
     match control.wait_applied(generation, APPLY_TIMEOUT).await {
         Some(applied) => tracing::info!(
-            profile = %applied.state.profile,
+            tier = %applied.state.tier,
             fps = applied.state.fps,
             "vision_tap_lease_held"
         ),
@@ -175,11 +177,9 @@ async fn hold_vision_lease(control: &Arc<EncoderControl>) -> LeaseGuard {
 #[cfg(unix)]
 mod tests {
     use super::*;
-    use crate::config::CameraConfig;
-    use crate::profile::lease::test_support::spawn_applier;
     use crate::tap::bind_vision_tap;
+    use crate::tier::lease::test_support::{control_at, spawn_applier};
     use ados_link_model::encoder::LeaseView;
-    use ados_link_model::encoder::VideoProfile;
     use ados_protocol::tap::{decode_tap_header, TAP_HEADER_LEN};
     use tokio::io::AsyncReadExt;
 
@@ -195,10 +195,9 @@ mod tests {
         )
     }
 
-    /// A thumbnail encoder with a stand-in orchestrator acknowledging changes.
-    fn thumbnail_control() -> Arc<EncoderControl> {
-        let thumbnail = CameraConfig::default().thumbnail;
-        let control = EncoderControl::new(VideoProfile::Thumbnail, thumbnail);
+    /// An encoder at `thumb` with a stand-in orchestrator acknowledging changes.
+    fn thumb_control() -> Arc<EncoderControl> {
+        let control = control_at(VideoTier::Thumb);
         // Detached: it keeps acknowledging until the test runtime shuts down.
         let _applier = spawn_applier(Arc::clone(&control));
         control
@@ -223,6 +222,7 @@ mod tests {
             fake_decoder,
             state.clone(),
             Arc::clone(control),
+            VideoTier::Low,
         ));
         (state, leg)
     }
@@ -246,6 +246,8 @@ mod tests {
     fn vision_lease() -> Vec<LeaseView> {
         vec![LeaseView {
             holder: VISION_LEASE_HOLDER.to_string(),
+            radio: false,
+            tier: VideoTier::Low,
             expires_in_s: None,
         }]
     }
@@ -255,7 +257,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sink = dir.path().join("vision-tap.sock");
         let sink_str = sink.to_string_lossy().to_string();
-        let control = thumbnail_control();
+        let control = thumb_control();
         let (state, leg) = start_leg(&sink_str, &control);
 
         // Bound but no engine: nothing is decoding and nothing is leased.
@@ -263,10 +265,10 @@ mod tests {
         assert_eq!(state.decoder_spawns(), 0);
         assert!(!state.decoding());
         assert!(control.leases().is_empty());
-        assert_eq!(control.desired().profile, VideoProfile::Thumbnail);
+        assert_eq!(control.desired().tier, VideoTier::Thumb);
 
-        // An engine connects: the encoder goes hero before the decoder starts,
-        // and frames arrive.
+        // An engine connects: the encoder reaches the leased tier before the
+        // decoder starts, and frames arrive.
         let mut engine = attach_engine(&sink_str).await;
         let mut pixels = [0u8; 12];
         engine.read_exact(&mut pixels).await.unwrap();
@@ -274,8 +276,8 @@ mod tests {
         assert_eq!(state.decoder_spawns(), 1);
         assert!(state.decoding());
         assert_eq!(control.leases(), vision_lease());
-        assert_eq!(control.applied().state.profile, VideoProfile::Hero);
-        assert_eq!(control.base_profile(), VideoProfile::Thumbnail);
+        assert_eq!(control.applied().state.tier, VideoTier::Low);
+        assert_eq!(control.base_tier(), VideoTier::Thumb);
 
         // The engine leaves: after the idle window the decoder is stopped and
         // the lease released, reverting the encoder to its base.
@@ -291,7 +293,7 @@ mod tests {
             "decoder stopped once the engine was idle"
         );
         assert!(control.leases().is_empty(), "the vision lease was released");
-        assert_eq!(control.desired().profile, VideoProfile::Thumbnail);
+        assert_eq!(control.desired().tier, VideoTier::Thumb);
         assert!(
             !leg.is_finished(),
             "the leg stays bound for the next engine"
@@ -304,17 +306,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sink = dir.path().join("vision-tap.sock");
         let sink_str = sink.to_string_lossy().to_string();
-        let control = thumbnail_control();
+        let control = thumb_control();
         let (_state, leg) = start_leg(&sink_str, &control);
 
         let _engine = attach_engine(&sink_str).await;
         assert_eq!(control.leases(), vision_lease());
-        assert_eq!(control.desired().profile, VideoProfile::Hero);
+        assert_eq!(control.desired().tier, VideoTier::Low);
 
         // The orchestrator stops the tap by aborting the leg's task.
         leg.abort();
         let _ = leg.await;
         assert!(control.leases().is_empty());
-        assert_eq!(control.desired().profile, VideoProfile::Thumbnail);
+        assert_eq!(control.desired().tier, VideoTier::Thumb);
     }
 }

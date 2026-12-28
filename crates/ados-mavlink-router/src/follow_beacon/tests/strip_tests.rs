@@ -137,7 +137,11 @@ async fn the_aux_uplink_never_carries_it() {
     let fc = connection(MavlinkConfig::default());
     let listener = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    fc.set_aux_uplink(crate::aux_uplink::spawn(port)).await;
+    fc.set_aux_uplink(crate::aux_uplink::spawn(
+        port,
+        crate::fleet_lan::FleetLan::one_for_test(),
+    ))
+    .await;
 
     assert!(
         fc.send_client_bytes(&beacon(), ClientOrigin::Trusted, None)

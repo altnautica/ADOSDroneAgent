@@ -1,7 +1,7 @@
 //! Selecting the detector the vision engine runs: which installed file a model
 //! id means, and the config that makes the engine run it.
 //!
-//! An `.rknn` file does not describe itself, so the selection writes what the
+//! An `.rknn` or `.hef` file does not name its classes, so the selection writes what the
 //! registry (or the upload catalog) says about it: the output head, the input
 //! size and the class names. What the previous selection wrote about its model
 //! is cleared first; the detector's tuning (rate, threads, priority) stays.

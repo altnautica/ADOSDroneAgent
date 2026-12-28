@@ -67,6 +67,13 @@
             "null"
           ]
         },
+        "group": {
+          "description": "The radio group it is on; absent while one group runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "iface": {
           "type": "string"
         },

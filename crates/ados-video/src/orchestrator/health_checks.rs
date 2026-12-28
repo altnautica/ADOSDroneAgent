@@ -6,7 +6,7 @@ use crate::health::{
 };
 use crate::mediamtx::MAIN_PATH;
 use crate::recovery::RETRY_INTERVAL;
-use crate::wfb_tee::{
+use crate::wfb_tee::progress::{
     wfb_tee_output_is_stalled, wfb_tee_progress_is_stale, WFB_TEE_PROGRESS_TIMEOUT,
 };
 use std::time::Instant;

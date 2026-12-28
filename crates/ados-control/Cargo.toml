@@ -76,8 +76,8 @@ ados-macpin = { workspace = true }
 # carries only the recorder logic + the process-group teardown; this surface is
 # the thin REST wrapper over its start()/stop().
 ados-video = { path = "../ados-video" }
-# The ground station's fleet slot registry, read per request by the fleet-hero
-# route so it enumerates the same slot table the pair route writes and the
+# The ground station's fleet slot registry, read per request by the
+# routes that list drones so each enumerates the same slot table the pair route writes and the
 # receive-chain reconciler drives. Read-only here; groundlink owns the writes.
 ados-groundlink = { path = "../ados-groundlink" }
 # The LoRa region table, plan validation and status shapes the lora routes
@@ -153,6 +153,8 @@ sysinfo = { workspace = true }
 mdns-sd = "0.13"
 
 [dev-dependencies]
+# The fakes behind the join and Wi-Fi move tests implement async traits.
+async-trait = { workspace = true }
 # A drone side for the auto-pair end-to-end test, and a neighbour table for the
 # swarm route test.
 ados-supervisor = { path = "../ados-supervisor" }

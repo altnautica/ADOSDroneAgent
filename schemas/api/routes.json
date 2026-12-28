@@ -397,9 +397,15 @@
       "response": null
     },
     {
+      "method": "GET",
+      "path": "/api/relay/peer-secret",
+      "request": null,
+      "response": "SecretStanding"
+    },
+    {
       "method": "POST",
       "path": "/api/relay/peer-secret",
-      "request": "OfferedSecret",
+      "request": "SealedSecret",
       "response": "PeerSecretAnswer"
     },
     {
@@ -715,10 +721,106 @@
       "response": null
     },
     {
-      "method": "POST",
-      "path": "/api/v1/ground-station/fleet/hero",
+      "method": "WS",
+      "path": "/api/v1/ground-station/fleet/detections/ws",
       "request": null,
-      "response": "HeroSelection"
+      "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/fleet/focus",
+      "request": null,
+      "response": "FocusReleased"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/focus",
+      "request": "FocusRequest",
+      "response": "FocusResult"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/fleet/invite",
+      "request": null,
+      "response": "InviteRevoked"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/fleet/invite",
+      "request": null,
+      "response": "InviteView"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/invite",
+      "request": "InviteRequest",
+      "response": "JoinFile"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/fleet/join",
+      "request": null,
+      "response": "JoinChallenge"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/join",
+      "request": "SealedJoin",
+      "response": "SealedAnswer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/fleet/members",
+      "request": null,
+      "response": "FleetMembers"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/fleet/members/{device_id}",
+      "request": null,
+      "response": "MemberRemoved"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/fleet/members/{device_id}",
+      "request": "MemberRename",
+      "response": "FleetMember"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/members/{device_id}/move",
+      "request": "MoveRequest",
+      "response": "MoveResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/members/{device_id}/restart-video",
+      "request": null,
+      "response": "VideoRestarted"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/rebalance",
+      "request": null,
+      "response": "RebalanceResult"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/fleet/reserved/{slot}",
+      "request": null,
+      "response": "SlotReleased"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/select",
+      "request": "SelectRequest",
+      "response": "Selected"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/tier",
+      "request": "TierRequest",
+      "response": "FleetMember"
     },
     {
       "method": "GET",
@@ -1147,12 +1249,6 @@
       "response": null
     },
     {
-      "method": "DELETE",
-      "path": "/api/v1/ground-station/wfb/pair/{device_id}",
-      "request": null,
-      "response": "SlotReleased"
-    },
-    {
       "method": "GET",
       "path": "/api/v1/ground-station/wfb/receiver/combined",
       "request": null,
@@ -1279,6 +1375,18 @@
       "response": "WifiClientStatus"
     },
     {
+      "method": "POST",
+      "path": "/api/v1/network/fleet-ap",
+      "request": "FleetApRequest",
+      "response": "FleetApMoved"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/network/fleet-leave",
+      "request": "FleetLeaveRequest",
+      "response": "FleetLeft"
+    },
+    {
       "method": "GET",
       "path": "/api/v1/network/mac/adapters",
       "request": null,
@@ -1325,6 +1433,12 @@
       "path": "/api/v1/pilot/stream",
       "request": null,
       "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pilot/target",
+      "request": null,
+      "response": "PilotTargetView"
     },
     {
       "method": "GET",
@@ -1555,24 +1669,6 @@
       "response": "VideoLatency"
     },
     {
-      "method": "DELETE",
-      "path": "/api/video/profile",
-      "request": null,
-      "response": "VideoProfileState"
-    },
-    {
-      "method": "GET",
-      "path": "/api/video/profile",
-      "request": null,
-      "response": "VideoProfileState"
-    },
-    {
-      "method": "POST",
-      "path": "/api/video/profile",
-      "request": null,
-      "response": "VideoProfileState"
-    },
-    {
       "method": "POST",
       "path": "/api/video/record/start",
       "request": "RecordingStartRequest",
@@ -1601,6 +1697,24 @@
       "path": "/api/video/snapshot",
       "request": null,
       "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/video/tier",
+      "request": null,
+      "response": "VideoTierState"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/tier",
+      "request": null,
+      "response": "VideoTierState"
+    },
+    {
+      "method": "POST",
+      "path": "/api/video/tier",
+      "request": null,
+      "response": "VideoTierState"
     },
     {
       "method": "GET",
@@ -1697,6 +1811,12 @@
       "path": "/api/wfb/history",
       "request": null,
       "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/wfb/move",
+      "request": "RadioMoveRequest",
+      "response": "RadioMoving"
     },
     {
       "method": "GET",
@@ -1826,7 +1946,16 @@
     "EnrollRequest": "enroll-request.schema.json",
     "EthernetConfigUpdate": "ethernet-config-update.schema.json",
     "EthernetRead": "ethernet-read.schema.json",
+    "FleetApMoved": "fleet-ap-moved.schema.json",
+    "FleetApRequest": "fleet-ap-request.schema.json",
     "FleetEnrollment": "fleet-enrollment.schema.json",
+    "FleetLeaveRequest": "fleet-leave-request.schema.json",
+    "FleetLeft": "fleet-left.schema.json",
+    "FleetMember": "fleet-member.schema.json",
+    "FleetMembers": "fleet-members.schema.json",
+    "FocusReleased": "focus-released.schema.json",
+    "FocusRequest": "focus-request.schema.json",
+    "FocusResult": "focus-result.schema.json",
     "GamepadList": "gamepad-list.schema.json",
     "GamepadPrimarySet": "gamepad-primary-set.schema.json",
     "GamepadPrimaryUpdate": "gamepad-primary-update.schema.json",
@@ -1838,11 +1967,15 @@
     "GsWifiJoinRequest": "gs-wifi-join-request.schema.json",
     "HardwareCheckStatus": "hardware-check-status.schema.json",
     "Healthz": "healthz.schema.json",
-    "HeroSelection": "hero-selection.schema.json",
     "InviteCreated": "invite-created.schema.json",
     "InviteDecision": "invite-decision.schema.json",
     "InviteFetch": "invite-fetch.schema.json",
+    "InviteRequest": "invite-request.schema.json",
+    "InviteRevoked": "invite-revoked.schema.json",
+    "InviteView": "invite-view.schema.json",
     "InvokeToolBody": "invoke-tool-body.schema.json",
+    "JoinChallenge": "join-challenge.schema.json",
+    "JoinFile": "join-file.schema.json",
     "KioskDisplay": "kiosk-display.schema.json",
     "LocalBindRequest": "local-bind-request.schema.json",
     "MacAdapters": "mac-adapters.schema.json",
@@ -1854,6 +1987,8 @@
     "MavlinkPorts": "mavlink-ports.schema.json",
     "McpMintedToken": "mcp-minted-token.schema.json",
     "McpStatus": "mcp-status.schema.json",
+    "MemberRemoved": "member-removed.schema.json",
+    "MemberRename": "member-rename.schema.json",
     "MeshConfigRead": "mesh-config-read.schema.json",
     "MeshConfigUpdate": "mesh-config-update.schema.json",
     "MeshConfigWritten": "mesh-config-written.schema.json",
@@ -1868,7 +2003,8 @@
     "ModemConfigUpdate": "modem-config-update.schema.json",
     "ModemStatus": "modem-status.schema.json",
     "ModemView": "modem-view.schema.json",
-    "OfferedSecret": "offered-secret.schema.json",
+    "MoveRequest": "move-request.schema.json",
+    "MoveResult": "move-result.schema.json",
     "OkAck": "ok-ack.schema.json",
     "OledUpdate": "oled-update.schema.json",
     "PageRequest": "page-request.schema.json",
@@ -1903,6 +2039,7 @@
     "PicRelease": "pic-release.schema.json",
     "PicReleaseRequest": "pic-release-request.schema.json",
     "PicState": "pic-state.schema.json",
+    "PilotTargetView": "pilot-target-view.schema.json",
     "PinCleared": "pin-cleared.schema.json",
     "PinSession": "pin-session.schema.json",
     "Ping": "ping.schema.json",
@@ -1929,8 +2066,11 @@
     "PutCamerasBody": "put-cameras-body.schema.json",
     "PutConfigBody": "put-config-body.schema.json",
     "RadioAdaptersBody": "radio-adapters-body.schema.json",
+    "RadioMoveRequest": "radio-move-request.schema.json",
+    "RadioMoving": "radio-moving.schema.json",
     "RadioUnpaired": "radio-unpaired.schema.json",
     "RateRequest": "rate-request.schema.json",
+    "RebalanceResult": "rebalance-result.schema.json",
     "ReceiverCombined": "receiver-combined.schema.json",
     "ReceiverRelays": "receiver-relays.schema.json",
     "RecordingList": "recording-list.schema.json",
@@ -1945,7 +2085,13 @@
     "RoleChangeRequest": "role-change-request.schema.json",
     "RtcmAccepted": "rtcm-accepted.schema.json",
     "ScreensUpdate": "screens-update.schema.json",
+    "SealedAnswer": "sealed-answer.schema.json",
+    "SealedJoin": "sealed-join.schema.json",
+    "SealedSecret": "sealed-secret.schema.json",
+    "SecretStanding": "secret-standing.schema.json",
     "SegmentDeleted": "segment-deleted.schema.json",
+    "SelectRequest": "select-request.schema.json",
+    "Selected": "selected.schema.json",
     "ServiceInventory": "service-inventory.schema.json",
     "ServiceRestart": "service-restart.schema.json",
     "SetRequest": "set-request.schema.json",
@@ -1968,6 +2114,7 @@
     "TailscaleHttpsRequest": "tailscale-https-request.schema.json",
     "TailscaleStatus": "tailscale-status.schema.json",
     "TicketRequest": "ticket-request.schema.json",
+    "TierRequest": "tier-request.schema.json",
     "TilePacks": "tile-packs.schema.json",
     "TxPowerApplied": "tx-power-applied.schema.json",
     "TxPowerRequest": "tx-power-request.schema.json",
@@ -1982,9 +2129,10 @@
     "VideoConfigView": "video-config-view.schema.json",
     "VideoDiagnostics": "video-diagnostics.schema.json",
     "VideoLatency": "video-latency.schema.json",
-    "VideoProfileState": "video-profile-state.schema.json",
+    "VideoRestarted": "video-restarted.schema.json",
     "VideoRoster": "video-roster.schema.json",
     "VideoStatus": "video-status.schema.json",
+    "VideoTierState": "video-tier-state.schema.json",
     "VisionCapabilities": "vision-capabilities.schema.json",
     "VisionEngineStatus": "vision-engine-status.schema.json",
     "VisionModelList": "vision-model-list.schema.json",

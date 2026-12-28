@@ -1,17 +1,18 @@
 // Live detection feed for the on-box cockpit. Mints a scoped WebSocket ticket,
-// opens the agent's `/api/vision/detections/ws` bridge (the FastAPI route that
-// forwards the vision engine's detection-batch broadcast socket as JSON), decodes
-// each `DetectionBatch`, and pushes it into the cockpit detections store so the
-// overlay draws live boxes. A browser cannot speak the engine's binary Unix
-// socket, so this WebSocket bridge is the path; the decode below maps the wire's
-// snake_case contract field names onto the store's camelCase shape.
+// opens a detections WebSocket of the agent that serves this page, decodes each
+// `DetectionBatch`, and pushes it into the cockpit detections store so the
+// overlay draws live boxes. The decode below maps the wire's snake_case contract
+// field names onto the store's camelCase shape.
 //
-// This is the LAN / on-box path: the cockpit is served by the same agent whose
-// engine produces the detections, so the socket is same-origin and the ticket
-// mint is unguarded on-box (it attaches an optional session/key only when reached
-// off-box). Reconnect is bounded-backoff; a node with no vision engine simply
-// yields an empty store (the route closes cleanly) so the overlay shows nothing
-// rather than fabricating boxes.
+// Two sockets carry batches of the same shape:
+//   - `/api/vision/detections/ws` on a node with its own vision engine;
+//   - `/api/v1/ground-station/fleet/detections/ws` on a ground station, which
+//     gathers every drone's batches, over Wi-Fi or the radio, and keeps their
+//     detectors running while a client is connected.
+//
+// The ticket mint is unguarded on-box (it attaches an optional session/key only
+// when reached off-box). A lost socket is dialled again at a fixed pace; until
+// it is back the overlay ages the last boxes out rather than fabricating any.
 
 import type {
   CockpitDetection,
@@ -19,15 +20,17 @@ import type {
   DetectionBox,
   LockState,
 } from "@/stores/detections-store";
-import { ReconnectBackoff } from "@/lib/reconnect-backoff";
 import { useDetectionsStore } from "@/stores/detections-store";
 import { WS_TICKET_PROTOCOL } from "@ados/web-shared/ws-ticket.ts";
 import { mintWsTicket } from "@ados/web-shared/ws-ticket-mint.ts";
 
-/** The scope a `/api/vision/detections/ws` ticket must be minted for. Matches the
- *  route's `_WS_SCOPE` (`vision.detections`) so the agent validates it on
- *  consume. */
+/** The ticket scope of both sockets. */
 export const VISION_DETECTIONS_SCOPE = "vision.detections";
+
+/** The WebSocket of this node's own engine, and the one that carries every
+ *  drone of a ground station. */
+const OWN_ENGINE_PATH = "/api/vision/detections/ws";
+const FLEET_PATH = "/api/v1/ground-station/fleet/detections/ws";
 
 /** The engine normalizes frames to this default before inference, so a batch that
  *  omits explicit frame dimensions is scaled against these. Matches the agent's
@@ -43,8 +46,7 @@ const DEFAULT_FRAME_HEIGHT = 480;
  *  batch with no `v` (a transport that omits it) maps normally. */
 const SUPPORTED_DETECTION_VERSION = 4;
 
-const RECONNECT_MIN_MS = 1000;
-const RECONNECT_MAX_MS = 10_000;
+const RECONNECT_MS = 3000;
 
 /** One detection as it arrives on the wire (contract field names). The box and
  *  the richer percept fields are optional so a box-less percept, or a batch from
@@ -162,43 +164,63 @@ export function parseWireDetectionJson(
   return mapWireBatch(raw as WireDetectionBatch);
 }
 
-export interface ConnectVisionDetectionsOptions {
-  /** Optional connection-state callback for surfacing link health. */
-  onState?: (state: "connected" | "reconnecting" | "closed") => void;
+/**
+ * Parse one `{device_id, batch}` frame of the fleet socket into the store's
+ * batch, or `null` when it is another drone's, malformed, or not a versioned
+ * batch.
+ */
+export function parseFleetDetectionJson(
+  text: string,
+  deviceId: string,
+): Omit<CockpitDetectionBatch, "receivedAt"> | null {
+  let frame: { device_id?: unknown; batch?: WireDetectionBatch | null } | null;
+  try {
+    frame = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (frame?.device_id !== deviceId || !frame.batch || frame.batch.v === undefined) return null;
+  return mapWireBatch(frame.batch);
 }
 
 /**
- * Open the live-detection WebSocket to this box's own agent and feed the store.
- * Returns a cleanup function that closes the socket and clears the store so a
- * stale box set does not linger. Bounded-backoff reconnect; a node with no vision
- * engine has the route close cleanly, so the store stays empty (no boxes) rather
- * than churning fabricated state.
+ * Feed the store from this box's own vision engine. Returns a cleanup function
+ * that closes the socket and clears the store so a stale box set does not
+ * linger.
  */
-export function connectVisionDetections(
-  opts: ConnectVisionDetectionsOptions = {},
+export function connectVisionDetections(): () => void {
+  return connectDetections(OWN_ENGINE_PATH, parseWireDetectionJson);
+}
+
+/**
+ * Feed the store from one drone of this ground station's fleet, whichever link
+ * carries it. Returns the same cleanup function.
+ */
+export function connectFleetDetections(deviceId: string): () => void {
+  return connectDetections(FLEET_PATH, (text) => parseFleetDetectionJson(text, deviceId));
+}
+
+function connectDetections(
+  path: string,
+  parse: (text: string) => Omit<CockpitDetectionBatch, "receivedAt"> | null,
 ): () => void {
   if (typeof window === "undefined") return () => {};
-  const { onState } = opts;
 
   const setBatch = useDetectionsStore.getState().setBatch;
   const clearBatch = useDetectionsStore.getState().clear;
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const url = `${proto}//${location.host}/api/vision/detections/ws`;
+  const url = `${proto}//${location.host}${path}`;
 
   let closed = false;
   let socket: WebSocket | null = null;
-  const backoff = new ReconnectBackoff(RECONNECT_MIN_MS, RECONNECT_MAX_MS);
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   const controller = new AbortController();
 
   const scheduleReconnect = () => {
-    if (closed || reconnectTimer) return;
-    onState?.("reconnecting");
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      void connect();
-    }, backoff.next());
+    if (closed) return;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => void connect(), RECONNECT_MS);
   };
 
   const connect = async () => {
@@ -208,33 +230,21 @@ export function connectVisionDetections(
 
     // The constructor throws SYNCHRONOUSLY when a subprotocol value is not a
     // valid token, and a throw here escapes before `onclose` is assigned, so
-    // the reconnect ladder below is never reached and detections stay dead for
-    // the rest of the session. Falling back to the unticketed URL keeps the
-    // ladder alive; the server still decides whether to accept it. The physical
-    // button socket carries the same guard.
+    // without this guard no reconnect would be scheduled and detections would
+    // stay dead for the rest of the session. The physical button socket carries
+    // the same guard.
     try {
       socket = ticket
         ? new WebSocket(url, [WS_TICKET_PROTOCOL, ticket])
         : new WebSocket(url);
     } catch {
       socket = null;
-      onState?.("reconnecting");
       scheduleReconnect();
       return;
     }
 
-    socket.onopen = () => {
-      // Not a reset: a route with no engine behind it accepts and closes at
-      // once. The backoff resets only after a message or a stable session.
-      backoff.opened();
-      onState?.("connected");
-    };
-
     socket.onmessage = (msg) => {
-      backoff.message();
-      const batch = parseWireDetectionJson(
-        typeof msg.data === "string" ? msg.data : "",
-      );
+      const batch = parse(typeof msg.data === "string" ? msg.data : "");
       // A version this cockpit does not speak maps to null — skip it, never feed
       // the store a mis-mapped batch.
       if (batch) setBatch(batch);
@@ -260,7 +270,7 @@ export function connectVisionDetections(
   return () => {
     closed = true;
     controller.abort();
-    if (reconnectTimer) clearTimeout(reconnectTimer);
+    clearTimeout(reconnectTimer);
     if (socket) {
       socket.onclose = null;
       try {
@@ -271,6 +281,5 @@ export function connectVisionDetections(
       socket = null;
     }
     clearBatch();
-    onState?.("closed");
   };
 }

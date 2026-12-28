@@ -463,3 +463,16 @@ async fn write_config_carries_the_recording_knobs_to_disk() {
     assert_eq!(v["pathDefaults"]["recordFormat"], "fmp4");
     assert_eq!(v["playbackAddress"], "127.0.0.1:9996");
 }
+
+/// `main` is the recording; a copy of it at a lower tier would only fill the
+/// disk.
+#[test]
+fn the_second_output_is_never_recorded() {
+    let streams = ["main", "grid"].map(|path| (path.to_string(), "publisher".to_string()));
+    let mut params = default_params(&[], &streams);
+    params.recording.enabled = true;
+    let v: Value = serde_norway::from_str(&mediamtx_config_yaml(&params)).unwrap();
+    assert_eq!(v["pathDefaults"]["record"], true);
+    assert_eq!(v["paths"]["grid"]["record"], false);
+    assert!(v["paths"]["main"].get("record").is_none());
+}

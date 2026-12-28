@@ -84,7 +84,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
+use ados_protocol::aux_egress::AuxEgress;
 use ados_protocol::aux_mux::{self, AuxChannel};
 use ados_protocol::ipc::supervise::serve_supervised;
 use ados_protocol::ipc::{bind_command_socket, read_newline_line};
@@ -161,18 +161,16 @@ impl AuxCmdState {
         }
     }
 
-    /// The ground-station side: `send` goes out through an egress connected to
-    /// the uplink transmit ingress `tx_port` (the receive chain's aux `wfb_tx`),
-    /// and the caller feeds inbound application datagrams through
-    /// [`Self::publish`]. Fails only when the loopback egress socket cannot be
-    /// created.
-    pub async fn ground(
+    /// The ground-station side: `send` goes out through `egress`, the uplink to
+    /// the whole fleet, and the caller feeds inbound application datagrams
+    /// through [`Self::publish`]. `tx_port` is the port `open` answers with.
+    pub fn ground(
+        egress: AuxEgress,
         tx_port: u16,
         aux_enable: bool,
         rx_tx: broadcast::Sender<(u8, Vec<u8>)>,
-    ) -> Result<Self, AuxEgressError> {
-        let egress = AuxEgress::connected_to_udp(tx_port).await?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             lane: AuxLane::Uplink {
                 egress: Arc::new(egress),
                 tx_port,
@@ -180,7 +178,7 @@ impl AuxCmdState {
             },
             aux_enable,
             rx_tx,
-        })
+        }
     }
 
     /// Inject one inbound application payload into the subscriber fan-out and

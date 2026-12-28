@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /network/fleet-ap`: the drone is on its way.",
+  "properties": {
+    "moved": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "moved"
+  ],
+  "title": "FleetApMoved",
+  "type": "object"
+}

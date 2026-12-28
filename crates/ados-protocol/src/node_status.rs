@@ -59,7 +59,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::aux_mux::AUX_MAX_PAYLOAD;
+use crate::aux_mux::{AUX_MAX_PAYLOAD, TO_DRONE_VERSION};
 
 /// Schema version for both the status and identity frames.
 ///
@@ -233,6 +233,10 @@ pub struct NodeStatus {
     /// Monotonic sequence number. Lets a receiver spot loss and ignore a
     /// datagram that arrives out of order, which UDP permits even over loopback.
     pub sq: u32,
+    /// The [`TO_DRONE_VERSION`] this node takes commands on. A node that does not
+    /// say it is older than that channel and would ignore every command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ta: Option<u16>,
     /// Agent uptime in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub up: Option<u32>,
@@ -325,8 +329,9 @@ pub struct NodeStatus {
 /// Order is deliberate. Failed-unit NAMES go first because the failed COUNT
 /// survives them and carries most of the signal. Then the payload states, then
 /// the board descriptors, then resource gauges, then firmware detail. The core
-/// that never sheds is the version, device id, sequence, and the two flight
-/// controller booleans: identity plus whether the aircraft is talking.
+/// that never sheds is the version, device id, sequence, the addressed channel's
+/// version and the two flight controller booleans: identity, whether it can be
+/// commanded and whether the aircraft is talking.
 const TRIM_LADDER: &[fn(&mut NodeStatus)] = &[
     |s| s.sn = None,
     |s| {
@@ -365,6 +370,7 @@ impl NodeStatus {
             v: NODE_STATUS_VERSION,
             id: clip(device_id.trim(), MAX_DEVICE_ID),
             sq: seq,
+            ta: Some(TO_DRONE_VERSION),
             ..Default::default()
         }
     }

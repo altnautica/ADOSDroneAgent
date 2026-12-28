@@ -9,6 +9,12 @@ fn perception_fields_maps_the_live_detector_to_a_tier() {
     assert_eq!(npu, 6.0);
     assert!(accel);
     assert_eq!(tier, "local");
+    // An add-on accelerator the board profile cannot declare (an AI HAT) counts
+    // once its backend is ready.
+    let (npu, accel, tier, _target) = perception_fields(&json!({}), LiveDetector::Accelerator);
+    assert_eq!(npu, 0.0);
+    assert!(accel);
+    assert_eq!(tier, "local");
     // No detector running and no paired node: no perception tier (no
     // offload-link sidecar in the test env ⇒ compute_node_paired false).
     let (npu, accel, tier, _target) =
@@ -34,8 +40,9 @@ fn a_board_running_its_detector_on_the_cpu_reads_cpu() {
         json!({ "npu_tops": 0.0, "has_local_inference": true }),
         json!({ "npu_tops": 6.0 }),
     ] {
-        let (_npu, _accel, tier, _target) = perception_fields(&board, LiveDetector::Cpu);
+        let (_npu, accel, tier, _target) = perception_fields(&board, LiveDetector::Cpu);
         assert_eq!(tier, "cpu", "{board}");
+        assert!(!accel, "nothing runs on an accelerator: {board}");
     }
 }
 
@@ -44,12 +51,12 @@ fn perception_fields_never_claims_a_detector_without_a_live_backend() {
     // A declared NPU (npu_tops > 0) with no in-tree backend for it (e.g. the
     // A733's VIP9000) resolves `select_backend` to MockBackend, which loads
     // every model and returns zero detections. The declaration must not
-    // outrun the live signal: `has_accelerator` (the raw hardware fact) stays
-    // true, but the tier is `none` rather than a false `local`.
+    // outrun the live signal: only `npu_tops` keeps the declaration, and the
+    // tier is `none` rather than a false `local`.
     let (npu, accel, tier, _target) =
         perception_fields(&json!({ "npu_tops": 3.0 }), LiveDetector::Off);
     assert_eq!(npu, 3.0);
-    assert!(accel, "hasAccelerator is the raw hardware declaration");
+    assert!(!accel, "no backend reports the accelerator ready");
     assert_eq!(tier, "none");
     // Same for a CPU-ONNX declaration on a binary built without the `onnx`
     // feature: no real backend loaded, so no `cpu` either.
@@ -220,7 +227,7 @@ fn telemetry_withholds_vehicle_fields_but_reports_agent_diagnostics_when_mavlink
         "attitude": {"roll": 0.0, "pitch": 0.0, "yaw": 0.0},
         "params": {"SYSID_THISMAV": 1.0},
         "param_generation": 12,
-        "video_profile": "thumbnail",
+        "video_tier": "thumb",
         "transport_open": true,
         "mavlink_alive": false,
         "fc_link_hint": "no_heartbeat",
@@ -269,10 +276,9 @@ fn telemetry_withholds_vehicle_fields_but_reports_agent_diagnostics_when_mavlink
     // vehicle-sourced and served by `GET /api/params`.
     assert_eq!(obj["param_generation"], json!(12));
     assert_eq!(
-        obj["video_profile"],
-        json!("thumbnail"),
-        "the attention profile is an agent-owned RF allocation, true whether or \
-             not an FC is attached"
+        obj["video_tier"],
+        json!("thumb"),
+        "the video tier is the agent's own, true whether or not an FC is attached"
     );
 }
 

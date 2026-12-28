@@ -12,10 +12,11 @@ pub enum TabId {
     Logs,
     System,
     Settings,
+    Fleet,
 }
 
 impl TabId {
-    pub const ALL: [TabId; 9] = [
+    pub const ALL: [TabId; 10] = [
         TabId::Overview,
         TabId::Vehicle,
         TabId::Link,
@@ -25,14 +26,16 @@ impl TabId {
         TabId::Logs,
         TabId::System,
         TabId::Settings,
+        TabId::Fleet,
     ];
 
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|t| *t == self).unwrap_or(0)
     }
 
+    /// The key that opens the tab: `1` to `9`, then `0`.
     pub fn digit(self) -> char {
-        char::from(b'1' + self.index() as u8)
+        char::from(b'0' + ((self.index() + 1) % 10) as u8)
     }
 
     /// The name stored as `last_tab` in the preferences.
@@ -47,6 +50,7 @@ impl TabId {
             TabId::Logs => "logs",
             TabId::System => "system",
             TabId::Settings => "settings",
+            TabId::Fleet => "fleet",
         }
     }
 
@@ -69,6 +73,7 @@ impl TabId {
             TabId::Logs => "Agent logs",
             TabId::System => "System",
             TabId::Settings => "Settings",
+            TabId::Fleet => "Fleet",
         }
     }
 
@@ -99,12 +104,17 @@ impl TabId {
             TabId::Logs => "Log",
             TabId::System => "Sys",
             TabId::Settings => "Set",
+            TabId::Fleet => "Flt",
         }
     }
 
     /// Whether the tab shows on a node with this profile. An unreported or
-    /// undecided profile shows every tab, matching the web dashboard.
+    /// undecided profile shows every tab, matching the web dashboard, except
+    /// Fleet: only a node known to be a ground station has one.
     pub fn visible(self, profile: &str) -> bool {
+        if self == TabId::Fleet {
+            return profile == "ground_station";
+        }
         if !matches!(profile, "drone" | "ground_station" | "visor") {
             return true;
         }
@@ -121,6 +131,7 @@ impl TabId {
 pub fn profile_label(profile: &str) -> &str {
     match profile {
         "ground_station" => "ground station",
+        "" => "node that has not reported its profile",
         other => other,
     }
 }
@@ -129,6 +140,13 @@ pub fn profile_label(profile: &str) -> &str {
 mod tests {
     use super::*;
     use crate::symbols::{NERD, UNICODE};
+
+    #[test]
+    fn every_tab_has_its_own_digit_and_fleet_is_zero() {
+        let digits: String = TabId::ALL.into_iter().map(TabId::digit).collect();
+        assert_eq!(digits, "1234567890");
+        assert_eq!(TabId::Fleet.digit(), '0');
+    }
 
     #[test]
     fn the_radio_page_has_one_name_and_the_ground_slot_a_ground_glyph() {

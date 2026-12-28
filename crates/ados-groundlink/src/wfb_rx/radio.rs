@@ -1,4 +1,4 @@
-//! What the receive plane asks of its radios, per backend: resolve the
+//! What the receive plane asks of its radios, per backend: find the
 //! adapters, bring each to receive-ready, retune and read the channel, the
 //! programs that run the planes, and the release at shutdown.
 //!
@@ -13,10 +13,10 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use ados_radio::adapter::{DetectedAdapter, DetectionOutcome};
 use ados_radio::backend::BackendKind;
 
 use crate::acquire::ChannelSetter;
-use crate::adapter_plan::Resolution;
 
 use super::seams::IwChannelSetter;
 
@@ -33,9 +33,18 @@ pub struct Program {
 pub trait GroundRadio: Send + Sync {
     fn kind(&self) -> BackendKind;
 
-    /// Find the adapters and their roles. `pin` is `video.wfb.interface`
-    /// (kernel only); `mesh` reserves an adapter for the mesh carrier.
-    fn resolve<'a>(&'a self, pin: &'a str, mesh: bool) -> BoxFuture<'a, Resolution>;
+    /// Find the adapters and prove each one. `pin` is `video.wfb.interface`
+    /// (kernel only). `in_use` are the adapters another radio group runs on:
+    /// they are listed as they are and never touched.
+    fn detect<'a>(
+        &'a self,
+        pin: &'a str,
+        in_use: &'a [DetectedAdapter],
+    ) -> BoxFuture<'a, DetectionOutcome>;
+
+    /// The names ([`DetectedAdapter::ifname`]) of the adapters plugged in now,
+    /// proven or not. Touches none of them.
+    fn present(&self) -> BoxFuture<'_, Vec<String>>;
 
     /// `(enabled, dfs)` channel sets the regulatory gate judges for `iface`.
     fn channel_sets<'a>(&'a self, iface: &'a str) -> BoxFuture<'a, (BTreeSet<u8>, BTreeSet<u8>)>;
@@ -95,8 +104,16 @@ impl GroundRadio for KernelRadio {
         BackendKind::KernelMonitor
     }
 
-    fn resolve<'a>(&'a self, pin: &'a str, mesh: bool) -> BoxFuture<'a, Resolution> {
-        Box::pin(crate::adapter_plan::resolve(pin, mesh))
+    fn detect<'a>(
+        &'a self,
+        pin: &'a str,
+        in_use: &'a [DetectedAdapter],
+    ) -> BoxFuture<'a, DetectionOutcome> {
+        Box::pin(ados_radio::adapter::detect_all(pin, in_use))
+    }
+
+    fn present(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(ados_radio::adapter::present_wfb_ifaces())
     }
 
     fn channel_sets<'a>(&'a self, iface: &'a str) -> BoxFuture<'a, (BTreeSet<u8>, BTreeSet<u8>)> {

@@ -97,13 +97,14 @@ impl VideoOrchestrator {
 
         let _slow = self.watchdog.slow_stage(START_BUDGET);
 
-        // Cold-start from the CURRENTLY DESIRED attention state, not from
-        // whatever the last run left in `camera_cfg`. A hero promotion that
-        // arrived while the pipeline was down (or during startup, before the run
-        // loop began watching) is honoured by the very first encoder command
-        // rather than silently deferred to the next switch.
-        let (_, desired_settings, _) = self.desired_encoder_settings();
-        crate::orchestrator::apply_settings_to(&mut self.camera_cfg, desired_settings);
+        // Cold-start from the CURRENTLY DESIRED tier, not from whatever the last
+        // run left in `camera_cfg`. A change that arrived while the pipeline was
+        // down (or during startup, before the run loop began watching) is
+        // honoured by the very first encoder command rather than silently
+        // deferred to the next one.
+        let target = self.encoder_target();
+        crate::orchestrator::tiers::apply_settings_to(&mut self.camera_cfg, target.primary);
+        self.apply_second_output(&target).await;
 
         // Reap any stale encoder from a prior cycle by process group.
         if let Some(mut enc) = self.encoder.take() {
@@ -167,9 +168,9 @@ impl VideoOrchestrator {
         };
         self.encoder_type = Some(kind);
 
-        // Build the encoder command. Shared with the attention-switch
-        // encoder-only respawn below, so a hero/thumbnail change produces
-        // byte-identical argv to a cold start at the same settings.
+        // Build the encoder command. Shared with the encoder-only respawn, so a
+        // tier change produces byte-identical argv to a cold start at the same
+        // settings.
         let cmd = match self.build_primary_encoder_command(&primary, &device_path, kind) {
             Ok(c) => c,
             // Distinct from the spawn and mediamtx failures, and the builder's
@@ -196,7 +197,7 @@ impl VideoOrchestrator {
 
         // Spawn the encoder. A PLAIN rate-limited stderr drain (no progress
         // tracker — the encoder is the source, not the wfb tap).
-        let mut enc = match cmd.spawn() {
+        let mut enc = match cmd.spawn("encoder") {
             Ok(p) => p,
             Err(e) => {
                 tracing::error!(error = %e, encoder = ?kind, "encoder_spawn_failed");
@@ -236,22 +237,15 @@ impl VideoOrchestrator {
         // switcher can advertise each `:8889/<id>/whep` leg.
         self.refresh_video_streams().await;
 
-        // Publish the attention state the encoder actually cold-started with,
-        // so the swarm beacon's hero bit and the adaptive ladder's self-heal
-        // check read truth from the first frame onward. A cold start applies the
-        // clamp in full (it costs no extra respawn); only a copied stream, whose
-        // bitrate is the camera's own, holds it.
-        let (desired, settings, ceiling_held) = self.desired_encoder_settings();
-        let state = self.encoder_state(
-            desired.profile,
-            desired.ceiling_kbps,
-            settings,
-            ceiling_held,
-        );
-        let state = self
-            .encoder_control
-            .note_applied(state, desired.generation, true);
-        self.publish_encoder_state(&state).await;
+        // Publish the state the encoder actually cold-started with, so the swarm
+        // beacon's full-video bit and the adaptive ladder's self-heal check read truth
+        // from the first frame onward. A cold start applies the clamp in full (it
+        // costs no extra respawn); only a copied stream, whose bitrate is the
+        // camera's own, holds it.
+        if self.dual() && self.tap_can_thin.is_none() {
+            self.tap_can_thin = Some(crate::wfb_tee::can_thin().await);
+        }
+        self.acknowledge(&target, true, false).await;
 
         // Radio RTP: on the ffmpeg family the encoder emits it itself (one
         // encode, two muxers) and there is nothing to spawn. On the `bash -c`
@@ -261,7 +255,7 @@ impl VideoOrchestrator {
         // run-loop ladder brings it up when the path is ready.
         if self.encoder_emits_wfb_rtp {
             tracing::info!("wfb_rtp_from_encoder: separate re-read tap not spawned");
-        } else if self.mediamtx.path_ready(MAIN_PATH).await {
+        } else if self.mediamtx.path_ready(self.radio_feed().path).await {
             self.start_wfb_tee().await;
         } else {
             tracing::debug!("wfb_tee_deferred: mediamtx path not ready at stream start");
@@ -308,14 +302,17 @@ impl VideoOrchestrator {
     /// The `/main` sweep is PUBLISHER-scoped: every tap reads that same URI, so
     /// a plain pattern sweep would kill an SEI tap that a partial teardown
     /// legitimately left running. The `rpicam-vid` sweep cannot tell cameras
-    /// apart, so it is skipped while a secondary encoder of this run is up; the
-    /// first start, which is the one that can find a crashed run, has none.
+    /// apart, so it is skipped while a secondary encoder of this run is up (the
+    /// first start, which is the one that can find a crashed run, has none) and
+    /// on a node where the vision engine captures a camera: it runs a ribbon
+    /// camera's `rpicam-vid` itself, and the sweep would kill it.
     async fn sweep_orphans(&mut self, primary: Option<&CameraInfo>) {
         let secondary_up = self
             .secondary_encoders
             .iter_mut()
             .any(|(_, p)| p.is_running());
-        if (primary.is_some() || self.has_secondary_legs()) && !secondary_up {
+        let captured = self.legs.iter().any(|l| l.framebus_input.is_some());
+        if (primary.is_some() || self.has_secondary_legs()) && !secondary_up && !captured {
             kill_orphans("rpicam-vid").await;
         }
         let Some(primary) = primary else {

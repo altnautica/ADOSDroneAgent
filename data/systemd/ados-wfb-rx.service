@@ -45,7 +45,12 @@ NoNewPrivileges=no
 ProtectSystem=strict
 ReadWritePaths=/var/ados /var/lib/ados /run/ados /dev /etc/ados
 
-MemoryMax=64M
+# Room for four radio channels and 24 drones: three receivers for each drone,
+# one more on each of the other channels while a drone is looked for there (all
+# of them, after a start), and two transmitters for each channel, about 150
+# processes of some 2.5 MB. An
+# estimate, to be measured with a full fleet; a small station uses a tenth.
+MemoryMax=512M
 # Ahead of vision and everything else when the cores are contended.
 CPUWeight=400
 # The last to be killed when the box runs out of memory: a lost picture is

@@ -62,6 +62,31 @@ pub const WS_TICKET_SUBPROTOCOL: &str = "ados-ws-ticket";
 /// the raw `:8765` MAVLink WS for an off-box paired caller.
 pub const SCOPE_MAVLINK_WS: &str = "gs.mavlink_ws";
 
+/// The query parameter a client of a ground station's MAVLink WebSocket names one
+/// drone with, by its device id: it is sent that drone's frames alone, and
+/// everything it sends is for that drone. The router reads it and the control
+/// front carries it.
+pub const MAVLINK_WS_DEVICE_PARAM: &str = "device";
+
+/// Decode `%XX` escapes once. `None` on a malformed escape or non-UTF-8 result.
+pub fn percent_decode_once(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = (*bytes.get(i + 1)? as char).to_digit(16)?;
+            let lo = (*bytes.get(i + 2)? as char).to_digit(16)?;
+            out.push((hi * 16 + lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// The RC channel-injection scope for one named client.
 ///
 /// Unlike [`SCOPE_MAVLINK_WS`] this is not a fixed string, because the ticket

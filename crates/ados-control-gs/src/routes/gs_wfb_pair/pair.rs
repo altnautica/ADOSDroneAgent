@@ -1,6 +1,9 @@
 //! `POST /api/v1/ground-station/wfb/pair`: install the GS rx-side key.
 
 use super::*;
+use ados_groundlink::FleetSlot;
+use ados_link_model::fleet_key::FleetKeypair;
+use ados_protocol::first_drone::{awaits_drone_in, drone_found_in};
 
 /// The `POST .../wfb/pair` body: a base64 `blob_b64` (the 64-byte wfb-ng
 /// key), the `drone_device_id` the fleet slot is issued to (required; it is
@@ -119,6 +122,26 @@ pub(super) fn install_shared_key(
     }
 }
 
+/// The station's own key, which no drone had, was answered with `blob`: forget
+/// that it waits for a drone, and unless `blob` is that very key drop the shared
+/// half that belonged to it, which would sign beacons no member can read.
+pub(super) fn drop_own_key(
+    blob: &[u8],
+    radio: &std::path::Path,
+    shared: &std::path::Path,
+) -> std::io::Result<()> {
+    if let Some(key_dir) = radio.parent() {
+        drone_found_in(key_dir)?;
+    }
+    if std::fs::read(shared).is_ok_and(|half| FleetKeypair::matched(blob, &half).is_some()) {
+        return Ok(());
+    }
+    match std::fs::remove_file(shared) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Write a key file atomically, created 0600 so no other local account can
 /// read the beacon key (the default umask would leave it world-readable).
 pub(super) fn write_secret_0600(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -165,7 +188,8 @@ pub(super) fn pair_device_id(raw: Option<String>) -> Result<String, Box<Response
 /// fleet join, not a conflict. The gate is therefore on the bytes, not on
 /// presence:
 ///
-/// * key absent → install it through the command socket's `pair_keypair` op,
+/// * key absent, or one the station made for itself that no drone has yet →
+///   install it through the command socket's `pair_keypair` op,
 ///   then allocate a slot;
 /// * key present and byte-identical → the fleet key is already installed;
 ///   allocate a slot and return 200 WITHOUT re-forwarding the install (a
@@ -173,7 +197,7 @@ pub(super) fn pair_device_id(raw: Option<String>) -> Result<String, Box<Response
 ///   video for a write that changes nothing);
 /// * key present and different → 409 `E_FLEET_KEY_MISMATCH`; installing it
 ///   would deafen every already-paired drone;
-/// * all [`FLEET_MAX_SLOTS`] slots taken → 409 `E_FLEET_FULL`.
+/// * no slot free → 409 `E_FLEET_FULL`.
 ///
 /// A base64 fault is the 400 `E_BLOB_BASE64`, a wrong length the 400
 /// `E_INVALID_KEY_BLOB`, an IO fault the 500 `E_PAIR_FAILED`. An unreachable
@@ -239,10 +263,11 @@ pub async fn post_wfb_pair(
         }
     };
 
-    // Fleet-key gate. `installed` is the on-disk fleet key, if any.
-    let status = gs_pair_status();
-    let installed = status
-        .paired
+    // Fleet-key gate. `installed` is the on-disk fleet key, if any. A key this
+    // station made for itself and no drone has yet is no fleet's: the presented
+    // one takes its place.
+    let own_key = awaits_drone_in(&ados_link_model::keys::wfb_key_dir());
+    let installed = (gs_pair_status().paired && !own_key)
         .then(|| std::fs::read(rx_key_path()).ok())
         .flatten();
     let joining = installed.is_some();
@@ -268,21 +293,24 @@ pub async fn post_wfb_pair(
     // that may be airborne. Reserving first means a full fleet or a registry
     // that cannot be persisted refuses the pair with nothing installed, rather
     // than leaving a key on the station behind an error reply.
-    let (slot, newly_reserved) = {
+    let (slot, before) = {
         let _write = fleet_registry_write();
         let mut registry = load_registry();
-        let newly_reserved = registry.slot_of(&device_id).is_none();
+        let before = Before::of(&registry, &device_id);
+        let fleet = registry.clone();
         let Some(slot) = registry.allocate(&device_id) else {
             return ados_control_core::routes::error::nested(
                 StatusCode::CONFLICT,
                 json!({
                     "code": "E_FLEET_FULL",
-                    "message": format!("all {FLEET_MAX_SLOTS} fleet slots are taken; release one before pairing another drone"),
+                    "message": registry.full_message(),
                     "slots": slot_table(&registry),
                 }),
             );
         };
-        if let Err(e) = registry.persist(std::path::Path::new(FLEET_REGISTRY_PATH)) {
+        let path = std::path::Path::new(FLEET_REGISTRY_PATH);
+        crate::routes::gs_fleet_select::keep_only_drone(path, &fleet, &registry);
+        if let Err(e) = registry.persist(path) {
             // The slot exists only in memory now, so the next pair would re-issue
             // it to a different drone and put two transmitters on one
             // channel_id. Refuse rather than return an assignment the ground
@@ -296,7 +324,7 @@ pub async fn post_wfb_pair(
                 }),
             );
         }
-        (slot, newly_reserved)
+        (slot, before)
     };
 
     let mut body = if joining {
@@ -320,13 +348,18 @@ pub async fn post_wfb_pair(
             Err(resp) => {
                 // Nothing was installed, so the slot reserved for this attempt
                 // must not outlive it.
-                if newly_reserved {
-                    release_reserved_slot(&device_id);
-                }
+                before.restore(&device_id);
                 return resp;
             }
         }
     };
+
+    if own_key {
+        let shared = std::path::Path::new(SHARED_KEY_PATH);
+        if let Err(e) = drop_own_key(&blob, &rx_key_path(), shared) {
+            tracing::warn!(error = %e, "own_fleet_key_drop_failed");
+        }
+    }
 
     // Persist the shared half before the reply, so a caller that supplies it
     // gets a ground station whose hop supervisor can actually parse a beacon
@@ -361,13 +394,37 @@ pub async fn post_wfb_pair(
     Json(Value::Object(body)).into_response()
 }
 
-/// Release a slot reserved by a pair attempt whose key install then failed. A
-/// persist failure here is logged: the slot stays held by a device that never
-/// paired, which `DELETE .../wfb/pair/{device_id}` clears.
-pub(super) fn release_reserved_slot(device_id: &str) {
-    let _write = fleet_registry_write();
-    let mut registry = load_registry();
-    if registry.release(device_id) {
+/// What a drone's registration was before a pair attempt.
+enum Before {
+    Registered,
+    /// It was removed without confirming, and its slot kept back for it.
+    Reserved(Box<FleetSlot>),
+    Unknown,
+}
+
+impl Before {
+    fn of(registry: &FleetRegistry, device_id: &str) -> Self {
+        let reserved = registry.reserved().find(|(s, _)| s.device_id == device_id);
+        match reserved {
+            Some((slot, _)) => Self::Reserved(Box::new(slot.clone())),
+            None if registry.slot_of(device_id).is_some() => Self::Registered,
+            None => Self::Unknown,
+        }
+    }
+
+    /// Undo what an attempt whose key install failed did to the registry. A
+    /// persist failure here is logged: the slot stays held by a drone that never
+    /// paired, which removing the drone clears.
+    fn restore(self, device_id: &str) {
+        let _write = fleet_registry_write();
+        let mut registry = load_registry();
+        match self {
+            Self::Registered => return,
+            Self::Reserved(slot) => registry.put_back(*slot),
+            Self::Unknown => {
+                registry.release(device_id);
+            }
+        }
         if let Err(e) = registry.persist(std::path::Path::new(FLEET_REGISTRY_PATH)) {
             tracing::error!(error = %e, device_id = %device_id, "fleet_slot_rollback_persist_failed");
         }

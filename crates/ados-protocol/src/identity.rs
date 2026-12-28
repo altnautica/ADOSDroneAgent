@@ -1,7 +1,8 @@
 //! This node's device id: one resolver every service reads it through.
 //!
-//! The installer provisions the id once into `/etc/ados/device-id` (12 hex,
-//! never rewritten), and that file is the authority. Every reader resolving
+//! The installer provisions the id once into `/etc/ados/device-id` (12 hex), and
+//! that file is the authority. Only the supervisor ever replaces it, before any
+//! service starts, on a box whose card was copied from another. Every reader resolving
 //! the id on its own once let one node answer to two ids: a short form in
 //! `config.yaml` and the full form in the file. A request addressed by one was
 //! then refused by a service that knew only the other.
@@ -65,9 +66,30 @@ pub fn resolve(file: &Path, env: Option<&str>, configured: Option<&str>) -> Stri
     id
 }
 
+/// A fresh device id: 12 random hex digits.
+pub fn mint_device_id() -> std::io::Result<String> {
+    let mut raw = [0u8; 6];
+    getrandom::fill(&mut raw).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(hex::encode(raw))
+}
+
+/// The name a node has until somebody gives it one: `ados-` and the first eight
+/// digits of its device id. A label only; the identity is always the whole id.
+pub fn default_node_name(device_id: &str) -> String {
+    let short: String = device_id.chars().take(8).collect();
+    format!("ados-{short}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fresh_id_is_12_hex_and_never_the_same() {
+        let (a, b) = (mint_device_id().unwrap(), mint_device_id().unwrap());
+        assert_ne!(a, b);
+        assert!(a.len() == 12 && a.bytes().all(|c| c.is_ascii_hexdigit()));
+    }
 
     #[test]
     fn the_provisioned_file_wins_over_env_and_config() {

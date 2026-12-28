@@ -7,6 +7,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use super::{ActionReq, Goal, Holder, Input, Request, ViewDemand, PILOT_MAX_FRAME};
 use crate::frame::encode_frame;
 
+mod surface;
+use surface::{sid_of, target_of};
+pub use surface::{
+    surface_sid, DELIVERY_UNKNOWN, SID_MAX_LEN, SURFACE_OPS, TARGET_MISMATCH, TARGET_OUTDATED,
+    TARGET_REQUIRED, TARGET_UNKNOWN, TARGET_UNREACHABLE,
+};
+
 /// Why a `pilot.v1` message could not be read or decoded.
 #[derive(Debug, thiserror::Error)]
 pub enum PilotWireError {
@@ -62,23 +69,15 @@ pub fn encode_op<T: Serialize + ?Sized>(op: &str, body: &T) -> Result<Vec<u8>, P
     Ok(out)
 }
 
-/// The longest surface instance id the pilot keeps.
-pub const SID_MAX_LEN: usize = 64;
-
-/// The surface instance id (`sid`) a client frame carries: one per app
-/// process or browser tab, kept across reconnects, so the pilot can watch
-/// each operator instance's link on its own. `None` for a frame without one
-/// (an older surface) or with an empty or over-long id.
-pub fn surface_sid(body: &[u8]) -> Option<String> {
-    let value = rmpv::decode::read_value(&mut &body[..]).ok()?;
-    let rmpv::Value::Map(m) = value else {
-        return None;
-    };
-    m.iter()
-        .find(|(k, _)| k.as_str() == Some("sid"))
-        .and_then(|(_, v)| v.as_str())
-        .filter(|s| !s.is_empty() && s.len() <= SID_MAX_LEN)
-        .map(str::to_owned)
+/// A client message with what its envelope says about who sent it and which
+/// drone it is for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientFrame {
+    pub request: Request,
+    /// The surface instance id ([`surface_sid`]).
+    pub sid: Option<String>,
+    /// The drone it is for, by its device id.
+    pub target_device: Option<String>,
 }
 
 /// The `op` of a msgpack body, and the decoded map.
@@ -159,8 +158,15 @@ struct FeedReq {
 
 /// Decode a client request body.
 pub fn decode_request(body: &[u8]) -> Result<Request, PilotWireError> {
+    decode_client(body).map(|f| f.request)
+}
+
+/// Decode a client request body with its envelope.
+pub fn decode_client(body: &[u8]) -> Result<ClientFrame, PilotWireError> {
     let (op, value) = peek_op(body)?;
-    let req = match op.as_str() {
+    let target_device = target_of(&op, &value)?;
+    let sid = sid_of(&value);
+    let request = match op.as_str() {
         "input" => Request::Input(field::<Input>(&op, value)?),
         "release" => {
             let s: SrcSession = field(&op, value)?;
@@ -230,7 +236,11 @@ pub fn decode_request(body: &[u8]) -> Result<Request, PilotWireError> {
         }
         _ => Request::Other { op, body: value },
     };
-    Ok(req)
+    Ok(ClientFrame {
+        request,
+        sid,
+        target_device,
+    })
 }
 
 /// Encode a client request as the `pilot.v1` body [`decode_request`] reads
@@ -415,5 +425,7 @@ impl GoalStatus {
 
 #[cfg(test)]
 mod sid_tests;
+#[cfg(test)]
+mod target_tests;
 #[cfg(test)]
 mod tests;

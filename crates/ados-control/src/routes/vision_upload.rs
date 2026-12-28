@@ -2,7 +2,8 @@
 //!
 //! `POST /api/vision/models/upload` is a multipart upload carrying two parts:
 //!
-//! - a **file** part — the raw model bytes (`.rknn` / `.onnx` / `.tflite`),
+//! - a **file** part — the raw model bytes (`.rknn` / `.hef` / `.onnx` /
+//!   `.tflite`),
 //!   streamed straight to disk under the models directory;
 //! - a **metadata** part — a JSON object describing the model the engine needs to
 //!   run it: `{id, name, classes[], head, input_w, input_h, runtime,
@@ -29,7 +30,8 @@
 //! ## Why the file name is derived, not trusted
 //!
 //! The on-disk file name is `<id><suffix>`, where the suffix comes from the
-//! declared `runtime` (rknn → `.rknn`, tflite → `.tflite`, else `.onnx`). The
+//! declared `runtime` (rknn → `.rknn`, tflite → `.tflite`, hailo → `.hef`, else
+//! `.onnx`). The
 //! client-supplied multipart filename is NOT used for the path.
 //! The `id` itself is attacker-influenced (it comes from the metadata JSON), so it
 //! is validated against a strict `[A-Za-z0-9._-]` charset with no `..` component
@@ -165,7 +167,7 @@ pub async fn upload_model(
                     return detail(
                         StatusCode::BAD_REQUEST,
                         "`.engine` models are not supported: no inference backend on this \
-                         agent runs them; upload an .rknn, .onnx or .tflite model",
+                         agent runs them; upload an .rknn, .hef, .onnx or .tflite model",
                     );
                 }
                 let probe_dir = dir.clone();
@@ -298,12 +300,14 @@ fn store_upload(dir: &Path, meta: &UploadMeta, staged: StagedFile) -> Result<Val
 }
 
 /// The on-disk suffix for a declared runtime, matching the model-manager fetch
-/// path's mapping (rknn → `.rknn`, tflite → `.tflite`, else `.onnx`). A
+/// path's mapping (rknn → `.rknn`, tflite → `.tflite`, hailo → `.hef`, else
+/// `.onnx`). A
 /// blank/unknown runtime defaults to ONNX (the CPU portable form).
 fn suffix_for_runtime(runtime: &str) -> &'static str {
     match runtime.to_ascii_lowercase().as_str() {
         "rknn" => ".rknn",
         "tflite" => ".tflite",
+        "hailo" => ".hef",
         _ => ".onnx",
     }
 }

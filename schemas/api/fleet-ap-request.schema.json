@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `POST /network/fleet-ap` body.",
+  "properties": {
+    "bssid": {
+      "description": "The hotspot radio to move to.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "bssid"
+  ],
+  "title": "FleetApRequest",
+  "type": "object"
+}

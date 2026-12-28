@@ -145,18 +145,12 @@ pub fn parse_hotspot_enabled(text: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Reconcile the ground-station setup-AP enable marker from the operator
-/// config: the `/etc/ados/hotspot-enabled` marker the ados-dnsmasq-gs unit
-/// gates on (`ConditionPathExists`) mirrors `network.hotspot.enabled`.
-///
-/// Without it the DHCP/DNS unit starts whenever hostapd's unit is active — but
-/// the hostapd service stays `active` even when the operator never opted in
-/// (it idles in place rather than exiting, so the supervisor does not read a
-/// clean exit as a crash). dnsmasq then binds the AP address on an interface
-/// that is, on a box using its onboard radio as a WiFi client, already carrying
-/// a lease — and fails on every restart, leaving a permanently failed unit on a
-/// perfectly healthy ground station. Idempotent; runs on every install so a
-/// partial state self-heals.
+/// Reconcile the hotspot's enable marker from the operator config: the
+/// `/etc/ados/hotspot-enabled` marker mirrors `network.hotspot.enabled`. The
+/// network daemon brings the hotspot up while it is there, and the access-point
+/// and DHCP units gate on it (`ConditionPathExists`), so a stray start on a node
+/// that uses its radio as a Wi-Fi client stays a clean skip. Idempotent; runs on
+/// every install so a partial state self-heals.
 pub(super) fn reconcile_hotspot_marker() {
     const GATED_UNIT: &str = "ados-dnsmasq-gs.service";
     let enabled = std::fs::read_to_string(crate::env::CONFIG_YAML)

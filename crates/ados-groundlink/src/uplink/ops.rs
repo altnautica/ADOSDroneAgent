@@ -29,6 +29,9 @@ pub struct TakeContext {
     /// This box runs the standalone (direct) role, the only one that
     /// transmits for a fleet.
     pub direct_role: bool,
+    /// More than one radio group runs. A phone has one radio, so it could only
+    /// keep the drones of one channel under command.
+    pub several_groups: bool,
 }
 
 pub fn refusal(code: &str, detail: &str) -> Value {
@@ -81,6 +84,12 @@ pub async fn take(u: &Uplink, req: TakeRequest, ctx: TakeContext) -> Value {
         return refusal(
             "E_NOT_DIRECT",
             "This ground station runs as a mesh relay or receiver, not as its fleet's transmitting ground.",
+        );
+    }
+    if ctx.several_groups {
+        return refusal(
+            "E_RADIO_GROUPS",
+            "This ground station commands drones on several radio channels, and a phone can only take over one.",
         );
     }
     let _op = u.op().await;

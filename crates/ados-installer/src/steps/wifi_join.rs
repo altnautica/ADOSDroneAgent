@@ -146,7 +146,10 @@ fn join_backup(iface: &str, ssid: &str, pass_file: Option<&str>) -> Result<(), S
 /// Read a Wi-Fi password from `path` (named by `flag` in errors): the first
 /// line, without its line ending. An empty password means an open network
 /// (`None`).
-fn read_password_file(path: &std::path::Path, flag: &str) -> Result<Option<String>, String> {
+pub(crate) fn read_password_file(
+    path: &std::path::Path,
+    flag: &str,
+) -> Result<Option<String>, String> {
     let body = std::fs::read_to_string(path)
         .map_err(|e| format!("could not read {flag} {}: {e}", path.display()))?;
     let pw = body.lines().next().unwrap_or("").to_string();

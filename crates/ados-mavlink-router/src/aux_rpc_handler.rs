@@ -40,23 +40,24 @@ use crate::aux_rpc_dedupe::{Admit, RequestDedupe};
 use crate::aux_uplink_consumer::AuxUplinkConsumerCounters;
 
 /// The one relayed path that stays reachable before any credential exists: the
-/// ground station's delivery of the per-pair secret itself.
+/// ground station's delivery of the per-pair secret itself. A `GET` asks for the
+/// key to seal it to, a `POST` delivers it.
 ///
-/// It necessarily arrives with no ticket, because the drone cannot verify one
-/// until it holds the secret the call is carrying. Admitting it is not a hole:
-/// [`ados_protocol::relay_ticket::decide_accept`] is first-write-wins, so a
-/// drone holding no secret accepts exactly one offer and a drone already
-/// holding one refuses to be re-keyed over the air. Without this carve-out an
-/// unprovisioned aircraft could never be provisioned, since the delivery rides
-/// the lane it is about to gate.
+/// Both necessarily arrive with no ticket the drone could check, because it does
+/// not hold the secret yet. Admitting them is not a hole: the `GET` answers a
+/// public key, and [`ados_protocol::relay_ticket::decide_accept`] is
+/// first-write-wins, so a drone holding no secret accepts exactly one offer and a
+/// drone already holding one refuses to be re-keyed over the air. Without this
+/// carve-out an unprovisioned aircraft could never be provisioned, since the
+/// delivery rides the lane it is about to gate.
 const RELAY_BOOTSTRAP_PATH: &[u8] = b"/api/relay/peer-secret";
 
-/// Whether this request is the credential delivery described on
+/// Whether this request belongs to the credential delivery described on
 /// [`RELAY_BOOTSTRAP_PATH`]. Method-exact, and the query string is ignored so a
 /// trailing `?` cannot be used to smuggle a different path past the match.
 fn is_relay_bootstrap(method: RpcMethod, path: &[u8]) -> bool {
     let bare = path.split(|&b| b == b'?').next().unwrap_or(path);
-    method == RpcMethod::Post && bare == RELAY_BOOTSTRAP_PATH
+    matches!(method, RpcMethod::Get | RpcMethod::Post) && bare == RELAY_BOOTSTRAP_PATH
 }
 
 /// Decide whether a relayed request may proceed to the local HTTP API.

@@ -72,8 +72,7 @@ pub const PEER_STALE_AFTER_S: f64 = 120.0;
 
 /// A slot's flight-controller system id older than this no longer counts as
 /// that slot's current identity. The drone tees its autopilot's 1 Hz HEARTBEAT,
-/// so this rides out a burst of lost datagrams while a drone that has gone
-/// quiet stops holding a system id another aircraft may now need.
+/// so this rides out a burst of lost datagrams.
 pub const SYSTEM_ID_STALE_AFTER_S: f64 = 15.0;
 
 /// Most peers held at once.
@@ -129,10 +128,8 @@ pub struct AuxPeerCache {
     /// different source with different evidence: a status frame is a node
     /// describing itself, while this is read off the MAVLink header of the
     /// HEARTBEAT that node's flight controller actually produced. Only the
-    /// second can answer whether two aircraft are addressable apart, which is
-    /// the question that matters here -- two flight controllers on one system id
-    /// are ONE vehicle to a ground station, and a command sent to that id is
-    /// accepted by both of them.
+    /// second can answer whether two aircraft use the same id, and so cannot be
+    /// told apart by a program that knows them by it.
     system_ids: Arc<Mutex<BTreeMap<u8, (u8, f64)>>>,
 }
 
@@ -141,8 +138,10 @@ pub struct AuxPeerCache {
 pub struct SlotSystemId {
     /// The system id the slot's flight controller is heartbeating with.
     pub fc_system_id: u8,
-    /// Whether another linked slot presents the same system id.
+    /// Another linked slot presents the same system id.
     pub conflict: bool,
+    /// How long ago it was heard.
+    pub age: std::time::Duration,
 }
 
 #[cfg(test)]

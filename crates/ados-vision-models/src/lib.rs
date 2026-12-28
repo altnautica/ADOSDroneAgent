@@ -48,10 +48,8 @@ pub use types::{
 /// upload route).
 pub const CUSTOM_CATALOG: &str = "custom-catalog.json";
 
-/// The model files the installed list shows.
-const LISTED_SUFFIXES: [&str; 3] = ["rknn", "tflite", "onnx"];
-/// The model files the cache size counts.
-const CACHED_SUFFIXES: [&str; 4] = ["rknn", "tflite", "onnx", "hef"];
+/// The model files the installed list shows and the cache size counts.
+const MODEL_FILE_SUFFIXES: [&str; 4] = ["rknn", "tflite", "onnx", "hef"];
 
 /// One download's record.
 #[derive(Debug, Clone, Default)]
@@ -342,7 +340,7 @@ pub fn list_installed(dir: &Path, registry: &[ModelInfo]) -> Vec<Value> {
         let Some((stem, suffix)) = stem_and_suffix(&name) else {
             continue;
         };
-        if !LISTED_SUFFIXES.contains(&suffix) || seen.contains(stem) {
+        if !MODEL_FILE_SUFFIXES.contains(&suffix) || seen.contains(stem) {
             continue;
         }
         let mut record = json!({
@@ -373,7 +371,7 @@ pub fn cache_usage(dir: &Path, max_mb: u64) -> CacheUsage {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let (_, suffix) = stem_and_suffix(&name)?;
-            CACHED_SUFFIXES.contains(&suffix).then_some(())?;
+            MODEL_FILE_SUFFIXES.contains(&suffix).then_some(())?;
             std::fs::metadata(e.path())
                 .ok()
                 .filter(|m| m.is_file())

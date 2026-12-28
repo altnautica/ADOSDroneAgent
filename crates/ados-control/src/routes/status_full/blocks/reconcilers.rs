@@ -1,4 +1,4 @@
-//! Reconciler status: management link, reach-back failover, USB rehome, WiFi power save.
+//! Reconciler status: management link, reach-back failover, USB rehome, WiFi power save, fleet join.
 
 use super::super::*;
 use ados_protocol::paths;
@@ -162,6 +162,22 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
                 out.push(("wifiPowersave".to_string(), json!({"interfaces": rows})));
             }
         }
+    }
+
+    // --- Fleet join over a ground station's hotspot → `fleetJoin` ---------------
+    // Omitted on a drone that has neither a join file nor a fleet, and once the
+    // supervisor that rewrites it every few seconds has stopped.
+    if let Some(join) = read(paths::FLEET_JOIN_JSON, "fleet-join") {
+        out.push((
+            "fleetJoin".to_string(),
+            json!({
+                "state": get_or_null(&join, "state"),
+                "reason": get_or_null(&join, "reason"),
+                "slot": get_or_null(&join, "slot"),
+                "gsDeviceId": get_or_null(&join, "gs_device_id"),
+                "ssid": get_or_null(&join, "ssid"),
+            }),
+        ));
     }
 
     // --- Radio fleet address → `radioFleetApply` --------------------------------

@@ -1,14 +1,13 @@
 [Unit]
-Description=ADOS Ground Station DHCP/DNS (dnsmasq)
-After=ados-hostapd.service
+Description=ADOS hotspot DHCP and DNS (dnsmasq)
+After=network.target
 PartOf=ados.target
-Requires=ados-hostapd.service
+# One server for every hotspot radio, on the bridge they share. The network
+# daemon (ados-net) writes its config, then starts and stops it: it is not bound
+# to any one radio, so losing one leaves the clients of the others served.
 ConditionPathExists=/etc/ados/dnsmasq-gs.conf
-# The setup AP is opt-in, and this unit gates on the same marker hostapd's does
-# rather than leaning on Requires= alone. Requires= only orders the two and
-# propagates a stop; it does not stop dnsmasq starting on a box whose onboard
-# radio is a WiFi client, where it would fail to bind an address already
-# carrying a lease and burn its restart budget into a permanently failed unit.
+# The hotspot is opt-in, and this unit gates on the same marker hostapd's does,
+# so a box whose Wi-Fi is a client of another network never offers addresses.
 ConditionPathExists=/etc/ados/hotspot-enabled
 StartLimitIntervalSec=0
 
@@ -21,7 +20,7 @@ User=root
 # Defence in depth against the Debian-default standalone dnsmasq.service.
 # install.sh masks it on a fresh ground-station install, but a future
 # apt reinstall or a manual `systemctl unmask` can revive it and then
-# the standalone binds 0.0.0.0:53 before we get a chance to take wlan0:53.
+# the standalone binds 0.0.0.0:53 before we get a chance to take the bridge's.
 # Stop+disable here so the start sequence always wins.
 ExecStartPre=-/bin/systemctl stop dnsmasq.service
 ExecStartPre=-/bin/systemctl disable dnsmasq.service
@@ -29,7 +28,7 @@ ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/ados/dnsmasq-g
 Restart=always
 RestartSec=3
 
-# dnsmasq binds UDP/53 and UDP/67 on wlan0
+# dnsmasq binds UDP/53 and UDP/67 on the hotspot bridge
 AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW
 NoNewPrivileges=no
 

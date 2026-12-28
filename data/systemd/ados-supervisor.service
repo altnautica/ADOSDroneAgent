@@ -50,9 +50,10 @@ PrivateTmp=yes
 # probe. The `-` prefix keeps namespace setup from failing on a node without
 # them. An explicit storage.capture_root elsewhere is granted by the
 # installer's capture-root.conf drop-in, which also creates that directory.
+# -/boot/firmware: a fleet join file left there is taken and deleted at boot.
 # The janitor also trims what the box can spare when the disk fills: the agent
 # logs, the package caches and the persistent journal.
-ReadWritePaths=/var/ados /var/lib/ados /var/log/ados /etc/ados /run/ados /etc -/mnt -/media -/var/cache/apt -/var/lib/apt -/var/log/journal
+ReadWritePaths=/var/ados /var/lib/ados /var/log/ados /etc/ados /run/ados /etc -/mnt -/media -/boot/firmware -/var/cache/apt -/var/lib/apt -/var/log/journal
 
 # The last to be killed when the box runs out of memory: a lost picture is
 # recoverable in flight, a lost command link is not.

@@ -1,5 +1,7 @@
 //! `rpicam-vid` argv builder plus shared shell-quoting and input-format helpers.
 
+use ados_config::camera_source::csi_camera_index;
+
 use super::*;
 
 /// `rpicam-vid` command for CSI camera encoding.
@@ -88,11 +90,15 @@ pub(super) fn build_rpicam_command(
     }
 
     if !source.is_empty() && source != "-" {
-        // rpicam-vid expects a camera index (0, 1, ...) not a device path.
-        let cam_idx = source
-            .strip_prefix("/dev/video")
-            .unwrap_or(source)
-            .to_string();
+        // rpicam-vid expects a camera index (0, 1, ...), not a `csi:<n>` source
+        // or a device path.
+        let cam_idx = match csi_camera_index(source) {
+            Some(n) => n.to_string(),
+            None => source
+                .strip_prefix("/dev/video")
+                .unwrap_or(source)
+                .to_string(),
+        };
         rpicam_args.push("--camera".into());
         rpicam_args.push(cam_idx);
     }

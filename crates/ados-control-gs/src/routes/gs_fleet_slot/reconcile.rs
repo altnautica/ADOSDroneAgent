@@ -1,8 +1,11 @@
 //! The slot reconciler's loop and its per-tick work.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::SystemTime;
 
 use ados_groundlink::FleetSlot;
+use ados_protocol::radio_groups::{GroupState, RadioGroupsDoc};
 
 use super::{
     decide_secret_tick, decide_tick, deliver, deliver_secret, forget_departed_relay_secret_states,
@@ -18,13 +21,26 @@ pub struct SlotReconciler {
     /// is one cheap tick and strictly safer than trusting a persisted claim
     /// about a drone that may have been re-flashed while we were down.
     pub confirmed: BTreeMap<String, (u16, u8)>,
-    /// Which drones have taken the relay secret. In memory for the same reason
-    /// the slot acknowledgements are: on restart the ground station re-offers
-    /// once, which the drone answers as already-held at no cost.
+    /// Which drones hold the relay secret, or another one. In memory for the
+    /// same reason the slot acknowledgements are: on restart the ground station
+    /// asks each drone once whether it holds it, and offers it to one that says
+    /// it holds none.
     pub secret_acked: BTreeSet<String>,
 }
 
 impl SlotReconciler {
+    /// Stop tracking every drone that left the fleet, so that its slot can be
+    /// reissued, or the drone itself come back, without a stale acknowledgement
+    /// suppressing the delivery.
+    pub fn forget_departed(&mut self, slots: &[FleetSlot]) {
+        let present: BTreeSet<&str> = slots.iter().map(|s| s.device_id.as_str()).collect();
+        self.secret_acked
+            .retain(|device_id| present.contains(device_id.as_str()));
+        self.confirmed
+            .retain(|device_id, _| present.contains(device_id.as_str()));
+        forget_departed_relay_secret_states(&present);
+    }
+
     /// One tick: offer every registered drone that has not taken it the
     /// relay secret, then the address (`fleet_id`, its slot) to every drone
     /// that has not acknowledged it. `fleet_id` is this ground's own, `None`
@@ -46,24 +62,14 @@ impl SlotReconciler {
                 waiting.contains(device_id),
             )
         };
-        // A drone that left the fleet stops being tracked, so its slot can be
-        // reissued to someone else without a stale acknowledgement suppressing
-        // the delivery.
-        let present: BTreeSet<&str> = slots.iter().map(|s| s.device_id.as_str()).collect();
-        self.secret_acked
-            .retain(|device_id| present.contains(device_id.as_str()));
-        self.confirmed
-            .retain(|device_id, _| present.contains(device_id.as_str()));
-        forget_departed_relay_secret_states(&present);
+        self.forget_departed(slots);
 
-        // The secret goes first. Slot delivery carries a ticket, and the drone
-        // cannot verify one until it holds the secret -- so offering the
-        // credential before the call that depends on it is what keeps the very
-        // first reconcile from being refused by the gate it just armed.
+        // The secret goes first: the slot delivery carries a ticket, which the
+        // drone cannot verify until it holds the secret.
         for delivery in decide_secret_tick(slots, &self.secret_acked) {
-            match deliver_secret(lanes(&delivery.device_id), &delivery).await {
+            match deliver_secret(lanes(&delivery.device_id), slots, &delivery).await {
                 Ok(SecretOutcome::Held) => {
-                    tracing::info!(device_id = %delivery.device_id, "relay_secret_delivered");
+                    tracing::info!(device_id = %delivery.device_id, "relay_secret_held");
                     record_relay_secret_state(&delivery.device_id, RelaySecretState::Held);
                     self.secret_acked.insert(delivery.device_id);
                 }
@@ -124,26 +130,46 @@ impl SlotReconciler {
     }
 }
 
+/// Whether this ground has a radio to offer anything over: the receive plane,
+/// which owns the uplink transmitters, runs a group.
+pub(super) fn radio_runs(run_dir: &Path, now: SystemTime) -> bool {
+    RadioGroupsDoc::read_fresh(run_dir, now).is_some_and(|doc| {
+        doc.groups
+            .iter()
+            .any(|g| matches!(g.state, GroupState::Up | GroupState::Idle))
+    })
+}
+
 /// Run the slot reconciler until the process exits. Ground-station profile
-/// only; spawned once at startup beside the hero reconciler that shares its
-/// relay proxy. The ground's fleet id is read from `config_path` every tick,
+/// only; spawned once at startup. The ground's fleet id is read from `config_path` every tick,
 /// so an operator's change of it is restated to the whole fleet, and the
-/// drones waiting on the provisional lane from the linked-peers sidecar.
+/// drones waiting on the provisional lane from the linked-peers sidecar. A
+/// station without a running radio offers nothing, and says so once.
 pub async fn run_slot_reconciler(uplinks: Uplinks, config_path: std::path::PathBuf) {
     let mut tick = tokio::time::interval(SLOT_RECONCILE_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let sidecar = ados_protocol::paths::run_dir().join("linked-peers.json");
+    let run_dir = ados_protocol::paths::run_dir();
+    let sidecar = run_dir.join("linked-peers.json");
     let mut reconciler = SlotReconciler::default();
+    let mut radio = None;
     loop {
         tick.tick().await;
+        let slots = registered_slots();
+        let runs = radio_runs(&run_dir, SystemTime::now());
+        if radio.replace(runs) != Some(runs) {
+            if runs {
+                tracing::info!("fleet_address_delivery_started");
+            } else {
+                tracing::info!("fleet_address_delivery_waits: no radio is running");
+            }
+        }
+        if !runs {
+            reconciler.forget_departed(&slots);
+            continue;
+        }
         let waiting = uplinks::waiting_drones(&sidecar, crate::linked_peers::now_unix_secs());
         reconciler
-            .tick(
-                &uplinks,
-                &registered_slots(),
-                ground_fleet_id(&config_path),
-                &waiting,
-            )
+            .tick(&uplinks, &slots, ground_fleet_id(&config_path), &waiting)
             .await;
     }
 }

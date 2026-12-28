@@ -269,6 +269,59 @@ fn a_bye_is_honoured_only_after_a_takeover() {
     assert_eq!(w.p.fs.timers.instances.unrecovered(), None);
 }
 
+/// The ground station's pad flies a drone, a Mission Control tab takes the
+/// sticks, and the pad goes to another drone: its release and `bye` end its
+/// watch. Without the `bye` its silence would bring the drone home.
+#[test]
+fn a_pad_that_moves_to_another_drone_after_a_takeover_starts_no_return() {
+    const PAD: &str = "pad-0123456789ab";
+    let stick = |session, seq| {
+        Request::Input(ados_protocol::pilot::Input {
+            src: "gs-native".into(),
+            session,
+            seq,
+            t_ms: 0,
+            axes: [0.0; 4],
+            buttons: 0,
+        })
+    };
+    let moved = |says_bye: bool| {
+        let mut w = flying();
+        from(
+            &mut w,
+            PHONE,
+            Request::Release {
+                src: "android".into(),
+                session: 1,
+            },
+        );
+        for seq in 1..=20 {
+            from(&mut w, PAD, stick(7, seq));
+            w.run(20);
+        }
+        let take = Request::SessionTake {
+            src: "mc".into(),
+            session: 4,
+        };
+        from(&mut w, TAB, take);
+        let release = Request::Release {
+            src: "gs-native".into(),
+            session: 7,
+        };
+        from(&mut w, PAD, release);
+        if says_bye {
+            let bye = Request::Bye {
+                src: "gs-native".into(),
+            };
+            from(&mut w, PAD, bye);
+        }
+        run_with(&mut w, 15_000, &[(PHONE, "android"), (TAB, "mc")]);
+        returned(&w)
+    };
+    assert!(moved(false), "the pad is lost");
+    assert!(!moved(true));
+}
+
 /// A tab that fired first never masks the phone's own silence later, and the
 /// phone's frames never clear the tab's state.
 #[test]

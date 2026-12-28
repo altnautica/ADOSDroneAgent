@@ -394,7 +394,10 @@ fn param_request_list_bytes() -> Vec<u8> {
 async fn test_uplink() -> (crate::aux_uplink::AuxUplinkSender, tokio::net::UdpSocket) {
     let listener = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    (crate::aux_uplink::spawn(port), listener)
+    (
+        crate::aux_uplink::spawn(port, crate::fleet_lan::FleetLan::one_for_test()),
+        listener,
+    )
 }
 
 /// A connection whose aux uplink is armed, with the origin gate set either
@@ -429,7 +432,8 @@ async fn crosses_the_uplink(enforce: bool, caller: ClientOrigin) -> bool {
     match tokio::time::timeout(Duration::from_millis(300), listener.recv_from(&mut buf)).await {
         Ok(Ok((n, _))) => {
             let (_, payload) = ados_protocol::aux_mux::decode(&buf[..n]).unwrap();
-            assert_eq!(payload, frame, "whatever crosses must be the exact bytes");
+            let (_, _, frames) = ados_protocol::aux_mux::from_drone_payload(payload).unwrap();
+            assert_eq!(frames, frame, "whatever crosses must be the exact bytes");
             true
         }
         _ => false,
@@ -597,6 +601,7 @@ async fn a_command_frame_reaches_the_uplink() {
         .expect("a command frame must reach the aux uplink")
         .unwrap();
     let (_, payload) = ados_protocol::aux_mux::decode(&buf[..n]).unwrap();
+    let (_, _, payload) = ados_protocol::aux_mux::from_drone_payload(payload).unwrap();
     assert_eq!(payload, frame, "the exact bytes must reach the uplink");
 }
 
@@ -616,6 +621,7 @@ async fn a_param_frame_reaches_the_uplink() {
         .expect("a param frame must reach the aux uplink")
         .unwrap();
     let (_, payload) = ados_protocol::aux_mux::decode(&buf[..n]).unwrap();
+    let (_, _, payload) = ados_protocol::aux_mux::from_drone_payload(payload).unwrap();
     assert_eq!(payload, frame);
 }
 
@@ -640,6 +646,7 @@ async fn a_concatenated_buffer_crosses_whole() {
         .expect("the concatenated buffer must reach the aux uplink")
         .unwrap();
     let (_, payload) = ados_protocol::aux_mux::decode(&buf[..n]).unwrap();
+    let (_, _, payload) = ados_protocol::aux_mux::from_drone_payload(payload).unwrap();
     assert_eq!(
         payload, concatenated,
         "the buffer must cross whole, not be split or filtered"

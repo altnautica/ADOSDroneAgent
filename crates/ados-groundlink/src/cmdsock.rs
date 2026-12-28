@@ -35,13 +35,20 @@
 //!     -> {"ok":false,"error":"E_UPLINK_CHANGED",...}   (a holder it did not tell)
 //! {"op":"uplink_status"}
 //!     -> {"ok":true,"state":"standby","uplink":{...},"holder_phone_key":"...","yield_url":"..."}
+//! {"op":"group_move_begin","slot":3,"to":"g2"}
+//!     -> {"ok":true}
+//!     -> {"ok":false,"error":"E_MOVE_REFUSED","detail":"<one sentence>"}
+//! {"op":"group_move_told","slot":3,"settles_at_ms":1767000000000}
+//! {"op":"group_move_end","slot":3}
+//!     -> {"ok":true}
 //! ```
 //!
 //! `ok:false` carries the apply-time error code so the REST layer can map it to a
 //! 4xx/5xx. A parse / encode failure yields a transport `ok:false`. The gateway
 //! preference is a stateless file+batctl operation, so the socket holds no
 //! manager instances; it dispatches each op directly. The uplink ops act on the
-//! process's [`crate::uplink`] state (see `uplink_ops`).
+//! process's [`crate::uplink`] state (see `uplink_ops`), the group ops on its
+//! [`crate::groups`] board, whose sidecar shows how a move goes on.
 
 use std::path::Path;
 
@@ -94,7 +101,16 @@ enum Command {
         peer_device_id: Option<String>,
     },
     Unpair,
+    Group(GroupCommand),
     Uplink(uplink_ops::UplinkCommand),
+}
+
+/// A step of moving a drone to another radio group.
+#[derive(Debug, PartialEq, Eq)]
+enum GroupCommand {
+    Begin { slot: u8, to: String },
+    Told { slot: u8, settles_at_ms: u64 },
+    End { slot: u8 },
 }
 
 /// The outcome of parsing a request line: an apply-ready [`Command`], or a
@@ -128,6 +144,27 @@ fn parse_command(line: &[u8]) -> Parsed {
             _ => Parsed::Reply(json!({"ok": false, "error": "E_BLOB_REQUIRED"})),
         },
         Ok(GroundlinkCommand::Unpair {}) => Parsed::Cmd(Command::Unpair),
+        Ok(GroundlinkCommand::GroupMoveBegin {
+            slot: Some(slot),
+            to: Some(to),
+        }) => Parsed::Cmd(Command::Group(GroupCommand::Begin { slot, to })),
+        Ok(GroundlinkCommand::GroupMoveTold {
+            slot: Some(slot),
+            settles_at_ms: Some(settles_at_ms),
+        }) => Parsed::Cmd(Command::Group(GroupCommand::Told {
+            slot,
+            settles_at_ms,
+        })),
+        Ok(GroundlinkCommand::GroupMoveEnd { slot: Some(slot) }) => {
+            Parsed::Cmd(Command::Group(GroupCommand::End { slot }))
+        }
+        Ok(
+            GroundlinkCommand::GroupMoveBegin { .. }
+            | GroundlinkCommand::GroupMoveTold { .. }
+            | GroundlinkCommand::GroupMoveEnd { .. },
+        ) => Parsed::Reply(json!({
+            "ok": false, "error": "E_BAD_REQUEST", "detail": "A field of the move is missing.",
+        })),
         Ok(uplink) => match uplink_ops::validate(uplink) {
             Ok(cmd) => Parsed::Cmd(Command::Uplink(cmd)),
             Err(reply) => Parsed::Reply(reply),
@@ -151,6 +188,7 @@ async fn dispatch(line: &[u8], direct_role: bool) -> Value {
 /// projects, so the front strips the `ok` flag and returns the rest verbatim.
 async fn apply(cmd: Command, direct_role: bool) -> Value {
     match cmd {
+        Command::Group(cmd) => apply_group(crate::groups::board(), cmd),
         Command::Uplink(cmd) => uplink_ops::apply(cmd, direct_role).await,
         Command::SetGatewayPreference { mode, pinned_mac } => {
             apply_gateway_preference(&mode, pinned_mac.as_deref()).await
@@ -186,6 +224,26 @@ async fn apply(cmd: Command, direct_role: bool) -> Value {
             }
             Err(msg) => json!({"ok": false, "error": "E_UNPAIR_FAILED", "message": msg}),
         },
+    }
+}
+
+fn apply_group(board: &crate::groups::GroupBoard, cmd: GroupCommand) -> Value {
+    let refused =
+        |detail: String| json!({"ok": false, "error": "E_MOVE_REFUSED", "detail": detail});
+    match cmd {
+        GroupCommand::Begin { slot, to } => match board.begin_move(slot, &to) {
+            Ok(()) => json!({"ok": true}),
+            Err(e) => refused(e.0),
+        },
+        GroupCommand::Told {
+            slot,
+            settles_at_ms,
+        } if !board.told_move(slot, settles_at_ms) => refused("The drone is not moving.".into()),
+        GroupCommand::Told { .. } => json!({"ok": true}),
+        GroupCommand::End { slot } => {
+            board.end_move(slot);
+            json!({"ok": true})
+        }
     }
 }
 

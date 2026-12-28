@@ -32,6 +32,7 @@ use ados_link_model::link_quality::LinkStats;
 use ados_link_model::config::WfbConfig;
 
 mod caps;
+mod channel_move;
 mod execute;
 mod keyed;
 mod presence;
@@ -43,6 +44,8 @@ mod sidecars;
 pub use async_trait::async_trait;
 pub use caps::caps_leader_on;
 pub(crate) use caps::run_caps_leader;
+pub(crate) use channel_move::run_channel_moves;
+pub use channel_move::{serve_moves, MoveContext, ANSWER_GRACE, ANSWER_WINDOW};
 use execute::*;
 pub use keyed::{keyed_hopper, keyed_schedule, BackendRadio, KeyedRadio};
 pub use presence::emit_presence_beacons_on;
@@ -63,6 +66,13 @@ use sidecars::*;
 /// already required a non-stale peer, which is always fresher than the skip
 /// window, so every tick hit the skip and the periodic hop never executed.
 pub(crate) const PEER_FRESH_SKIP_SECS: f64 = 12.0;
+
+/// Take the radio for a scan from the channel it is on, which is returned;
+/// `None` while a channel move has it.
+async fn begin_scan(state: &tokio::sync::Mutex<HopState>) -> Option<u8> {
+    let mut s = state.lock().await;
+    s.begin_hop().then_some(s.channel)
+}
 
 /// Decide an operator-initiated manual hop request's verdict. Pure (no I/O), so
 /// every rejection path is unit-testable without standing up the supervisor.
@@ -338,7 +348,9 @@ pub async fn run_hop_loop<R: HopRadio>(
                 if state.lock().await.peer_fresh_within(PEER_FRESH_SKIP_SECS) {
                     continue;
                 }
-                let cur = state.lock().await.channel;
+                let Some(cur) = begin_scan(&state).await else {
+                    continue;
+                };
                 // Scan live for the quietest enabled in-band channel (rotates if
                 // the scan is flat, e.g. monitor mode rejected it).
                 let target = radio.pick_hop_target(cur, enabled_opt).await;
@@ -347,6 +359,7 @@ pub async fn run_hop_loop<R: HopRadio>(
                 // follows so wfb_tx keeps injecting.
                 radio.restore_monitor_if_needed(cur).await;
                 if target == cur {
+                    state.lock().await.start_cooldown();
                     continue;
                 }
                 hopper.hop(target, HopTrigger::Periodic).await;
@@ -361,8 +374,9 @@ pub async fn run_hop_loop<R: HopRadio>(
                 // Reactive: the channel is interfered with, and the last attempt
                 // is long enough ago.
                 let now = tokio::time::Instant::now().into_std();
-                if interference.hop_due(now) && state.lock().await.reactive_allowed() {
-                    let cur = state.lock().await.channel;
+                let due = interference.hop_due(now) && state.lock().await.reactive_allowed();
+                let scan = if due { begin_scan(&state).await } else { None };
+                if let Some(cur) = scan {
                     let target = radio.pick_hop_target(cur, enabled_opt).await;
                     radio.restore_monitor_if_needed(cur).await;
                     if target == cur {
@@ -420,6 +434,11 @@ pub async fn run_hop_loop<R: HopRadio>(
                     HopVerdict::Rejected {
                         reason: "keyed hopping",
                     }
+                } else if state.lock().await.hopping_off() {
+                    // Nobody would ack the announce.
+                    HopVerdict::Rejected {
+                        reason: "the ground station keeps to fixed channels",
+                    }
                 } else {
                     verdict
                 };
@@ -445,5 +464,7 @@ pub async fn run_hop_loop<R: HopRadio>(
     }
 }
 
+#[cfg(test)]
+mod hopping_off_tests;
 #[cfg(test)]
 mod tests;

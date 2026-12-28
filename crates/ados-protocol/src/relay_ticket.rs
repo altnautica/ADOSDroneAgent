@@ -27,13 +27,14 @@
 //!
 //! ## Bootstrap, stated plainly
 //!
-//! The secret is delivered over the same relay it will later protect, at pair
-//! time. That is trust-on-first-use: an attacker already positioned on the
-//! radio at the moment of pairing can observe the delivery. It is a real
-//! limitation and not a hidden one — the alternative is an out-of-band channel
-//! that does not exist on a headless aircraft, and the window is one exchange
-//! at pair time rather than every request forever, which is the situation
-//! today.
+//! A drone that joined over the ground station's hotspot gets the secret in the
+//! sealed answer to its join. One that was only bound over the radio gets it over
+//! the same relay it will later protect, at pair time, sealed to a key the drone
+//! names (`ados_link_model::relay_offer`). A listener learns nothing from that.
+//! It is still trust-on-first-use: the drone cannot prove yet that it is the one
+//! answering, so an attacker that transmits on the fleet's radio in that one
+//! exchange can have the secret sealed to itself. A ground station never offers
+//! the secret to a drone that already holds it: it asks first, with a ticket.
 //!
 //! ## Shape
 //!

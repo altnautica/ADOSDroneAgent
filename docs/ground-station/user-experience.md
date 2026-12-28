@@ -28,17 +28,17 @@ No app install. No driver install. No Linux terminal. Just WiFi and a browser.
 
 ## Pairing Mechanism
 
-Air unit and ground station share WFB-ng encryption keys.
+Every drone of a fleet and its ground station share one WFB-ng keypair.
 
 | Step | Action | Detail |
 |------|--------|--------|
-| 1 | Key generation | `wfb_keygen` generates a keypair during factory provisioning |
-| 2 | Key distribution | QR code on air unit label encodes the pairing key |
-| 3 | Pairing | Ground station setup wizard scans QR or accepts manual key entry |
-| 4 | Key storage | Keys stored at `/etc/ados/wfb.key` on both devices |
-| 5 | Verification | Ground station attempts WFB-ng handshake to confirm match |
+| 1 | Key generation | The ground station generates the keypair as soon as it has a radio adapter and no key. Until a drone has it, the station reads "Ready, no drone yet" |
+| 2 | Pairing | Both sides open a bind window and find each other over the radio |
+| 3 | Key distribution | The drone receives the fleet key over the bind tunnel |
+| 4 | Key storage | `/etc/ados/wfb/tx.key` on the drone, `/etc/ados/wfb/rx.key` on the ground station |
+| 5 | More drones | Each one receives the same key, so the drones paired before stay connected |
 
-Keys persist across reboots. Re-pairing only needed when replacing hardware.
+Keys persist across reboots. `ados radio pair --rekey` on the ground station replaces the fleet key, and every drone then has to be paired again.
 
 ## Multiple Viewers
 

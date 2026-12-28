@@ -126,12 +126,12 @@
     {
       "api_restartable": true,
       "appliance_only": true,
-      "category": "hardware",
+      "category": null,
       "condition_paths": [
         "/etc/ados/dnsmasq-gs.conf",
         "/etc/ados/hotspot-enabled"
       ],
-      "description": "ADOS Ground Station DHCP/DNS (dnsmasq)",
+      "description": "ADOS hotspot DHCP and DNS (dnsmasq)",
       "drops_link": true,
       "install": "profile",
       "memory_max": "32M",
@@ -141,7 +141,7 @@
         "visor"
       ],
       "roles": [],
-      "start_on_install": true
+      "start_on_install": false
     },
     {
       "api_restartable": false,
@@ -205,24 +205,24 @@
       "start_on_install": false
     },
     {
-      "api_restartable": true,
+      "api_restartable": false,
       "appliance_only": true,
-      "category": "hardware",
+      "category": null,
       "condition_paths": [
-        "/etc/ados/hostapd-gs.conf",
+        "/etc/ados/hostapd/%i.conf",
         "/etc/ados/hotspot-enabled"
       ],
-      "description": "ADOS Ground Station WiFi AP (hostapd)",
+      "description": "ADOS hotspot radio %i (hostapd)",
       "drops_link": true,
       "install": "profile",
       "memory_max": "32M",
-      "name": "ados-hostapd",
+      "name": "ados-hostapd@",
       "profiles": [
         "ground_station",
         "visor"
       ],
       "roles": [],
-      "start_on_install": true
+      "start_on_install": false
     },
     {
       "api_restartable": true,
@@ -304,7 +304,7 @@
       "description": "ADOS MAVLink Proxy",
       "drops_link": true,
       "install": "none",
-      "memory_max": "50M",
+      "memory_max": "96M",
       "name": "ados-mavlink",
       "profiles": [
         "drone",
@@ -322,7 +322,7 @@
       "description": "ADOS ground-station media server (mediamtx)",
       "drops_link": true,
       "install": "profile",
-      "memory_max": "256M",
+      "memory_max": "768M",
       "name": "ados-mediamtx-gs",
       "profiles": [
         "ground_station"
@@ -484,7 +484,7 @@
       "description": "ADOS Userspace Radio Driver",
       "drops_link": true,
       "install": "none",
-      "memory_max": "64M",
+      "memory_max": "128M",
       "name": "ados-radiod",
       "profiles": [
         "drone",
@@ -592,7 +592,7 @@
       "appliance_only": true,
       "category": "hardware",
       "condition_paths": [],
-      "description": "ADOS Uplink Router (ground-station profile)",
+      "description": "ADOS uplinks and hotspot (ground-station profile)",
       "drops_link": true,
       "install": "profile",
       "memory_max": "96M",
@@ -742,7 +742,7 @@
       "description": "ADOS WFB-ng RX (ground-station direct role)",
       "drops_link": true,
       "install": "profile",
-      "memory_max": "64M",
+      "memory_max": "512M",
       "name": "ados-wfb-rx",
       "profiles": [
         "ground_station"

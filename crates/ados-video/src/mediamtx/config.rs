@@ -1,5 +1,6 @@
 //! `mediamtx.yml` rendering: the typed config tree and its YAML output.
 
+use ados_link_model::encoder::GRID_PATH;
 use serde::Serialize;
 
 use super::access::{auth_internal_users, AuthInternalUser};
@@ -13,6 +14,10 @@ struct PathConfig {
     source: String,
     #[serde(rename = "sourceOnDemand", skip_serializing_if = "Option::is_none")]
     source_on_demand: Option<bool>,
+    /// Set only to switch the recorder off for one path; every other path takes
+    /// `pathDefaults.record`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    record: Option<bool>,
 }
 
 /// The `pathDefaults:` block — settings applied to every path unless a specific
@@ -24,7 +29,7 @@ struct PathDefaults {
     /// packet of an RTSP publisher until that publisher's first RTCP sender
     /// report, and the ffmpeg encoder's first one lands about 5 s after it
     /// starts publishing, so every encoder spawn, camera recovery and
-    /// hero/thumbnail switch blanked `main` for every reader for ~5 s
+    /// tier change blanked `main` for every reader for ~5 s
     /// (measured on the bench: the publisher session carried bytes from
     /// +0.1 s while the path's bytesReceived stayed 0 for 5.0 s). Frame
     /// capture time for latency measurement travels in the wall-clock SEI
@@ -264,6 +269,9 @@ pub fn mediamtx_config_yaml(params: &ConfigParams) -> String {
             PathConfig {
                 source: source.clone(),
                 source_on_demand,
+                // The second encode is the primary camera again: `main` is the
+                // recording, and a copy at a lower tier would only fill the disk.
+                record: (name == GRID_PATH).then_some(false),
             },
         );
     }

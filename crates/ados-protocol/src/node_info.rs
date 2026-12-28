@@ -42,8 +42,9 @@ pub struct BoardInfo {
     pub id: String,
     /// The hardware model string the board reports (the sidecar's `model`).
     pub name: String,
-    /// The board declares a neural accelerator (`npu_tops > 0`). The same rule
-    /// the offload decision and the status surfaces' `hasAccelerator` key on.
+    /// The board declares a neural accelerator (`npu_tops > 0`), whether or not
+    /// anything runs on it. The status surfaces' `hasAccelerator` answers the
+    /// other question: an inference backend on an accelerator is ready.
     pub has_npu: bool,
     /// The inference accelerators the board declares: `npu` when it has one,
     /// and `cpu-<runtime>` (e.g. `cpu-onnx`) when it declares CPU inference.

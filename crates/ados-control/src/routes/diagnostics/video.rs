@@ -8,8 +8,7 @@ use super::*;
 
 /// The sampling window (ms) the video harness deltas cumulative counters over.
 /// Two reads this far apart give a reliable per-hop "is data flowing NOW" signal
-/// for the counters that are cumulative (mediamtx `bytesReceived`, the fan-out
-/// `fanout_forwarded` total); the rate fields (decoded packets/s, TX kbps) are
+/// for the counter that is cumulative (mediamtx `bytesReceived`); the rate fields (decoded packets/s, TX kbps) are
 /// read fresh in each sample. 2 s captures a live delta without making the
 /// on-demand route feel slow.
 pub(super) const VIDEO_SAMPLE_WINDOW_MS: u64 = 2000;
@@ -27,9 +26,9 @@ pub(super) const VIDEO_SAMPLE_WINDOW_MS: u64 = 2000;
 /// Drone (video SOURCE) hops: camera→mediamtx (mediamtx `main` bytesReceived
 /// delta) and mediamtx→radio-TX (the wfb TX bitrate; a drone injects only what
 /// the tap feeds it). Ground-station (video SINK) hops: RF→decode (wfb_rx decoded
-/// packets/s + the `link_diag` cause), decode→fan-out (`fanout_forwarded` delta),
-/// and fan-out→served-WHEP (mediamtx ingest bytes delta, or the WHEP-serving
-/// liveness when the ground mediamtx management API is auth-gated).
+/// packets/s + the `link_diag` cause) and decode→served-WHEP (mediamtx ingest
+/// bytes delta, or the WHEP-serving liveness when the ground mediamtx management
+/// API does not answer). Both are about the drone the station shows.
 pub async fn get_video_diagnostics(State(state): State<AppState>) -> Json<VideoDiagnostics> {
     let cfg = ados_control_core::config::PairingConfig::load_from(&state.pairing_paths.config);
     let (profile, role) = ados_control_core::profile::current_profile_and_role(&cfg.agent.profile);
@@ -100,7 +99,7 @@ pub(super) struct VideoSample {
     /// Whether the WHEP endpoint is bound and serving.
     pub(super) mtx_serving: bool,
     /// The wfb-stats sidecar object (`packets_received`, `bitrate_kbps`,
-    /// `link_diag`, `fanout_forwarded`, ...), or `None` when absent/unparseable.
+    /// `link_diag`, ...), or `None` when absent/unparseable.
     pub(super) wfb: Option<Map<String, Value>>,
 }
 
@@ -119,7 +118,7 @@ impl VideoSample {
 
     /// Build a sample from an explicit run dir (the wfb-stats sidecar source) plus
     /// the two mediamtx readings. The wfb-stats sidecar is the canonical
-    /// received-side counter object (`packets_received` / `fanout_forwarded` /
+    /// received-side counter object (`packets_received` /
     /// `tx_bytes_per_s` / `link_diag`); reading it from an explicit dir — the
     /// `build_mesh_block_at` pure-core idiom — lets a test drive the verifier from a
     /// controllable sidecar fixture + injected mediamtx counters, with no live
@@ -320,45 +319,22 @@ pub(super) fn gs_hops(s0: &VideoSample, s1: &VideoSample) -> Vec<HopFinding> {
             "wfb-stats sidecar unavailable",
         ),
     };
-    // Hop 2: decode → fan-out, by the fanout_forwarded delta.
-    let ff0 = s0.wfb_num("fanout_forwarded");
-    let ff1 = s1.wfb_num("fanout_forwarded");
-    let fanout = match (ff0, ff1) {
-        (Some(a), Some(b)) => HopFinding {
-            name: "decode_to_fanout",
-            label: "wfb_rx → fan-out",
-            method: "fanout_forwarded delta",
-            metric: format!(
-                "{} datagrams in {:.1}s",
-                (b - a).max(0.0) as i64,
-                window_s()
-            ),
-            flowing: Some(b > a),
-            detail: None,
-        },
-        _ => hop_unknown(
-            "decode_to_fanout",
-            "wfb_rx → fan-out",
-            "fanout_forwarded delta",
-            "fanout_forwarded not present in wfb-stats",
-        ),
-    };
-    // Hop 3: fan-out → mediamtx-gs ingest → served WHEP. Prefer the mediamtx
-    // ingest bytes delta; when the ground mediamtx management API is auth-gated
-    // (bytesReceived unreadable) fall back to the WHEP-serving liveness.
+    // Hop 2: decode → mediamtx ingest → served WHEP. Prefer the bytes delta of
+    // `main`, the shown drone's picture; when the ground mediamtx management API
+    // does not answer, fall back to the WHEP-serving liveness.
     let serve = match (s0.mtx_bytes_received, s1.mtx_bytes_received) {
         (Some(a), Some(b)) => HopFinding {
-            name: "fanout_to_served",
-            label: "Fan-out → mediamtx → WHEP",
+            name: "decode_to_served",
+            label: "wfb_rx → mediamtx → WHEP",
             method: "mediamtx main bytesReceived delta",
             metric: format!("{} bytes in {:.1}s", (b - a).max(0), window_s()),
             flowing: Some(b > a),
             detail: None,
         },
         _ => HopFinding {
-            name: "fanout_to_served",
-            label: "Fan-out → mediamtx → WHEP",
-            method: "WHEP endpoint serving (mediamtx API auth-gated)",
+            name: "decode_to_served",
+            label: "wfb_rx → mediamtx → WHEP",
+            method: "WHEP endpoint serving (mediamtx API silent)",
             metric: if s1.mtx_serving {
                 "WHEP serving".to_string()
             } else {
@@ -371,7 +347,7 @@ pub(super) fn gs_hops(s0: &VideoSample, s1: &VideoSample) -> Vec<HopFinding> {
             detail: Some("ingest byte counter unavailable; WHEP liveness only".to_string()),
         },
     };
-    vec![decode, fanout, serve]
+    vec![decode, serve]
 }
 
 /// A hop whose source could not be read: verdict `unknown`, with the reason.

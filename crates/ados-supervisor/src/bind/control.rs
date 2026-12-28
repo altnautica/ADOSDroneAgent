@@ -8,9 +8,11 @@
 //! over the Unix socket `ados_protocol::paths::SUPERVISOR_SOCK` under the run dir, speaking one newline-JSON request →
 //! newline-JSON response per connection:
 //!   - `{"op":"start_bind","role":"drone","peer_device_id":null,"source":"operator",
-//!      "fleet_id":1,"fleet_slot":3}`
+//!      "fleet_id":1,"fleet_slot":3}`; a ground station also takes
+//!     `"rekey":true`, which replaces its fleet key
 //!     → blocks for the whole rendezvous → `{"ok":true,"session":{…to_json…}}`
-//!     or `{"ok":false,"error":"E_BIND_IN_PROGRESS"}` when one already runs.
+//!     or `{"ok":false,"error":"E_BIND_IN_PROGRESS"}` when one already runs, or
+//!     `E_REKEY_GS_ONLY` for a drone asked to replace the key.
 //!   - `{"op":"bind_status"}` → `{"ok":true,"session":{…}|null}`.
 //!   - `{"op":"cancel_bind"}` → aborts the in-flight session → `{"ok":true}`.
 //!   - `{"op":"set_role","role":"relay","reason":"rest"}` → blocks for the
@@ -123,10 +125,15 @@ async fn dispatch(
             source,
             fleet_id,
             fleet_slot,
+            rekey,
         }) => {
             let Some(role) = role.as_deref().and_then(BindRole::parse) else {
                 return json!({"ok": false, "error": "E_BAD_ROLE"});
             };
+            let rekey = rekey.unwrap_or(false);
+            if rekey && role != BindRole::Gs {
+                return json!({"ok": false, "error": "E_REKEY_GS_ONLY"});
+            }
             let source = source.as_deref().unwrap_or("operator");
             let fleet = fleet_from_request(fleet_id, fleet_slot);
             match orch
@@ -135,6 +142,7 @@ async fn dispatch(
                     peer_device_id,
                     source,
                     fleet,
+                    rekey,
                     std::future::pending::<()>(),
                 )
                 .await

@@ -339,8 +339,8 @@ describe("the vehicle camera's photo", () => {
   });
 });
 
-describe("stream quality (the drone's video profile)", () => {
-  it("is High while this window holds a hero lease, else Auto", () => {
+describe("stream quality (the drone's video tier)", () => {
+  it("is High while this window holds a lease, else Auto", () => {
     expect(streamQualityOf({ leases: [{ holder: "cockpit:1" }] }, "cockpit:1")).toBe("high");
     expect(streamQualityOf({ leases: [{ holder: "gcs-1" }] }, "cockpit:1")).toBe("auto");
     expect(streamQualityOf({}, "cockpit:1")).toBe("auto");

@@ -84,6 +84,7 @@ where
     CameraState: FromRef<S>,
 {
     r.ws("/api/v1/pilot/stream", pilot::ws_pilot_stream)
+        .get_typed("/api/v1/pilot/target", pilot::target::get_pilot_target)
         .get_typed("/api/v1/gimbal/rate", gimbal_rate::get_gimbal_rate)
         .post_typed("/api/v1/gimbal/rate", gimbal_rate::post_gimbal_rate)
         .get_typed("/api/v1/camera/mavlink", camera_mavlink::list_cameras)

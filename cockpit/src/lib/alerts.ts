@@ -1,15 +1,18 @@
 // The cockpit's alerts: the shared base rules (link, battery, GNSS, frozen
 // video, uplink; `@/shared/hud/status-pill`) plus the cockpit's own RF link
-// verdict and a follow that ended on its own, each with its icon.
+// verdict, a follow that ended on its own, and a ground station whose controls
+// fly no drone, each with its icon.
 
 import type { LucideIcon } from "lucide-react";
-import { BatteryLow, BatteryWarning, Crosshair, KeyRound, RadioTower, Satellite, SignalZero, VideoOff, WifiOff } from "lucide-react";
+import { BatteryLow, BatteryWarning, Crosshair, Gamepad2, KeyRound, RadioTower, Satellite, SignalZero, VideoOff, WifiOff } from "lucide-react";
 
 import { linkDiagView } from "@/lib/link-diag";
 import { preflightFailing, type PreflightCheck } from "@ados/web-shared/hud/preflight.ts";
 import type { BatteryHealth, GsStatus, VehicleState } from "@/lib/types";
 import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { followStoppedText } from "@ados/web-shared/hud/follow-words.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { baseAlerts, controllerLost, pilotFailsafe, sortAlerts, type BaseAlert, type BaseAlertInputs } from "@ados/web-shared/hud/status-pill.ts";
 
 export interface CockpitAlert extends BaseAlert {
@@ -22,6 +25,8 @@ export interface AlertInputs extends BaseAlertInputs {
   battery: BatteryHealth | null;
   /** The reason of a `follow.stopped` still worth telling, else null. */
   followStopped?: string | null;
+  /** Why the controls reach no drone of the fleet (a refusal code), or null. */
+  targetBlock?: string | null;
 }
 
 const ICONS: Readonly<Record<string, LucideIcon>> = {
@@ -49,6 +54,15 @@ export function computeAlerts(i: AlertInputs): CockpitAlert[] {
   }
   if (i.followStopped) {
     out.push({ id: "follow_stopped", level: "warning", title: followStoppedText(i.followStopped), icon: Crosshair });
+  }
+  if (i.targetBlock) {
+    out.push({
+      id: "no_target",
+      level: "warning",
+      title: specText("alert.no_target"),
+      detail: refusalText(i.targetBlock),
+      icon: Gamepad2,
+    });
   }
   return sortAlerts(out);
 }

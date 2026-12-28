@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use ados_control::{run_with_paths, DaemonPaths};
 use ados_link_model::swarm_feed::{COUNTER_KEYS, NEIGHBOR_KEYS};
-use ados_swarm::{ModePrecedence, STATUS_ARMED, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO};
+use ados_swarm::{ModePrecedence, STATUS_ARMED, STATUS_FULL_VIDEO, STATUS_GPS_OK, STATUS_GUIDED};
 use ados_swarmbus::beacon::SwarmBeacon;
 use ados_swarmbus::crypto::{derive_fleet_key, SwarmCipher};
 use ados_swarmbus::frame::{build_frame, SwarmFrameKind};
@@ -128,10 +128,10 @@ fn serve_line(path: PathBuf, line: Vec<u8>) {
 }
 
 /// Two peer drones, as they would actually appear on the air. Slot 3 is armed,
-/// guided, has a fix and is the hero; slot 9 is disarmed with no fix and its
+/// guided, has a fix and sends full video; slot 9 is disarmed with no fix and its
 /// separation layer engaged.
 fn peers() -> (SwarmBeacon, SwarmBeacon) {
-    let hero = SwarmBeacon {
+    let healthy = SwarmBeacon {
         slot: 3,
         seq_ms: 41234,
         lat: 129_716_000,
@@ -140,7 +140,7 @@ fn peers() -> (SwarmBeacon, SwarmBeacon) {
         vx_cms: 120,
         vy_cms: -40,
         vz_cms: 0,
-        status: STATUS_ARMED | STATUS_GUIDED | STATUS_GPS_OK | STATUS_HERO,
+        status: STATUS_ARMED | STATUS_GUIDED | STATUS_GPS_OK | STATUS_FULL_VIDEO,
         airborne: true,
         behaviour: ados_swarm::SwarmMode::Formation,
         table_hash: 0xFEED,
@@ -162,7 +162,7 @@ fn peers() -> (SwarmBeacon, SwarmBeacon) {
         ..SwarmBeacon::default()
     };
     degraded.set_precedence(ModePrecedence::HardSeparation);
-    (hero, degraded)
+    (healthy, degraded)
 }
 
 /// Build the neighbour table the way the bus does: real frames in, real
@@ -175,10 +175,10 @@ fn table_from_the_air(now: Instant) -> (NeighborTable, [String; 2]) {
     let mut table = NeighborTable::new(OWN_SLOT);
     table.set_own_sender(ground.sender_prefix());
     table.set_fleet_key_bound(true);
-    let (hero, degraded) = peers();
+    let (healthy, degraded) = peers();
     let mut sender_ids: [String; 2] = Default::default();
 
-    for (seq, beacon) in [hero, degraded].into_iter().enumerate() {
+    for (seq, beacon) in [healthy, degraded].into_iter().enumerate() {
         let sender = SwarmCipher::new(&fleet_key);
         sender_ids[seq] = sender_id_hex(&sender.sender_prefix());
         let frame = build_frame(
@@ -311,7 +311,7 @@ async fn a_peers_on_air_beacon_becomes_the_published_http_body() {
                     "guided": true,
                     "emergency": false,
                     "gps_ok": true,
-                    "hero": true,
+                    "full_video": true,
                     "mode_precedence": "hold",
                     "behaviour": "formation",
                     "table_hash": 0xFEED,
@@ -340,7 +340,7 @@ async fn a_peers_on_air_beacon_becomes_the_published_http_body() {
                     "guided": false,
                     "emergency": false,
                     "gps_ok": false,
-                    "hero": false,
+                    "full_video": false,
                     "mode_precedence": "hard-separation",
                     "behaviour": "hold",
                     "table_hash": Value::Null,

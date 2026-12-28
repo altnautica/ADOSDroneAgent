@@ -146,6 +146,16 @@ impl StateIpcClient {
         }
     }
 
+    /// `read` over the latest snapshot, without a copy of it; `None` where
+    /// [`Self::snapshot`] answers none. The reader task waits meanwhile.
+    pub fn with_snapshot<T>(&self, read: impl FnOnce(&Value) -> T) -> Option<T> {
+        let held = self.snapshot.lock();
+        match held.as_ref() {
+            Some((at, value)) if at.elapsed() <= STATE_STALE_AFTER => Some(read(value)),
+            _ => None,
+        }
+    }
+
     /// The latest snapshot with the instant it arrived, under the same
     /// [`STATE_STALE_AFTER`] gate as [`Self::snapshot`]. A periodic reader
     /// compares the instant with the one it last saw to tell a fresh frame from

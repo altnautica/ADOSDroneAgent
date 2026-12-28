@@ -43,7 +43,14 @@ pub(crate) fn insert_pair_identity(status: &mut Map<String, Value>, pair: &PairS
         ("paired", Value::Bool(pair.paired)),
         ("paired_with_device_id", pair.peer.clone()),
         ("paired_at", pair.paired_at.clone()),
-        ("public_key_fingerprint", pair.fingerprint.clone()),
+        (
+            "public_key_fingerprint",
+            if pair.paired {
+                pair.fingerprint.clone()
+            } else {
+                Value::Null
+            },
+        ),
         ("auto_pair_enabled", Value::Bool(pair.auto_pair_enabled)),
     ] {
         status.insert(key.to_string(), value);

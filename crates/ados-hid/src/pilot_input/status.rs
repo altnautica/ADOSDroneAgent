@@ -23,6 +23,16 @@ impl ModeTracker {
         self.emergency = true;
     }
 
+    /// The same with no drone report: the pad moved to another drone. The
+    /// emergency latch stays, as the operator asked for the RC link whichever
+    /// drone is flown.
+    pub fn without_drone(self) -> Self {
+        Self {
+            drone: None,
+            ..self
+        }
+    }
+
     pub fn effective(&self) -> (ControlMode, ModeSource) {
         if self.emergency {
             (ControlMode::Elrs, ModeSource::Emergency)

@@ -25,6 +25,7 @@ fn live_edge(dir: &Path, config: &str) -> EdgeAuth {
     EdgeAuth {
         pairing: Arc::new(PairingState::with_path(pairing_path).with_security(security.clone())),
         rate: Arc::new(RateLimiter::default_control()),
+        proven_rate: Arc::new(RateLimiter::default_proven()),
         proxied: Arc::new(ProxiedAuth::live(security.clone())),
         dashboard_pin: Arc::new(crate::dashboard_pin::DashboardPin::with_path(
             dir.join("dashboard-pin.json"),
@@ -194,13 +195,67 @@ async fn an_encoded_native_path_reaches_the_native_handler() {
     assert_eq!(status_of(&app, req).await, StatusCode::OK);
 }
 
+/// A caller with the key or a session has a budget a full wall fits in, one
+/// without has the small one, and a guesser that spent it learns nothing more.
+#[tokio::test]
+async fn a_proven_caller_has_its_own_budget_and_a_guesser_is_not_judged_past_the_small_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut edge = live_edge(dir.path(), "agent:\n  name: test\n");
+    edge.rate = Arc::new(RateLimiter::new(2, Duration::from_secs(60)));
+    edge.dashboard_pin.set_pin("1234", 0.0).unwrap();
+    let session = edge.dashboard_pin.mint_session(KEY).unwrap().token;
+    let app = app(edge);
+    let ask = |uri: &str, host: u8, header: &'static str, value: &str| {
+        let request = Request::builder()
+            .uri(uri)
+            .header(header, value)
+            .extension(PeerAddr(SocketAddr::from(([192, 168, 1, host], 45678))))
+            .body(Body::empty())
+            .unwrap();
+        status_of(&app, request)
+    };
+    const TILE: &str = "/api/v1/ground-station/tiles/p/1/2/3.mvt";
+    let session_header = crate::dashboard_pin::DASHBOARD_SESSION_HEADER;
+    // Two windows that redial everything at once.
+    for _ in 0..240 {
+        assert_eq!(
+            ask("/api/status", 50, "x-ados-key", KEY).await,
+            StatusCode::OK
+        );
+        let served = ask("/api/status", 51, session_header, &session).await;
+        assert_eq!(served, StatusCode::OK);
+    }
+
+    for _ in 0..2 {
+        let wrong = ask("/api/status", 66, "x-ados-key", "guess").await;
+        assert_eq!(wrong, StatusCode::UNAUTHORIZED);
+    }
+    for (uri, header, value) in [
+        ("/api/status", "x-ados-key", "guess"),
+        ("/api/status", "x-ados-key", KEY),
+        (TILE, "x-ados-key", KEY),
+        ("/api/status", session_header, session.as_str()),
+    ] {
+        assert_eq!(
+            ask(uri, 66, header, value).await,
+            StatusCode::TOO_MANY_REQUESTS,
+            "{uri} {header}"
+        );
+    }
+    // Another address is not affected.
+    assert_eq!(
+        ask("/api/status", 50, "x-ados-key", KEY).await,
+        StatusCode::OK
+    );
+}
+
 /// Two tunnelled clients on loopback are charged to their own forwarded
 /// addresses, so one exhausting its budget leaves the other served.
 #[tokio::test]
 async fn tunnelled_callers_do_not_share_a_rate_bucket() {
     let dir = tempfile::tempdir().unwrap();
     let mut edge = live_edge(dir.path(), "agent:\n  name: test\n");
-    edge.rate = Arc::new(RateLimiter::new(2, Duration::from_secs(60)));
+    edge.proven_rate = Arc::new(RateLimiter::new(2, Duration::from_secs(60)));
     let app = app(edge);
     let tunnelled = |client: &str| {
         Request::builder()
@@ -234,6 +289,7 @@ async fn only_keyed_tile_reads_skip_the_request_budget() {
     let dir = tempfile::tempdir().unwrap();
     let mut edge = live_edge(dir.path(), "agent:\n  name: test\n");
     edge.rate = Arc::new(RateLimiter::new(2, Duration::from_secs(60)));
+    edge.proven_rate = Arc::new(RateLimiter::new(2, Duration::from_secs(60)));
     let app = app(edge);
     const TILE: &str = "/api/v1/ground-station/tiles/p/1/2/3.mvt";
     let keyless = || {
@@ -276,7 +332,7 @@ async fn only_keyed_tile_reads_skip_the_request_budget() {
 async fn operator_ui_files_do_not_draw_on_the_request_budget() {
     let dir = tempfile::tempdir().unwrap();
     let mut edge = live_edge(dir.path(), "agent:\n  name: test\n");
-    edge.rate = Arc::new(RateLimiter::new(2, Duration::from_secs(60)));
+    edge.proven_rate = Arc::new(RateLimiter::new(2, Duration::from_secs(60)));
     let app = app(edge);
     let get = |uri: &str| lan_request("GET", uri).body(Body::empty()).unwrap();
     for _ in 0..2 {
@@ -342,4 +398,63 @@ async fn a_ticket_only_detection_upgrade_reaches_its_handler() {
         status_of(&app, keyless("/api/vision/detections/latest")).await,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// The ground station on the drone's hotspot, against the whole edge: its ticket
+/// has the rights of the key, less what a relayed request may not do, and the
+/// refusals are the drone's own word too.
+#[tokio::test]
+async fn the_stations_ticket_has_the_rights_of_the_key_and_of_a_relayed_request() {
+    use ados_fleet_link::{LinkError, Peer, Station};
+    let serve = |config: &'static str| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(live_edge(dir.path(), config));
+        let from = axum::Extension(PeerAddr(SocketAddr::from(LAN)));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app.layer(from)).await });
+        (at, dir)
+    };
+    let station = Station::default();
+    let ask = |peer: Peer, method: http::Method, path: &'static str| {
+        let station = &station;
+        async move {
+            let body = (method == http::Method::POST).then(|| "{}".into());
+            let answer = station.call(&peer, method, path, body, 4096).await?;
+            Ok::<_, LinkError>((
+                answer.status,
+                String::from_utf8_lossy(&answer.body).into_owned(),
+            ))
+        }
+    };
+    let (get, post) = (http::Method::GET, http::Method::POST);
+
+    let (at, _dir) = serve("agent:\n  name: test\n").await;
+    let drone = Peer::new(at, KEY);
+    let (status, body) = ask(drone.clone(), get.clone(), "/api/status")
+        .await
+        .unwrap();
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "ok"));
+    let (status, _) = ask(drone.clone(), post.clone(), "/api/command")
+        .await
+        .unwrap();
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = ask(drone, post.clone(), "/api/pairing/unpair")
+        .await
+        .unwrap();
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let other = ask(Peer::new(at, "another"), get.clone(), "/api/status").await;
+    assert!(matches!(other, Err(LinkError::Stranger(401))), "{other:?}");
+
+    // A drone that takes only signed writes still does.
+    let (at, _dir) =
+        serve("security:\n  hmac_enabled: true\n  hmac_secret: a-long-enough-secret-key\n").await;
+    let drone = Peer::new(at, KEY);
+    let (status, _) = ask(drone.clone(), get, "/api/status").await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = ask(drone, post, "/api/command").await.unwrap();
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(crate::proxy_auth::is_unsigned_write_refusal(
+        body.as_bytes()
+    ));
 }

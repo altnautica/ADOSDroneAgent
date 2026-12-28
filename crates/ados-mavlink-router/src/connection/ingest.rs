@@ -76,6 +76,11 @@ impl FcConnection {
         self.frame_tx.send(RxFrame::now(frame)).is_ok()
     }
 
+    /// [`Self::inject_frame`] for a frame of the fleet's drone on `slot`.
+    pub fn inject_relayed(&self, slot: u8, frame: Bytes) -> bool {
+        self.frame_tx.send(RxFrame::relayed(slot, frame)).is_ok()
+    }
+
     /// A fresh [`LinkSession`] for the link [`Self::begin_session`] opened.
     ///
     /// An MSP FC (identified by its USB descriptor at open) speaks MSP, not
@@ -186,6 +191,7 @@ impl FcConnection {
             // socket) receives every frame, including a TUNNEL one, and
             // filters for its own private payload_type on its side.
             let _ = self.frame_tx.send(RxFrame::new(rx_ns, frame.clone()));
+            self.client_use.received(&frame, Instant::now());
             // Classify a TUNNEL (385) carrying a private (application)
             // payload_type. The typed parser below rejects an unregistered
             // payload_type as an unknown enum value, so this reads the type

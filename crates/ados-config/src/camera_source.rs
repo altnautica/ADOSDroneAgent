@@ -1,5 +1,6 @@
-//! Network camera source URLs: which sources are one, whether one is well
-//! formed, and how one is shown without its login.
+//! Camera sources: which are a ribbon camera and at which index; which are a
+//! network URL, whether one is well formed, and how one is shown without its
+//! login.
 
 use std::borrow::Cow;
 
@@ -17,6 +18,18 @@ const REDACTED: &str = "***@";
 pub fn is_network_url(source: &str) -> bool {
     let s = source.trim();
     NETWORK_SCHEMES.iter().any(|p| s.starts_with(p))
+}
+
+/// The camera index of a ribbon camera source: `csi` is camera 0, `csi:<n>`
+/// camera `n`. `None` for any other source.
+pub fn csi_camera_index(source: &str) -> Option<u32> {
+    let rest = source.trim().strip_prefix("csi")?;
+    if rest.is_empty() {
+        return Some(0);
+    }
+    let digits = rest.strip_prefix(':')?;
+    let numeric = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    numeric.then(|| digits.parse().ok())?
 }
 
 /// Check that `url` is a usable network camera URL: a known scheme, a host, a
@@ -81,6 +94,22 @@ pub fn redact_userinfo(text: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ribbon_camera_source_names_its_index() {
+        for (source, index) in [
+            ("csi", Some(0)),
+            (" csi:1 ", Some(1)),
+            ("csi:", None),
+            ("csi:+1", None),
+            ("csi1", None),
+            ("csi:main", None),
+            ("usb", None),
+            ("/dev/video0", None),
+        ] {
+            assert_eq!(csi_camera_index(source), index, "{source:?}");
+        }
+    }
 
     #[test]
     fn a_camera_url_with_a_login_and_a_query_is_accepted() {

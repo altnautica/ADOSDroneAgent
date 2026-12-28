@@ -2,6 +2,7 @@ use super::*;
 use crate::config::MavlinkConfig;
 use crate::param_cache::ParamCache;
 use crate::state::VehicleState;
+use ados_protocol::aux_mux::DroneAddress;
 use ados_protocol::mavlink::ardupilotmega::{
     MavAutopilot, MavMessage, MavModeFlag, MavState, MavType, HEARTBEAT_DATA,
 };
@@ -102,6 +103,7 @@ async fn a_decoded_uplink_frame_is_injected_into_the_fc_writer() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -131,6 +133,7 @@ async fn foreign_traffic_on_the_shared_lane_is_counted_not_alarmed() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -164,6 +167,7 @@ async fn a_batched_datagram_splits_into_separate_injections() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -207,7 +211,7 @@ fn arm_command_bytes(target_system: u8) -> Vec<u8> {
     .unwrap()
 }
 
-/// Dispatch one MAVLink datagram carrying `frame` to a live FC whose
+/// Dispatch one datagram with `frame` for this drone to a live FC whose
 /// latched identity is `fc_identity`, returning what reached the FC and the
 /// counters.
 async fn dispatch_to_fc(
@@ -222,13 +226,15 @@ async fn dispatch_to_fc(
         fc.latch_fc_identity(sys, comp);
     }
     let counters = AuxUplinkConsumerCounters::new();
-    let datagram = aux_mux::encode(AuxChannel::Mavlink, frame).unwrap();
+    let addressed = aux_mux::to_drone(me(), AuxChannel::Mavlink, frame);
+    let datagram = aux_mux::encode(AuxChannel::ToDrone, &addressed).unwrap();
     dispatch(
         &datagram,
         &UplinkDeps {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -248,7 +254,7 @@ async fn a_command_for_another_aircraft_never_reaches_this_fc() {
 }
 
 #[tokio::test]
-async fn a_command_for_this_fc_or_broadcast_is_delivered() {
+async fn a_command_for_this_fc_or_for_target_0_is_delivered() {
     for target in [1u8, 0] {
         let frame = arm_command_bytes(target);
         let (written, snap) = dispatch_to_fc(&frame, Some((1, 1))).await;
@@ -336,6 +342,7 @@ async fn a_link_feedback_report_for_this_slot_is_published_for_the_ladder() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::new(OWN_ID.into()),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -391,6 +398,7 @@ async fn requests_beyond_the_inflight_ceiling_are_shed_not_queued() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::new(OWN_ID.into()),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -432,6 +440,7 @@ async fn a_report_measuring_another_drone_is_refused() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::new(OWN_ID.into()),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -473,6 +482,7 @@ async fn an_unprovisioned_node_accepts_no_report() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::new(OWN_ID.into()),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -506,6 +516,7 @@ async fn a_damaged_link_feedback_report_is_counted_and_not_published() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -547,6 +558,7 @@ async fn a_request_addressed_to_another_drone_is_dropped_unanswered() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -586,6 +598,7 @@ async fn a_request_for_us_or_broadcast_is_accepted() {
                 fc,
                 egress: None,
                 own_device_id: OWN_ID.into(),
+                own_address: OwnAddress::known(Some(me())),
                 dedupe: dedupe(),
                 config_tunnel: None,
             },
@@ -626,6 +639,7 @@ async fn a_named_request_is_accepted_when_our_own_id_is_unresolved() {
             fc,
             egress: None,
             own_device_id: "".into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -659,6 +673,7 @@ async fn a_wedged_fc_write_is_bounded_and_counted() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -698,6 +713,7 @@ async fn a_config_tunnel_frame_is_forwarded_to_the_local_service_and_not_to_the_
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: Some(Arc::new(tunnel)),
         },
@@ -742,6 +758,7 @@ async fn a_config_tunnel_frame_with_no_local_service_is_counted_not_lost() {
             fc,
             egress: None,
             own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(Some(me())),
             dedupe: dedupe(),
             config_tunnel: None,
         },
@@ -786,6 +803,7 @@ async fn an_application_datagram_is_recognised_and_never_reaches_the_flight_cont
                 // rather than silently swallowed.
                 egress: None,
                 own_device_id: OWN_ID.into(),
+                own_address: OwnAddress::known(Some(me())),
                 dedupe: dedupe(),
                 config_tunnel: None,
             },
@@ -806,4 +824,87 @@ async fn an_application_datagram_is_recognised_and_never_reaches_the_flight_cont
             "{channel:?} must not fall through to the unknown-channel tally"
         );
     }
+}
+
+/// This drone's address.
+fn me() -> DroneAddress {
+    DroneAddress::new(3, OWN_ID)
+}
+
+/// Every drone hears the station's uplink. Only the addressed one obeys, whatever
+/// system ids and slots the others were left with.
+#[tokio::test]
+async fn an_addressed_command_reaches_that_drone_alone() {
+    let frame = arm_command_bytes(1);
+    let inner = aux_mux::to_drone(me(), AuxChannel::Mavlink, &frame);
+    let datagram = aux_mux::encode(AuxChannel::ToDrone, &inner).unwrap();
+    let on = |slot, id| Some(DroneAddress::new(slot, id));
+    for (own, system_id, obeys) in [
+        (on(3, OWN_ID), 1, true),
+        (on(4, "drone-0004"), 1, false),
+        // Removed by hand while it still flies: its slot was given away.
+        (on(3, "drone-0004"), 1, false),
+        // One that has no device id.
+        (None, 1, false),
+        // The right drone, which has another id by now.
+        (on(3, OWN_ID), 7, false),
+    ] {
+        let (fc, captured) = test_connection();
+        fc.connected.store(true, Ordering::Relaxed);
+        *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+        fc.latch_fc_identity(system_id, 1);
+        let deps = UplinkDeps {
+            fc,
+            egress: None,
+            own_device_id: OWN_ID.into(),
+            own_address: OwnAddress::known(own),
+            dedupe: dedupe(),
+            config_tunnel: None,
+        };
+        dispatch(&datagram, &deps, &AuxUplinkConsumerCounters::new()).await;
+        assert_eq!(!captured.lock().unwrap().is_empty(), obeys, "{own:?}");
+    }
+}
+
+/// An old ground station, or anyone else who does not say which drone is meant.
+#[tokio::test]
+async fn commands_without_an_address_are_dropped_and_their_sender_told_once() {
+    let (fc, captured) = test_connection();
+    fc.connected.store(true, Ordering::Relaxed);
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    fc.latch_fc_identity(7, 1);
+    let mut published = fc.subscribe();
+    let deps = UplinkDeps {
+        fc,
+        egress: None,
+        own_device_id: OWN_ID.into(),
+        own_address: OwnAddress::known(Some(me())),
+        dedupe: dedupe(),
+        config_tunnel: None,
+    };
+    let counters = AuxUplinkConsumerCounters::new();
+    let hb = heartbeat_bytes();
+    // The heartbeat in the same datagram still counts.
+    let mixed = [arm_command_bytes(7), hb.clone(), arm_command_bytes(0)].concat();
+    let pilot = ados_protocol::pilot::encode_op("release", &serde_json::json!({})).unwrap();
+    for (channel, payload) in [
+        (AuxChannel::Mavlink, mixed),
+        (AuxChannel::Pilot, [&[7], &pilot[..]].concat()),
+        (AuxChannel::Pilot, [&[0], &pilot[..]].concat()),
+    ] {
+        let datagram = aux_mux::encode(channel, &payload).unwrap();
+        dispatch(&datagram, &deps, &counters).await;
+    }
+    assert_eq!(*captured.lock().unwrap(), hb);
+    let snap = counters.snapshot();
+    assert_eq!((snap.unaddressed_dropped, snap.mavlink_injected), (4, 1));
+
+    let mut told = Vec::new();
+    while let Ok(f) = published.try_recv() {
+        if let Ok((from, MavMessage::STATUSTEXT(s))) = mavlink::parse_any(&f.bytes) {
+            assert_eq!(from.system_id, 7);
+            told.push(s.text.to_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(told, ["Update the ground station: commands not accepted"]);
 }

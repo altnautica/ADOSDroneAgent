@@ -25,7 +25,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ados_protocol::aux_rpc::{RequestParts, RpcMethod};
-use ados_protocol::aux_rpc_proxy::AuxRpcProxy;
+use ados_protocol::aux_rpc_proxy::{AuxRpcProxy, RpcResponseOwned};
 
 /// The ground station's relay uplinks.
 #[derive(Clone)]
@@ -71,14 +71,14 @@ pub struct LaneRequest {
     pub body: Vec<u8>,
 }
 
-/// Send `request` on every lane at once and return the HTTP status of the
+/// Send `request` on every lane at once and return the answer of the
 /// first lane the drone answers on; the calls still waiting are dropped. `Err`
 /// carries the last failure when no lane was answered (the drone is off, out
 /// of range, or on neither address).
 pub async fn call_on_lanes(
     lanes: Vec<Arc<AuxRpcProxy>>,
     request: LaneRequest,
-) -> Result<u16, String> {
+) -> Result<RpcResponseOwned, String> {
     let request = Arc::new(request);
     let mut calls = tokio::task::JoinSet::new();
     for lane in lanes {
@@ -95,7 +95,6 @@ pub async fn call_on_lanes(
                 },
             )
             .await
-            .map(|resp| resp.status)
             .map_err(|e| e.to_string())
         });
     }
@@ -103,7 +102,7 @@ pub async fn call_on_lanes(
     while let Some(joined) = calls.join_next().await {
         match joined {
             // Dropping the set aborts the lanes still waiting.
-            Ok(Ok(status)) => return Ok(status),
+            Ok(Ok(answer)) => return Ok(answer),
             Ok(Err(e)) => last = e,
             Err(e) => last = format!("uplink call task failed: {e}"),
         }

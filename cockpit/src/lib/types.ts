@@ -70,6 +70,8 @@ export interface SystemView {
 
 /** The identity of the paired drone, when one is paired. */
 export interface PairedDrone {
+  /** This station's radio is ready and no drone has its key yet. */
+  awaiting_drone?: boolean;
   device_id: string | null;
   key_fingerprint: string | null;
   fc_mode: string | null;

@@ -15,12 +15,9 @@
 //! seams the front can read and degrades — never 500s — to a default shape:
 //!
 //! - **`GET /api/v1/ground-station/network`** — the aggregate uplink view. `ap`
-//!   from the live hostapd state: `running` / `enabled` from
-//!   `systemctl is-active ados-hostapd`, the SSID resolved the way the live
-//!   hostapd manager resolves it (`ADOS-GS-<short device id>`, not the raw
-//!   `ADOS-{device_id}` template), the channel + interface from config (defaults
-//!   `6` / `wlan0`), the `192.168.4.1` gateway + the associated station MACs
-//!   (`iw dev <iface> station dump`) while running. `wifi_client` from the `ados-net` Wi-Fi
+//!   from the hotspot's own published state (every radio, whether it is on the
+//!   air and why not, the name they broadcast), the saved switch, and the clients
+//!   of each radio (`iw dev <iface> station dump`). `wifi_client` from the `ados-net` Wi-Fi
 //!   command socket's `wifi_status` op (+ the on-boot flag from the client config
 //!   file), degrading to the all-default shape when the socket is unreachable.
 //!   `ethernet` from the board's physical wired port, resolved by device class
@@ -54,13 +51,12 @@ use serde_json::{json, Map, Value};
 
 use ados_control_core::state::AppState;
 use ados_net::managers::ModemStatus as LiveModem;
-use ados_net::managers::DEFAULT_AP_CHANNEL;
 
 mod ap;
 mod client_modem;
 mod ethernet;
 
-use ap::*;
+pub(crate) use ap::{ap_view, ApView};
 pub(crate) use client_modem::modem_view;
 pub use client_modem::ModemView;
 use client_modem::*;
@@ -103,22 +99,6 @@ fn gs_wifi_client_json() -> PathBuf {
 /// unparseable / carries an empty or non-string list.
 const DEFAULT_PRIORITY: [&str; 4] = ["eth0", "wlan0_client", "wwan0", "usb0"];
 
-/// The hostapd systemd unit the live AP runs as. `systemctl is-active` on this
-/// unit is the front's `running` source, matching the hostapd manager's
-/// `_HOSTAPD_UNIT`.
-const HOSTAPD_UNIT: &str = "ados-hostapd.service";
-
-/// Last-resort AP interface name, used only when resolution finds nothing.
-///
-/// Not a default in any meaningful sense: interface names are not stable, and
-/// this one has been measured naming the flight radio on one boot in three.
-/// Anything reported to an operator resolves by driver first.
-const AP_IFACE: &str = "wlan0";
-
-/// The AP gateway address the hostapd manager assigns to the AP interface
-/// (`_AP_ADDR`), reported as the AP `gateway` while the AP is running.
-const AP_GATEWAY_IP: &str = "192.168.4.1";
-
 // ---------------------------------------------------------------------------
 // GET /api/v1/ground-station/network — aggregate uplink view.
 // ---------------------------------------------------------------------------
@@ -142,7 +122,7 @@ pub async fn get_ground_station_network(
     );
     let mut body = GroundStationNetwork {
         active_uplink,
-        ap: ap_view(&cfg).await,
+        ap: ap_view(&cfg, &state.paths.run_dir).await,
         config_error: None,
         ethernet: ethernet_view().await,
         modem_4g: modem_view().await,
@@ -189,8 +169,7 @@ const SHARE_UPLINK_POINTER: &str = "/ground_station/share_uplink";
 struct HotspotSection {
     enabled: bool,
     ssid: String,
-    channel: u8,
-    interface: String,
+    radios: Vec<ados_config::hotspot::HotspotRadio>,
 }
 
 impl Default for HotspotSection {
@@ -198,8 +177,7 @@ impl Default for HotspotSection {
         Self {
             enabled: false,
             ssid: "ADOS-{device_id}".to_string(),
-            channel: 6,
-            interface: String::new(),
+            radios: Vec::new(),
         }
     }
 }
@@ -214,13 +192,13 @@ fn load_network_config(path: &Path) -> Result<Value, String> {
 }
 
 /// Replace every config-derived field of the network view with `null` and name
-/// the load fault in `configError`. The live legs (running state, clients,
-/// uplinks) stay as probed.
+/// the load fault in `configError`. What the hotspot's owner and the uplinks
+/// report about themselves stays as reported.
 fn mark_config_error(body: &mut GroundStationNetwork, error: String) {
     body.ap.enabled = None;
-    body.ap.ssid = None;
-    body.ap.channel = None;
-    body.ap.interface = None;
+    if body.ap.running.is_none() {
+        body.ap.ssid = None;
+    }
     body.share_uplink = None;
     body.config_error = Some(error);
 }
@@ -426,15 +404,6 @@ pub fn json_truthy(v: &Value) -> bool {
 fn json_to_f64(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
-        _ => None,
-    }
-}
-
-/// Coerce a JSON number value to `i64`, accepting an integer or a float (a float
-/// truncates toward zero). `None` for a non-number.
-fn json_to_i64(v: &Value) -> Option<i64> {
-    match v {
-        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
         _ => None,
     }
 }

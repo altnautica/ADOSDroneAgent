@@ -30,10 +30,9 @@ impl VideoOrchestrator {
         let mut telemetry_tick = tokio::time::interval(Duration::from_secs(1));
         telemetry_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-        // Attention switches are applied the moment they are requested, not on
-        // the next health tick: a hero promotion waiting on the tick would
-        // leave the operator staring at a 1 fps thumbnail of the aircraft they
-        // just selected.
+        // Tier changes are applied the moment they are requested, not on the
+        // next health tick: a promotion waiting on the tick would leave the
+        // operator staring at a 1 fps picture of the aircraft they just selected.
         let mut desired_rx = self.encoder_control.subscribe_desired();
         // Close the startup window: the command socket is served before the cold
         // start, so a switch may already be pending. Subscribe first (so nothing
@@ -146,10 +145,11 @@ impl VideoOrchestrator {
 
     /// One iteration of the run loop's body, factored out so the `select!`
     /// arm stays small. Keeps the media server's access in step with the node's
-    /// pairing, then handles the Running health ladder and the Error/Stopped
+    /// pairing and the tiers with the hotspot it is on, then handles the Running health ladder and the Error/Stopped
     /// retry-from-error path.
     pub(super) async fn tick_once(&mut self) {
         self.mediamtx.follow_pairing().await;
+        self.follow_hotspot();
         match self.state {
             PipelineState::Running => self.tick_running().await,
             PipelineState::Error | PipelineState::Stopped => {
@@ -166,7 +166,7 @@ impl VideoOrchestrator {
     /// The Running-state ladder: the primary's health first, then every
     /// consumer of `main` ([`Self::tick_consumers`]). Every ladder acts on this
     /// tick and retries on the next one; nothing in here sleeps, so the run
-    /// loop stays responsive to shutdown and to an attention switch.
+    /// loop stays responsive to shutdown and to a tier change.
     ///
     /// The camera-state sidecar is stamped on every tick, whatever the health: a
     /// source outage that left the last `streaming` stamp in place would read as
@@ -230,7 +230,7 @@ impl VideoOrchestrator {
     pub(crate) async fn tick_consumers(&mut self) {
         // The wfb tee ladder (video retries forever).
         if !self.check_wfb_tee_health().await {
-            match tap_recovery(self.mediamtx.path_ready(MAIN_PATH).await) {
+            match tap_recovery(self.mediamtx.path_ready(self.radio_feed().path).await) {
                 TapRecovery::Defer => {
                     tracing::warn!(
                         "wfb_tee_source_down: RTSP source not ready; deferring tee respawn"

@@ -1,6 +1,6 @@
 //! Frame sources.
 //!
-//! A [`FrameSource`] yields one raw frame at a time for a single camera. Three
+//! A [`FrameSource`] yields one raw frame at a time for a single camera. Four
 //! kinds share the trait:
 //!
 //! - [`TapSource`] reads length-delimited raw frames from a unix socket the
@@ -10,6 +10,8 @@
 //! - [`V4l2Source`] owns a local V4L2 capture device (`cameras[].capture: true`
 //!   with a device source): MMAP streaming, the driver's monotonic buffer
 //!   timestamps, the sensor exposure, and trigger records joined by sequence.
+//! - [`RpicamSource`] owns a Raspberry Pi ribbon camera (a `csi` source): it
+//!   reads the raw frames `rpicam-vid` writes.
 //! - [`RtspSource`] owns an `rtsp://` camera (a simulated rig): it decodes the
 //!   stream and reads the World Engine frame identity out of each frame's SEI.
 //!
@@ -27,9 +29,11 @@ use ados_protocol::tap::{decode_tap_header, TAP_HEADER_LEN};
 use anyhow::Result;
 use tokio::io::AsyncReadExt;
 
+mod rpicam;
 mod rtsp;
 mod v4l2;
 
+pub use rpicam::{RpicamSettings, RpicamSource};
 pub use rtsp::{RtspSettings, RtspSource, SimClock};
 pub use v4l2::{
     buffer_timing, controls, exposure_ns_from_absolute, ControlCall, ControlQueue, V4l2Settings,
@@ -157,6 +161,7 @@ pub enum AnySource {
     Tap(TapSource),
     V4l2(Box<V4l2Source>),
     Rtsp(Box<RtspSource>),
+    Rpicam(Box<RpicamSource>),
 }
 
 impl FrameSource for AnySource {
@@ -165,6 +170,7 @@ impl FrameSource for AnySource {
             AnySource::Tap(s) => s.next_frame().await,
             AnySource::V4l2(s) => s.next_frame().await,
             AnySource::Rtsp(s) => s.next_frame().await,
+            AnySource::Rpicam(s) => s.next_frame().await,
         }
     }
     fn camera_id(&self) -> &str {
@@ -172,6 +178,7 @@ impl FrameSource for AnySource {
             AnySource::Tap(s) => s.camera_id(),
             AnySource::V4l2(s) => s.camera_id(),
             AnySource::Rtsp(s) => s.camera_id(),
+            AnySource::Rpicam(s) => s.camera_id(),
         }
     }
     fn recycler(&self) -> BufferReturn {
@@ -179,6 +186,7 @@ impl FrameSource for AnySource {
             AnySource::Tap(s) => s.recycler(),
             AnySource::V4l2(s) => s.recycler(),
             AnySource::Rtsp(s) => s.recycler(),
+            AnySource::Rpicam(s) => s.recycler(),
         }
     }
 }

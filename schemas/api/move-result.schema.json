@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /fleet/members/{device_id}/move` answer. Fields in sorted wire order.",
+  "properties": {
+    "moved": {
+      "description": "The drone agreed and is moving.",
+      "type": "boolean"
+    },
+    "reason": {
+      "description": "Why it did not, in words for the operator.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "moved",
+    "reason"
+  ],
+  "title": "MoveResult",
+  "type": "object"
+}

@@ -69,7 +69,10 @@ pub(super) fn validate(cmd: GroundlinkCommand) -> Result<UplinkCommand, Value> {
         GroundlinkCommand::UplinkStatus {} => Ok(UplinkCommand::Status),
         GroundlinkCommand::SetGatewayPreference { .. }
         | GroundlinkCommand::PairKeypair { .. }
-        | GroundlinkCommand::Unpair {} => bad("The request is not an uplink operation."),
+        | GroundlinkCommand::Unpair {}
+        | GroundlinkCommand::GroupMoveBegin { .. }
+        | GroundlinkCommand::GroupMoveTold { .. }
+        | GroundlinkCommand::GroupMoveEnd { .. } => bad("The request is not an uplink operation."),
     }
 }
 
@@ -78,6 +81,7 @@ pub(super) async fn apply(cmd: UplinkCommand, direct_role: bool) -> Value {
     apply_on(uplink(), cmd, || TakeContext {
         bind_active: ados_link_model::bind_state::bind_active(),
         direct_role,
+        several_groups: crate::groups::board().several(),
     })
     .await
 }

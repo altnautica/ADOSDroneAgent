@@ -16,7 +16,7 @@ use ados_protocol::sidecar::write_atomic;
 use async_trait::async_trait;
 
 use super::InjectionPrepOutcome;
-use crate::bind::keys;
+use crate::bind::keys::{self, RecordedPair};
 use crate::bind::{iface, socat, BindRole, UPSTREAM_DRONE_KEY, UPSTREAM_GS_KEY};
 use ados_link_model::config::FleetIdentity;
 
@@ -90,6 +90,9 @@ pub trait BindHost: Send + Sync {
     /// The 16-hex fingerprint of the key file at `path`.
     fn read_public_fingerprint(&self, path: &str) -> Result<String, String>;
 
+    /// The peer and the fleet addressing the agent config records.
+    fn recorded_pair(&self) -> RecordedPair;
+
     /// Persist the pair fields into the agent config (see
     /// [`keys::persist_pair_state`]). False when nothing was written.
     fn persist_pair_state(
@@ -99,6 +102,7 @@ pub trait BindHost: Send + Sync {
         paired_at: Option<&str>,
         auto_pair_enabled: Option<bool>,
         fleet: Option<FleetIdentity>,
+        fleet_channel: Option<u8>,
     ) -> bool;
 
     /// Persist only the fleet addressing (see [`keys::persist_fleet`]). False
@@ -237,6 +241,10 @@ impl BindHost for SystemHost {
         keys::read_public_fingerprint(Path::new(path))
     }
 
+    fn recorded_pair(&self) -> RecordedPair {
+        keys::recorded_pair(&ados_protocol::paths::config_path())
+    }
+
     fn persist_pair_state(
         &self,
         role: BindRole,
@@ -244,6 +252,7 @@ impl BindHost for SystemHost {
         paired_at: Option<&str>,
         auto_pair_enabled: Option<bool>,
         fleet: Option<FleetIdentity>,
+        fleet_channel: Option<u8>,
     ) -> bool {
         keys::persist_pair_state(
             &ados_protocol::paths::config_path(),
@@ -252,6 +261,7 @@ impl BindHost for SystemHost {
             paired_at,
             auto_pair_enabled,
             fleet,
+            fleet_channel,
         )
     }
 

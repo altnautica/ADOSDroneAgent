@@ -31,6 +31,7 @@ use tokio::sync::watch;
 
 use crate::adapter;
 use ados_link_model::config::WfbConfig;
+use ados_protocol::radio_groups::RadioHome;
 use signals::wait_for_shutdown_flag;
 
 /// Poll interval while waiting for the WFB TX key (unpaired state).
@@ -79,7 +80,7 @@ pub async fn run() -> ExitCode {
     let watchdog = LoopWatchdog::from_env(WATCHDOG_LOOPS);
 
     let config_path = ados_protocol::paths::config_path();
-    let mut cfg = WfbConfig::load_from(&config_path);
+    let mut cfg = load_config(&config_path);
     // Fold the operator-facing link preset onto the MCS/FEC trio before the
     // radio comes up so the data plane spawns at the preset's tunables. The
     // default `conservative` is a no-op (the explicit config stands).
@@ -214,9 +215,24 @@ async fn wait_for_fleet_identity(
             _ = wait_for_shutdown_flag(shutdown) => return None,
             _ = watchdog.attend(tokio::time::sleep(KEY_WAIT_INTERVAL)) => {}
         }
-        cfg = WfbConfig::load_from(&ados_protocol::paths::config_path());
+        cfg = load_config(&ados_protocol::paths::config_path());
         cfg.apply_link_preset();
     }
+}
+
+/// The radio's config, with the channel a ground station moved this drone to
+/// when that is not saved in the file yet.
+fn load_config(path: &Path) -> WfbConfig {
+    let mut cfg = WfbConfig::load_from(path);
+    let left = ados_protocol::sidecar::read_fresh_from::<RadioHome>(
+        &ados_protocol::paths::radio_home_json(),
+        "radio-home",
+        std::time::SystemTime::now(),
+    );
+    if let Some(home) = left.last_written() {
+        cfg.fleet_channel = Some(home.channel);
+    }
+    cfg
 }
 
 #[cfg(test)]

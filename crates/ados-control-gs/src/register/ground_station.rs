@@ -5,24 +5,26 @@
 //! refusal carries its own message, and the WebSocket relays authenticate the
 //! upgrade before they check the profile and refuse with a close frame.
 
-use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
 use http::Method;
 
+use crate::routes::gs_fleet_join;
+use crate::routes::gs_fleet_members::actions as gs_fleet_actions;
 use crate::routes::{
-    ground_station_uplink, gs_camera_write, gs_crsf, gs_factory_reset, gs_fleet_hero,
+    ground_station_uplink, gs_camera_write, gs_crsf, gs_factory_reset, gs_fleet_select,
     gs_input_native, gs_input_read, gs_mesh, gs_mesh_write, gs_network, gs_network_write,
     gs_pairing, gs_pic, gs_recording, gs_recording_list, gs_relay_proxy, gs_relayed_status,
     gs_status, gs_tiles, gs_tunnel_config, gs_ui_read, gs_ui_write, gs_wfb_invite, gs_wfb_pair,
     gs_wfb_write, gs_ws,
 };
+use crate::routes::{gs_fleet_detections, gs_fleet_focus, gs_fleet_members};
 use ados_control_core::routes::gate;
 use ados_control_core::routes::table::Routes;
 use ados_control_core::state::AppState;
 use axum::extract::FromRef;
 
-/// The relay-proxy lane: an HTTP-shaped request forwarded to a WFB-linked drone
-/// the ground station has no IP reach to.
+/// The relay-proxy: an HTTP request forwarded to a drone of the fleet over the
+/// ground station's hotspot or the radio, WebSocket upgrades included.
 const RELAY_PROXY: &str = "/api/v1/ground-station/relay-proxy/{peer_device_id}/{*path}";
 
 pub fn register<S>(r: Routes<S>) -> Routes<S>
@@ -36,9 +38,72 @@ where
         let r = network(r);
         let r = pairing_and_media(r);
         let r = ui_and_input(r);
+        let r = fleet_join(r);
+        let r = fleet_view(r);
         relay(r)
     });
     self_gated(r)
+}
+
+/// Joining the fleet over the hotspot, and the drones that did. `join` is
+/// public at the edge: its handlers decide who is heard and admitted.
+fn fleet_join<S>(r: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    AppState: FromRef<S>,
+{
+    const INVITE: &str = "/api/v1/ground-station/fleet/invite";
+    const MEMBER: &str = "/api/v1/ground-station/fleet/members/{device_id}";
+    r.get_typed(
+        ados_protocol::fleet_join::JOIN_ROUTE,
+        gs_fleet_join::get_join,
+    )
+    .post_typed_limited(
+        ados_protocol::fleet_join::JOIN_ROUTE,
+        gs_fleet_join::post_join,
+        gs_fleet_join::JOIN_BODY_LIMIT,
+    )
+    .post_typed(INVITE, gs_fleet_join::post_invite)
+    .get_typed(INVITE, gs_fleet_join::get_invite)
+    .delete_typed(INVITE, gs_fleet_join::delete_invite)
+    .put_typed(MEMBER, gs_fleet_join::put_member)
+    .delete_typed(MEMBER, gs_fleet_members::removal::delete_member)
+    .delete_typed(
+        "/api/v1/ground-station/fleet/reserved/{slot}",
+        gs_fleet_members::removal::delete_reserved,
+    )
+}
+
+/// The fleet as one document, who watches which drone at full quality, and what
+/// an operator does to one drone or to the balance of the hotspots.
+fn fleet_view<S>(r: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    AppState: FromRef<S>,
+{
+    const FOCUS: &str = "/api/v1/ground-station/fleet/focus";
+    r.get_typed(
+        "/api/v1/ground-station/fleet/members",
+        gs_fleet_members::get_members,
+    )
+    .post_typed(
+        "/api/v1/ground-station/fleet/members/{device_id}/move",
+        gs_fleet_actions::post_move,
+    )
+    .post_typed(
+        "/api/v1/ground-station/fleet/members/{device_id}/restart-video",
+        gs_fleet_actions::post_restart_video,
+    )
+    .post_typed(FOCUS, gs_fleet_focus::post_focus)
+    .delete_typed(FOCUS, gs_fleet_focus::delete_focus)
+    .post_typed(
+        "/api/v1/ground-station/fleet/tier",
+        gs_fleet_members::post_tier,
+    )
+    .post_typed(
+        "/api/v1/ground-station/fleet/rebalance",
+        gs_fleet_actions::post_rebalance,
+    )
 }
 
 /// Status, the stored radio config, distributed receive, mesh and WFB pairing.
@@ -94,8 +159,8 @@ where
             "/api/v1/ground-station/mesh/gateway_preference",
             gs_mesh_write::put_gateway_preference,
         )
-        // The WFB rx-key pair and station-wide unpair, the single-slot release,
-        // and the phone-receiver invites (relay-forbidden).
+        // The WFB rx-key pair and station-wide unpair, and the
+        // phone-receiver invites (relay-forbidden).
         .post_typed(
             "/api/v1/ground-station/wfb/pair",
             gs_wfb_pair::post_wfb_pair,
@@ -103,10 +168,6 @@ where
         .delete_typed(
             "/api/v1/ground-station/wfb/pair",
             gs_wfb_pair::delete_wfb_pair,
-        )
-        .delete_typed(
-            "/api/v1/ground-station/wfb/pair/{device_id}",
-            gs_wfb_pair::delete_fleet_slot,
         )
         .get_typed(
             "/api/v1/ground-station/wfb/invite",
@@ -128,10 +189,10 @@ where
             "/api/v1/ground-station/wfb/invite/{id}/reject",
             gs_wfb_invite::reject_invite,
         )
-        // Fleet attention: promote one drone, demote every other slot.
+        // The drone the station's own cockpit, controller and screens follow.
         .post_typed(
-            "/api/v1/ground-station/fleet/hero",
-            gs_fleet_hero::post_fleet_hero,
+            "/api/v1/ground-station/fleet/select",
+            gs_fleet_select::post_select,
         )
         // Return the station to first-boot posture. On-box callers only.
         .post_typed(
@@ -234,6 +295,10 @@ where
         .ws("/api/v1/ground-station/pic/events", gs_ws::ws_pic_events)
         .ws("/api/v1/ground-station/ws/mesh", gs_ws::ws_mesh)
         .ws("/api/v1/ground-station/ws/buttons", gs_ws::ws_buttons)
+        .ws(
+            "/api/v1/ground-station/fleet/detections/ws",
+            gs_fleet_detections::ws_detections,
+        )
 }
 
 /// Mesh pairing, the PIC read, recordings, the camera switch and the field
@@ -355,39 +420,18 @@ where
         )
 }
 
-/// The relay-proxy lane, registered as the five methods the handler supports
-/// rather than `any`, so axum 405s every other method before the handler runs.
-/// The body limit is the relay's own request ceiling; the handler answers 413
-/// past it.
+/// The relay-proxy, registered as the five methods the handler supports rather
+/// than `any`, so axum 405s every other method before the handler runs. It takes
+/// the body unread: what it may hold depends on the link, which the handler
+/// picks.
 fn relay<S>(r: Routes<S>) -> Routes<S>
 where
     S: Clone + Send + Sync + 'static,
     AppState: FromRef<S>,
 {
-    let limit = || DefaultBodyLimit::max(ados_protocol::aux_rpc::MAX_REQUEST_BODY + 1);
-    r.method(
-        RELAY_PROXY,
-        Method::GET,
-        get(gs_relay_proxy::handle).layer(limit()),
-    )
-    .method(
-        RELAY_PROXY,
-        Method::POST,
-        post(gs_relay_proxy::handle).layer(limit()),
-    )
-    .method(
-        RELAY_PROXY,
-        Method::PUT,
-        put(gs_relay_proxy::handle).layer(limit()),
-    )
-    .method(
-        RELAY_PROXY,
-        Method::DELETE,
-        delete(gs_relay_proxy::handle).layer(limit()),
-    )
-    .method(
-        RELAY_PROXY,
-        Method::PATCH,
-        patch(gs_relay_proxy::handle).layer(limit()),
-    )
+    r.method(RELAY_PROXY, Method::GET, get(gs_relay_proxy::handle))
+        .method(RELAY_PROXY, Method::POST, post(gs_relay_proxy::handle))
+        .method(RELAY_PROXY, Method::PUT, put(gs_relay_proxy::handle))
+        .method(RELAY_PROXY, Method::DELETE, delete(gs_relay_proxy::handle))
+        .method(RELAY_PROXY, Method::PATCH, patch(gs_relay_proxy::handle))
 }

@@ -22,7 +22,7 @@ pub(super) fn write_identity_and_config(
     let device_id = match std::fs::read_to_string(&paths.device_id_file) {
         Ok(existing) if !existing.trim().is_empty() => existing.trim().to_string(),
         _ => {
-            let id = mint_device_id();
+            let id = ados_protocol::identity::mint_device_id()?;
             std::fs::write(&paths.device_id_file, format!("{id}\n"))
                 .with_context(|| format!("writing {} failed", paths.device_id_file.display()))?;
             id
@@ -166,16 +166,6 @@ pub(super) fn build_env(
 /// launchd's default job PATH omits the Homebrew prefixes.
 fn launchd_path() -> String {
     "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin".into()
-}
-
-/// Generate a fresh 12-hex device id from `getrandom` (no `/proc` on macOS).
-pub(super) fn mint_device_id() -> String {
-    let mut bytes = [0u8; 6];
-    if getrandom::fill(&mut bytes).is_ok() {
-        return hex::encode(bytes);
-    }
-    let pid = std::process::id();
-    format!("{pid:012x}").chars().take(12).collect()
 }
 
 /// The host's full name (`hostname`), or `ados-workstation` on failure.

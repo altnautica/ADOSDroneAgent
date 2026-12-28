@@ -18,23 +18,26 @@
 //!      alone). `--host` wins, else `/etc/ados/host.conf`, else a probe.
 //!   5. **channel** — `--channel` wins, else `ctx.channel`'s existing default
 //!      (`edge`). The resolved value lands back in `ctx.channel`.
-//!   6. **armed** — an upgrade (or a reinstall over a present install) of a
+//!   6. **fleet inputs** — the files `--join-file` and `--hotspot-pass-file`
+//!      name ([`fleet_inputs`]).
+//!   7. **armed** — an upgrade (or a reinstall over a present install) of a
 //!      drone or ground-station node restarts the MAVLink, radio and video
 //!      services, so it is refused while the vehicle is, or may be, armed,
-//!      unless `--force-armed`. The verdict is the shared
-//!      `ados_protocol::armed` rule: no fresh `armed: false` state fails closed,
-//!      and a ground station is judged by the drone it relays.
-//!   7. a best-effort connectivity note (logged, never fatal — `fetch_binaries`
+//!      unless `--force-armed` ([`armed`]).
+//!   8. a best-effort connectivity note (logged, never fatal — `fetch_binaries`
 //!      is the real network gate).
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::Path;
 
 use crate::ctx::Ctx;
 use crate::env::{self, PROFILE_CONF};
 use crate::graph::{Step, StepKind, StepOutcome};
-use ados_protocol::armed::judgement::VehicleArmed;
 use ados_term::exec;
+
+mod armed;
+mod fleet_inputs;
+
+pub use armed::{armed_refusal, profile_carries_vehicle};
 
 /// Parse a `profile.conf` body into a normalized profile, accepting both the
 /// YAML form (`profile: X`) and the legacy key=value form (`profile=X`). An
@@ -147,18 +150,24 @@ impl Step for Preflight {
         }
         tracing::info!(channel = %ctx.channel, "resolved release channel");
 
-        // 5. armed interlock — an upgrade restarts the link-carrying services.
+        // 5. the files the fleet flags name.
+        if let Err(why) = fleet_inputs::load(ctx) {
+            return StepOutcome::Failed(why);
+        }
+
+        // 6. armed interlock — an upgrade restarts the link-carrying services.
         let upgrading = ctx.args.upgrade || env::probe_install_present();
         if let Some(why) = armed_refusal(
             upgrading,
             ctx.args.force_armed,
             &ctx.profile,
-            &state_socket_path(),
+            &armed::state_socket_path(),
+            armed::local_flight_controller,
         ) {
             return StepOutcome::Failed(why);
         }
 
-        // 6. connectivity note — best-effort, never fatal. `fetch_binaries`
+        // 7. connectivity note — best-effort, never fatal. `fetch_binaries`
         // is the real network gate; this is just an early operator hint.
         note_connectivity();
 
@@ -197,71 +206,6 @@ fn note_connectivity() {
 /// True when `/etc/ados/profile.conf` exists (used by status/diagnostics).
 pub fn profile_conf_present() -> bool {
     Path::new(PROFILE_CONF).exists()
-}
-
-/// How long the one-shot vehicle-state read waits for a frame.
-const STATE_READ_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// The router's vehicle-state socket, under the agent's run directory
-/// (`ADOS_RUN_DIR`, default `/run/ados`), the same resolution the services use.
-fn state_socket_path() -> PathBuf {
-    ados_protocol::paths::state_sock()
-}
-
-/// Whether a profile carries a vehicle link an upgrade would drop. A visor's
-/// MAVLink peer is a handheld sensor hub, never an aircraft in flight.
-pub fn profile_carries_vehicle(profile: &str) -> bool {
-    matches!(profile, "drone" | "ground_station")
-}
-
-/// Read one vehicle-state snapshot from `state_socket` and apply the shared
-/// armed rule. Steps run synchronously on the installer's `#[tokio::main]`
-/// thread, where a nested `block_on` panics, so the read runs on a thread of
-/// its own with its own runtime. A runtime that cannot be built, or a read
-/// thread that dies, proves nothing, so it fails closed like an absent socket.
-fn vehicle_armed(state_socket: &Path, ground_station: bool) -> bool {
-    let path = state_socket.to_path_buf();
-    let read = std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .ok()?;
-        Some(rt.block_on(ados_protocol::armed::read_state_snapshot(
-            &path,
-            STATE_READ_TIMEOUT,
-        )))
-    });
-    match read.join() {
-        Ok(Some(snapshot)) => VehicleArmed::default().refuses(ground_station, snapshot),
-        _ => true,
-    }
-}
-
-/// The refusal for an upgrade while the vehicle is, or may be, armed, or
-/// `None` when the run may proceed. Only an upgrade of a vehicle-carrying
-/// profile is checked; `--force-armed` overrides.
-pub fn armed_refusal(
-    upgrading: bool,
-    force_armed: bool,
-    profile: &str,
-    state_socket: &Path,
-) -> Option<String> {
-    if !upgrading || !profile_carries_vehicle(profile) {
-        return None;
-    }
-    if !vehicle_armed(state_socket, profile == "ground_station") {
-        return None;
-    }
-    if force_armed {
-        tracing::warn!("vehicle is armed or its arm state is unknown; proceeding (--force-armed)");
-        return None;
-    }
-    Some(
-        "refusing to upgrade: the vehicle is armed or its arm state is unknown \
-         (the upgrade restarts the MAVLink, radio and video services). Disarm \
-         and retry, or pass --force-armed to proceed anyway"
-            .to_string(),
-    )
 }
 
 #[cfg(test)]
@@ -340,71 +284,5 @@ mod tests {
         // No flag, no recognizable conf → drone default.
         assert_eq!(resolve_profile(None, Some("profile: auto")), "drone");
         assert_eq!(resolve_profile(None, None), "drone");
-    }
-
-    #[test]
-    fn preflight_refuses_armed() {
-        let dir = tempfile::tempdir().unwrap();
-        // No router state socket: the arm state is unknown and fails closed.
-        let sock = dir.path().join("state.sock");
-        for profile in ["drone", "ground_station"] {
-            let why = armed_refusal(true, false, profile, &sock).expect("refused");
-            assert!(why.contains("armed"), "{why}");
-            assert!(why.contains("--force-armed"), "{why}");
-        }
-        // A fresh install, and a profile with no vehicle link, are not checked.
-        assert_eq!(armed_refusal(false, false, "drone", &sock), None);
-        assert_eq!(armed_refusal(true, false, "workstation", &sock), None);
-        assert_eq!(armed_refusal(true, false, "compute", &sock), None);
-        assert_eq!(armed_refusal(true, false, "visor", &sock), None);
-    }
-
-    /// Answers each connection on `sock` with one `state` frame.
-    #[cfg(unix)]
-    fn serve_state(sock: &Path, state: serde_json::Value) {
-        let listener = std::os::unix::net::UnixListener::bind(sock).unwrap();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let frame = ados_protocol::state::encode_v2(&state).unwrap();
-                let _ = std::io::Write::write_all(&mut stream.unwrap(), &frame);
-            }
-        });
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_ground_station_is_judged_by_the_drone_it_relays() {
-        let dir = tempfile::tempdir().unwrap();
-        // Its own flight controller always reads disarmed.
-        let relaying = |armed: bool| {
-            serde_json::json!({"armed": false, "relayed_vehicle": {
-                "fresh": true,
-                "vehicle": {"armed": armed, "last_heartbeat": "2026-11-20T00:00:00Z"},
-            }})
-        };
-        let flying = dir.path().join("flying.sock");
-        serve_state(&flying, relaying(true));
-        assert!(armed_refusal(true, false, "ground_station", &flying).is_some());
-        let landed = dir.path().join("landed.sock");
-        serve_state(&landed, relaying(false));
-        assert_eq!(armed_refusal(true, false, "ground_station", &landed), None);
-    }
-
-    #[test]
-    fn force_armed_proceeds() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("state.sock");
-        assert_eq!(armed_refusal(true, true, "drone", &sock), None);
-        assert_eq!(armed_refusal(true, true, "ground_station", &sock), None);
-    }
-
-    /// The installer drives its steps from `#[tokio::main]`: the armed check
-    /// must not nest a runtime (a nested `block_on` panicked every upgrade).
-    #[tokio::test]
-    async fn armed_check_runs_inside_a_runtime() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("state.sock");
-        assert!(armed_refusal(true, false, "drone", &sock).is_some());
-        assert_eq!(armed_refusal(true, true, "drone", &sock), None);
     }
 }

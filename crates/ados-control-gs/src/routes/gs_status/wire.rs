@@ -41,6 +41,9 @@ pub struct GcsClients {
 /// are always `null`.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PairedDrone {
+    /// The station's radio is ready on its own fleet key and no drone has that
+    /// key yet.
+    pub awaiting_drone: bool,
     pub battery_pct: (),
     /// The paired drone, surfaced only while the station holds a complete key.
     pub device_id: Option<String>,

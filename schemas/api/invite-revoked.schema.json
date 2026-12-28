@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`DELETE /api/v1/ground-station/fleet/invite`.",
+  "properties": {
+    "revoked": {
+      "description": "`false` when there was no invite.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "revoked"
+  ],
+  "title": "InviteRevoked",
+  "type": "object"
+}

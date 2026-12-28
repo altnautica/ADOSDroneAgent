@@ -36,6 +36,7 @@ async fn whep_rejects_bad_camera() {
         "camera=..",
         "camera=a%2Fb",
         "camera=a/b",
+        "camera=d03.grid",
         "camera",
     ] {
         let resp = post_whep(offer(&format!("/whep?{query}"))).await;
@@ -43,10 +44,10 @@ async fn whep_rejects_bad_camera() {
         assert!(body_text(resp).await.contains("invalid camera id"));
     }
     assert_eq!(camera_id(None).unwrap(), "main");
-    assert_eq!(
-        camera_id(Some("ados_session=t0k&camera=eo_wide-2")).unwrap(),
-        "eo_wide-2"
-    );
+    for id in ["eo_wide-2", "d03-grid", "d03-main"] {
+        let query = format!("ados_session=t0k&camera={id}");
+        assert_eq!(camera_id(Some(&query)).unwrap(), id);
+    }
 }
 
 #[tokio::test]
@@ -153,6 +154,26 @@ async fn whep_location_passthrough() {
         .unwrap();
     let resp = forward(port, Method::DELETE, "/ir/whep/abc-123", teardown, None).await;
     assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_name_mediamtx_has_no_path_for_stays_refused() {
+    // mediamtx's own answer to an unknown path. It must not turn into another
+    // stream's video.
+    let upstream = Router::new()
+        .route("/d03-grid/whep", post(|| async { StatusCode::CREATED }))
+        .fallback(|| async { (StatusCode::BAD_REQUEST, "path is not configured") });
+    let port = stub_upstream(upstream).await;
+    for (id, expected) in [
+        ("d03-grid", StatusCode::CREATED),
+        ("d04-grid", StatusCode::BAD_REQUEST),
+    ] {
+        let req = offer(&format!("/whep?camera={id}"));
+        let camera = camera_id(req.uri().query()).unwrap();
+        let path = format!("/{camera}/whep");
+        let resp = forward(port, Method::POST, &path, req, Some(&camera)).await;
+        assert_eq!(resp.status(), expected, "{id}");
+    }
 }
 
 #[test]

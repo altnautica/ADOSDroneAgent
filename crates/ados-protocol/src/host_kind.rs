@@ -16,8 +16,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// Where the resolved host kind is persisted. The body is YAML, one key:
-/// `host: personal`.
+/// Where the resolved host kind is persisted. The body is YAML: `host:
+/// personal`, and `hotspot: true` when the install was asked to run one.
 pub const HOST_CONF: &str = "/etc/ados/host.conf";
 
 /// The kind of machine the agent runs on.
@@ -87,6 +87,31 @@ pub fn parse_conf(body: &str) -> Option<HostKind> {
     None
 }
 
+/// Whether a `host.conf` body asks for a hotspot: a ground station on a
+/// personal computer runs one only when the install was told to. An appliance
+/// runs one whenever its config says so and needs no key here.
+pub fn parse_hotspot(body: &str) -> bool {
+    body.lines().any(|line| {
+        line.trim()
+            .strip_prefix("hotspot:")
+            .is_some_and(|v| v.trim() == "true")
+    })
+}
+
+/// Whether this host runs the hotspot units: an appliance always may, a
+/// personal computer only when [`HOST_CONF`] says so.
+pub fn hotspot_allowed_from(path: &Path) -> bool {
+    match std::fs::read_to_string(path) {
+        Ok(body) => !parse_conf(&body).unwrap_or_default().is_personal() || parse_hotspot(&body),
+        Err(_) => true,
+    }
+}
+
+/// [`hotspot_allowed_from`] on [`HOST_CONF`].
+pub fn hotspot_allowed() -> bool {
+    hotspot_allowed_from(Path::new(HOST_CONF))
+}
+
 /// The host kind recorded at `path`, defaulting to [`HostKind::Appliance`].
 pub fn read_host_kind_from(path: &Path) -> HostKind {
     match std::fs::read_to_string(path) {
@@ -102,8 +127,9 @@ pub fn read_host_kind() -> HostKind {
 }
 
 /// The body an install writes to [`HOST_CONF`].
-pub fn conf_body(kind: HostKind) -> String {
-    format!("host: {}\n", kind.as_str())
+pub fn conf_body(kind: HostKind, hotspot: bool) -> String {
+    let hotspot = if hotspot { "hotspot: true\n" } else { "" };
+    format!("host: {}\n{hotspot}", kind.as_str())
 }
 
 /// `HOST_CONF` as a path, for callers that log or compare it.
@@ -137,9 +163,28 @@ mod tests {
     }
 
     #[test]
+    fn a_personal_host_runs_a_hotspot_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("host.conf");
+        assert!(hotspot_allowed_from(&path), "no file is an appliance");
+        for (kind, hotspot, allowed) in [
+            (HostKind::Appliance, false, true),
+            (HostKind::Personal, false, false),
+            (HostKind::Personal, true, true),
+        ] {
+            std::fs::write(&path, conf_body(kind, hotspot)).unwrap();
+            assert_eq!(hotspot_allowed_from(&path), allowed, "{kind} {hotspot}");
+        }
+    }
+
+    #[test]
     fn the_written_body_reads_back() {
         for kind in [HostKind::Appliance, HostKind::Personal] {
-            assert_eq!(parse_conf(&conf_body(kind)), Some(kind));
+            for hotspot in [false, true] {
+                let body = conf_body(kind, hotspot);
+                assert_eq!(parse_conf(&body), Some(kind));
+                assert_eq!(parse_hotspot(&body), hotspot);
+            }
         }
         // A hand edit with a comment and YAML quotes still resolves.
         assert_eq!(

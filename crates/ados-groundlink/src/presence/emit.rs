@@ -1,12 +1,19 @@
 use super::*;
 
-/// Emit a PresenceBeacon to `wfb_tx_control`'s loopback ingress every
-/// `PRESENCE_CADENCE`. `channel` is read fresh each tick through the supplied
-/// closure so a channel change between ticks is reflected. Returns only on a
-/// fatal socket-bind error or task cancellation.
-pub async fn emit_loop<F>(channel_fn: F) -> std::io::Result<()>
+/// What the station says in one round of beacons.
+pub struct Beacons {
+    /// The control ingress of each transmitter and the channel it is on.
+    pub targets: Vec<(u16, u8)>,
+    /// This station follows no hop: each of its channels is fixed.
+    pub hopping_off: bool,
+}
+
+/// Emit the PresenceBeacons `say` names every `cadence`.
+/// Read fresh each tick, so a change between ticks is reflected. Returns only
+/// on a fatal socket-bind error or task cancellation.
+pub async fn emit_loop<F>(say: F, cadence: Duration) -> std::io::Result<()>
 where
-    F: Fn() -> u8 + Send,
+    F: Fn() -> Beacons + Send,
 {
     let device_id = ados_protocol::identity::device_id(None);
     if device_id.is_empty() {
@@ -14,28 +21,31 @@ where
     }
     // Bind an ephemeral source port; we only ever send.
     let sock = UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0)).await?;
-    let target = (std::net::Ipv4Addr::LOCALHOST, PRESENCE_EMIT_PORT);
-    tracing::info!(device_id = %device_id, cadence_s = 10, "ground_presence_emit_started");
+    tracing::info!(device_id = %device_id, ?cadence, "ground_presence_emit_started");
 
     loop {
-        let (pair_key, _) = resolve_pair_key();
+        let Beacons {
+            targets,
+            hopping_off,
+        } = say();
         // With no readable key there is nothing to sign a beacon with that a
         // peer should trust; stay silent until the key reads cleanly.
+        let pair_key = if targets.is_empty() {
+            None
+        } else {
+            resolve_pair_key().0
+        };
         if let Some(pair_key) = pair_key {
-            let beacon = build_presence_beacon(
-                &device_id,
-                // GS role (role byte 0x02). `role_drone = false`.
-                false,
-                channel_fn(),
-                0, // rssi unknown on the emit side
-                now_unix_ms(),
-                &pair_key,
-            );
-            if let Err(e) = sock.send_to(&beacon, target).await {
-                tracing::debug!(error = %e, "presence_emit_send_failed");
+            for (port, channel) in targets {
+                let beacon =
+                    build_ground_beacon(&device_id, channel, hopping_off, now_unix_ms(), &pair_key);
+                let target = (std::net::Ipv4Addr::LOCALHOST, port);
+                if let Err(e) = sock.send_to(&beacon, target).await {
+                    tracing::debug!(error = %e, "presence_emit_send_failed");
+                }
             }
         }
-        tokio::time::sleep(PRESENCE_CADENCE).await;
+        tokio::time::sleep(cadence).await;
     }
 }
 

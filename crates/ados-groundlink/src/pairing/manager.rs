@@ -21,13 +21,14 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use x25519_dalek::StaticSecret;
 
-use super::crypto::{encrypt_invite, generate_keypair};
+use super::crypto::encrypt_invite;
 use super::env::PairingEnv;
 use super::invite::InviteBundle;
 use super::journal;
 use super::rekey::{self, PairedRelay, RevocationCache, MESH_IFACE};
 use super::window::{closed_snapshot, parse_join, AcceptWindow, PendingRequest};
 use crate::mesh_events::now_ms;
+use ados_link_model::sealed::generate_keypair;
 
 const TICK_PERIOD: Duration = Duration::from_secs(5);
 const INVITE_RESEND_GAP: Duration = Duration::from_millis(100);

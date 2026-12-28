@@ -100,7 +100,9 @@ async fn a_non_2xx_answer_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join(CONTROL_SOCK_NAME);
     let control = fake_control_plane(&sock, "423 Locked");
-    let err = persist_configured_role(&sock, "relay").await.unwrap_err();
+    let err = put_config(&sock, "ground_station.role", "relay".into())
+        .await
+        .unwrap_err();
     assert!(err.contains("423"), "{err}");
     control.await.unwrap();
 }

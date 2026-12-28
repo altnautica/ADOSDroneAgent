@@ -23,6 +23,15 @@
     "roles": null
   },
   {
+    "key": "links",
+    "path": "/links",
+    "label": "Links",
+    "profiles": [
+      "ground_station"
+    ],
+    "roles": null
+  },
+  {
     "key": "mesh",
     "path": "/mesh",
     "label": "Mesh",

@@ -9,6 +9,11 @@
 # Operator one-liner (unchanged):
 #   curl -sSL .../scripts/install.sh | sudo bash -s -- --profile drone ...
 #
+# Unattended fleet ground station (stdout carries the result as one JSON
+# document; everything else goes to stderr):
+#   curl -sSL .../scripts/install.sh | sudo bash -s -- --profile ground_station \
+#       --hotspot --country IN --yes --non-interactive --json
+#
 # All user flags are passed through verbatim to the Rust installer, with one
 # exception: `--ref <commit|branch|tag>` is consumed here on macOS, where this
 # script itself resolves the source tree it builds from. On Linux the flag is

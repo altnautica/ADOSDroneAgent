@@ -31,7 +31,7 @@ pub(super) fn spawn_heartbeat(
 ) -> JoinHandle<()> {
     let hb_cfg = svc.cfg.clone();
     let hb_adapter = g.adapter_info.clone();
-    let hb_rendezvous = g.rendezvous_ch;
+    let hb_home = svc.hop_state.clone();
     let hb_link = g.link.clone();
     let hb_iface = g.iface.clone();
     let hb_backend = svc.backend.clone();
@@ -83,6 +83,8 @@ pub(super) fn spawn_heartbeat(
         loop {
             tokio::select! {
                 _ = tick.tick() => {
+                    // A ground station may have moved the drone to another home.
+                    let hb_rendezvous = hb_home.lock().await.home_channel;
                     tx_live.observe(hb_data_stats.totals().bytes_injected);
                     // The plane stderr logs live on the RAM-backed /run and a
                     // congested transmitter writes one line a second for as

@@ -229,6 +229,19 @@ pub fn resolve(flag: Option<&str>) -> (HostKind, Option<HostProbe>) {
     (classify(&probe), Some(probe))
 }
 
+/// Whether this install runs the fleet hotspot: the `--hotspot` /
+/// `--no-hotspot` choice, else the `stored` one. Only a ground station does, so
+/// a node reinstalled as anything else drops it. Pure.
+pub fn resolve_hotspot(flag: Option<bool>, stored: bool, profile: &str) -> bool {
+    profile == "ground_station" && flag.unwrap_or(stored)
+}
+
+/// The hotspot choice the last install recorded in `/etc/ados/host.conf`.
+pub fn stored_hotspot() -> bool {
+    std::fs::read_to_string(ados_protocol::host_kind::HOST_CONF)
+        .is_ok_and(|body| ados_protocol::host_kind::parse_hotspot(&body))
+}
+
 /// The outcome a provisioner returns on a personal computer, or `None` when it
 /// should run.
 ///
@@ -248,6 +261,17 @@ pub fn personal_skip(ctx: &crate::ctx::Ctx, step: &str) -> Option<crate::graph::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stored_hotspot_survives_an_upgrade_until_it_is_turned_off() {
+        let gs = |flag, stored| resolve_hotspot(flag, stored, "ground_station");
+        assert!(!gs(None, false));
+        assert!(gs(Some(true), false));
+        assert!(gs(None, true), "an upgrade without the flag keeps it");
+        assert!(!gs(Some(false), true));
+        // A node reinstalled as another profile has no hotspot to keep.
+        assert!(!resolve_hotspot(None, true, "drone"));
+    }
 
     fn probe(desktop: bool, arch: &str, chassis: bool, battery: bool) -> HostProbe {
         HostProbe {

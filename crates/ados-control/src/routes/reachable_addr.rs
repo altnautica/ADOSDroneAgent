@@ -23,7 +23,7 @@
 //!
 //! ## Report-only note: the ground-station mDNS hotspot address
 //!
-//! The ground-station agent advertises `192.168.4.1` (its `wlan0` hotspot AP
+//! The ground-station agent advertises `192.168.4.1` (its hotspot bridge
 //! address, see `ground_station/mdns_announce.py` `_AP_DEFAULT_IP`) over mDNS
 //! alongside its reachable LAN address. From the wired/LAN side that hotspot
 //! address is unreachable — it is served only by the AP interface and is not

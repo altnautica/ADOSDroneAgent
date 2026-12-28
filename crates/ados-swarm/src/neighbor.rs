@@ -11,7 +11,9 @@ use crate::geo::Ned;
 use crate::setpoint::MAX_COMMAND_SPEED_MPS;
 use crate::NEIGHBOR_STALE;
 
-use crate::status::{STATUS_ARMED, STATUS_EMERGENCY, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO};
+use crate::status::{
+    STATUS_ARMED, STATUS_EMERGENCY, STATUS_FULL_VIDEO, STATUS_GPS_OK, STATUS_GUIDED,
+};
 
 /// A neighbour as the control laws see it: a slot, a position and velocity in
 /// the local NED frame, and the raw beacon status byte.
@@ -144,9 +146,9 @@ impl NeighborState {
         self.status & STATUS_GPS_OK != 0
     }
 
-    /// The neighbour is the operator-selected hero.
-    pub const fn hero(&self) -> bool {
-        self.status & STATUS_HERO != 0
+    /// The neighbour sends full video.
+    pub const fn full_video(&self) -> bool {
+        self.status & STATUS_FULL_VIDEO != 0
     }
 
     /// 3-D distance from this drone, metres.
@@ -307,15 +309,15 @@ mod tests {
         let all = at(1, 0.0, 0.0, 0.0);
         assert!(!all.armed() && !all.guided() && !all.emergency());
         let n = NeighborState::new(1, Ned::ZERO, Ned::ZERO, 0b0001_1111);
-        assert!(n.armed() && n.guided() && n.emergency() && n.gps_ok() && n.hero());
+        assert!(n.armed() && n.guided() && n.emergency() && n.gps_ok() && n.full_video());
         // Each bit is independent: an armed drone with no GPS must not read as
         // gps_ok just because armed is set.
         let armed_only = NeighborState::new(1, Ned::ZERO, Ned::ZERO, STATUS_ARMED);
         assert!(armed_only.armed());
-        assert!(!armed_only.gps_ok() && !armed_only.hero() && !armed_only.emergency());
+        assert!(!armed_only.gps_ok() && !armed_only.full_video() && !armed_only.emergency());
         // The precedence field must not leak into a flag.
         let hi = NeighborState::new(1, Ned::ZERO, Ned::ZERO, 0b1110_0000);
-        assert!(!hi.armed() && !hi.guided() && !hi.emergency() && !hi.gps_ok() && !hi.hero());
+        assert!(!hi.armed() && !hi.guided() && !hi.emergency() && !hi.gps_ok() && !hi.full_video());
     }
 
     #[test]

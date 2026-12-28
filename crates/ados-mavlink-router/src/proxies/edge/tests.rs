@@ -33,11 +33,26 @@ async fn client_frames_without_a_flight_controller_are_counted() {
         origin: ClientOrigin::Trusted,
         ep: None,
         id: crate::follow_beacon::LinkId::Tcp(1),
+        drone: None,
     };
     forward_client_bytes(&fc, &mut framer, &[frame.clone(), frame].concat(), link).await;
     let counts = fc.undelivered().to_value();
     assert_eq!(counts["tcp"], 2);
     assert_eq!(counts["ws"], 0);
+
+    // A plugin's tunnel goes to the plugins' fan-out and never toward the FC.
+    let tunnel = mavlink::build_tunnel_v2(header, 40_000, 1, 1, b"hello").unwrap();
+    let mut plugins = fc.subscribe();
+    let link = ClientLink {
+        edge: Edge::Tcp,
+        origin: ClientOrigin::Trusted,
+        ep: None,
+        id: crate::follow_beacon::LinkId::Tcp(1),
+        drone: None,
+    };
+    forward_client_bytes(&fc, &mut framer, &tunnel, link).await;
+    assert_eq!(plugins.try_recv().unwrap().bytes, tunnel);
+    assert_eq!(fc.undelivered().to_value()["tcp"], 2);
 }
 
 #[test]

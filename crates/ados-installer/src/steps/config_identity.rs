@@ -18,6 +18,7 @@ use crate::ctx::Ctx;
 use crate::env;
 use crate::graph::{Step, StepKind, StepOutcome};
 
+mod choices;
 mod provision;
 mod render;
 
@@ -27,8 +28,7 @@ use provision::{
 };
 pub(crate) use render::default_display_arg;
 pub use render::{
-    cutover_note_body, default_config_yaml, profile_conf_body, regulatory_block,
-    rewrite_hosts_body, slugify_hostname,
+    cutover_note_body, default_config_yaml, profile_conf_body, regulatory_block, slugify_hostname,
 };
 
 mod peripherals;
@@ -58,33 +58,58 @@ impl Step for ConfigIdentity {
             Err(e) => return StepOutcome::Failed(format!("could not mint device id: {e}")),
         };
 
-        // 2. Persist the resolved profile, the host kind and the default config.
-        //    The operating region comes from the operator's onboarding choice
-        //    (unrestricted by default). A node that boots without one of these
-        //    runs as something it was not installed as, so a failed write fails
-        //    the install.
+        // 2. Persist the resolved profile, the host kind, the default config and
+        //    what the operator's flags say about it. The operating region comes
+        //    from `--country` or the onboarding choice (unrestricted by
+        //    default). A node that boots without one of these runs as something
+        //    it was not installed as, so a failed write fails the install.
+        let config = Path::new(env::CONFIG_YAML);
         let written = write_profile_conf(
             Path::new(env::PROFILE_CONF),
             &ctx.profile,
             &ctx.channel,
             ctx.args.version.as_deref(),
         )
-        .and_then(|()| write_host_conf(Path::new(ados_protocol::host_kind::HOST_CONF), ctx.host))
+        .and_then(|()| {
+            write_host_conf(
+                Path::new(ados_protocol::host_kind::HOST_CONF),
+                ctx.host,
+                ctx.hotspot,
+            )
+        })
         .and_then(|()| {
             write_default_config(
-                Path::new(env::CONFIG_YAML),
+                config,
                 &device_id,
                 ctx.args.name.as_deref(),
                 &ctx.profile,
                 ctx.region_pinned.as_deref(),
             )
+        })
+        .and_then(|()| choices::Choices::of(ctx).apply(config, &crate::result::now_iso8601_utc()))
+        .and_then(|()| match &ctx.hotspot_passphrase {
+            Some(pass) => {
+                choices::store_passphrase(Path::new(env::AP_PASSPHRASE_PATH), pass.expose())
+            }
+            None => Ok(()),
+        })
+        .and_then(|()| match &ctx.join {
+            // The supervisor this install starts joins the hotspot and
+            // registers from here, and deletes the file once it is in.
+            Some(join) => join.store(Path::new(ados_protocol::fleet_join::PENDING_FILE)),
+            None => Ok(()),
         });
         if let Err(e) = written {
             return StepOutcome::Failed(format!("could not write the node configuration: {e}"));
         }
 
-        // 3. Hostname (only when --name given).
-        if let Some(name) = ctx.args.name.clone() {
+        // 3. Hostname: `--name`, or a drone's own name when it joins a fleet.
+        if let Some(name) = choices::hostname(
+            ctx.args.name.as_deref(),
+            ctx.join.is_some(),
+            &env::read_hostname(),
+            &device_id,
+        ) {
             set_hostname(&name);
         }
 

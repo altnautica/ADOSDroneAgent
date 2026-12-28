@@ -7,6 +7,8 @@
 //! going on air in its place; a device another leg names is that leg's; and a
 //! device a `capture: true` camera owns is held open by the vision engine.
 
+use ados_config::camera_source::csi_camera_index;
+
 use super::{DiscoveredCamera, DiscoveryResult, Primary, ROLE_CAMERA};
 
 /// The probe's ranking of camera types.
@@ -22,10 +24,24 @@ fn same_device(a: &str, b: &str) -> bool {
         )
 }
 
+/// The ribbon camera index a `csi:<n>` source names. Plain `csi` is a hint.
+fn ribbon_index(source: &str) -> Option<u32> {
+    csi_camera_index(source).filter(|_| source.trim() != "csi")
+}
+
 /// Whether a source names one local device, as opposed to a device hint
 /// (`csi`, `usb`) that any camera may satisfy.
 pub(crate) fn names_device(source: &str) -> bool {
-    source.trim().starts_with("/dev/")
+    source.trim().starts_with("/dev/") || ribbon_index(source).is_some()
+}
+
+/// Whether `source` names `camera`. The probe lists ribbon camera `n` under the
+/// path `/dev/video<n>`, which on a board may also be some other camera's node.
+fn names(source: &str, camera: &DiscoveredCamera) -> bool {
+    match ribbon_index(source) {
+        Some(n) => camera.camera_type == "csi" && camera.device_path == format!("/dev/video{n}"),
+        None => same_device(source, &camera.device_path),
+    }
 }
 
 fn primary_of(camera: &DiscoveredCamera) -> Primary {
@@ -40,34 +56,39 @@ impl DiscoveryResult {
     /// sources of every other leg, and `declared` whether the primary is a leg
     /// of the `cameras[]` roster rather than the single-camera block.
     ///
-    /// In order: the configured local device (a `/dev/` path) when the probe
+    /// In order: the configured local device (a `/dev/` path or `csi:<n>`) when the probe
     /// found it and no other leg has it. A declared primary that names a device
     /// stops there: with that device absent there is no primary. Otherwise the
     /// probe's own pick when it is free, else the next free camera in the
     /// probe's ranking. With no such camera there is no primary, so the encoder
     /// never opens a device that is another leg's.
     pub fn assign_primary(&mut self, configured: &str, taken: &[&str], declared: bool) {
-        let free = |path: &str| !taken.iter().any(|t| same_device(t, path));
+        let free = |c: &DiscoveredCamera| !taken.iter().any(|t| names(t, c));
         let configured = configured.trim();
         if names_device(configured) {
             let found = self
                 .cameras
                 .iter()
-                .find(|c| free(configured) && same_device(&c.device_path, configured));
+                .find(|c| names(configured, c) && free(c));
             if found.is_some() || declared {
                 self.primary = found.map(primary_of);
                 return;
             }
         }
-        if self.primary.as_ref().is_some_and(|p| free(&p.device_path)) {
+        let picked = self.primary.as_ref().and_then(|p| {
+            let is_pick =
+                |c: &&DiscoveredCamera| c.device_path == p.device_path && c.name == p.name;
+            self.cameras.iter().find(is_pick)
+        });
+        if picked.is_some_and(free) {
             return;
         }
         self.primary = TYPE_RANK
             .iter()
             .find_map(|kind| {
-                self.cameras.iter().find(|c| {
-                    c.camera_type == *kind && c.hardware_role == ROLE_CAMERA && free(&c.device_path)
-                })
+                self.cameras
+                    .iter()
+                    .find(|c| c.camera_type == *kind && c.hardware_role == ROLE_CAMERA && free(c))
             })
             .map(primary_of);
     }

@@ -32,7 +32,7 @@ pub(super) fn fix_age(snapshot: &StateSnapshot) -> Option<std::time::Duration> {
 ///   the FC keeps heartbeating, the router keeps publishing at its unconditional
 ///   cadence, and only the position inside the snapshot stops moving. Every
 ///   neighbour dead-reckons a beacon's position and velocity FORWARD, so a frozen
-///   fix must not be radiated — but the armed, mode, hero, emergency and
+///   fix must not be radiated — but the armed, mode, full-video, emergency and
 ///   precedence readings in the same snapshot are still live and still go out.
 pub(super) fn beacon_body(
     snapshot: Option<&StateSnapshot>,

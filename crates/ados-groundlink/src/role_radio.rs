@@ -8,7 +8,7 @@
 use ados_link_model::config::WfbConfig;
 use serde_json::json;
 
-use crate::adapter_plan::Resolution;
+use crate::adapter_plan::{self, Resolution};
 use crate::mesh_events;
 use crate::wfb_rx::WfbRxManager;
 
@@ -28,7 +28,7 @@ impl RoleRadio {
         let pin = config.interface.clone();
         let manager = WfbRxManager::new(config);
         let mut radio = Self { manager, side };
-        let resolution = radio.manager.radio().resolve(&pin, true).await;
+        let resolution = adapter_plan::resolve(radio.manager.radio().as_ref(), &pin, true).await;
         match resolution {
             Resolution::Ready(plan) => {
                 radio.manager.set_plan(&plan);

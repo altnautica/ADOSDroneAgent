@@ -386,7 +386,6 @@ expected_units() {
                 "ados-supervisor.service" \
                 "ados-wfb-rx.service" \
                 "ados-mediamtx-gs.service" \
-                "ados-hostapd.service" \
                 "ados-dnsmasq-gs.service" \
                 "ados-setup-captive.service"
             ;;

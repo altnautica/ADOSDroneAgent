@@ -15,40 +15,11 @@ from .wfb import WfbConfig
 _NETWORK_SCHEMES = ("rtsp://", "rtsps://", "http://", "https://")
 
 
-class CameraThumbnailProfile(BaseModel):
-    """The non-hero encoder profile — what a drone streams while some OTHER
-    drone holds the operator's attention.
-
-    ADOS runs a whole fleet on ONE 20 MHz channel, so video is allocated by
-    attention: exactly one drone is the "hero" and encodes at the full
-    ``CameraConfig`` settings (1280x720 / 30 fps / 4000 kbps); every other
-    registered drone drops to this profile. Both ride the existing p0 pipeline
-    and the existing ``wfb_tx`` — switching restarts only the encoder, it adds
-    no radio port, no second encoder process and no ground-side receiver.
-
-    The measured airtime arithmetic these numbers exist to satisfy (bench:
-    ch149, 20 MHz, MCS 1, 13.0 Mbps PHY):
-
-    * 1 hero  = 4.165 Mbps payload x 1.5 FEC = 6.25 Mbps on air = **48%**
-    * 1 control-only drone (telemetry + aux) = **2.4%**
-    * 1 thumbnail's video = **~0.4%**
-
-    So 1 hero + 23 thumbnails = 48 + 23*0.4 + 23*2.4 = **~112% at MCS 1** —
-    still over the channel. Committed fleet size at MCS 1 alone is **8**
-    (1 hero + 7 thumbnails = ~68%). Reaching 24 requires the adaptive-MCS
-    ladder: at MCS 3 (26.0 Mbps) the same 24-drone fleet lands at ~56%.
-    Do not read "24 drones" as a supported MCS-1 configuration.
-
-    Mirrors the Rust ``CameraProfile`` in ``ados-video/src/config.rs``.
-    """
-
-    width: int = Field(default=320, ge=0, le=U32_MAX)
-    height: int = Field(default=180, ge=0, le=U32_MAX)
-    fps: int = Field(default=1, ge=0, le=U32_MAX)
-    bitrate_kbps: int = Field(default=50, ge=0, le=U32_MAX)
-
-
 class CameraConfig(BaseModel):
+    """The primary camera. ``width`` / ``height`` / ``fps`` / ``bitrate_kbps`` are
+    the ``main`` video tier; the lower tiers (``grid``, ``low``, ``thumb``) are
+    fixed and need no setting."""
+
     source: str = "csi"
     codec: str = "h264"
     width: int = Field(default=1280, ge=160, le=3840)
@@ -61,12 +32,6 @@ class CameraConfig(BaseModel):
     # last-known-good record exists), so a camera-less drone never triggers a
     # spurious recovery while a cold-boot enumeration failure still does.
     expected: Literal["auto", "true", "false"] = "auto"
-    # The non-hero encoder profile. ``width`` / ``height`` / ``fps`` /
-    # ``bitrate_kbps`` above ARE the hero profile (unchanged defaults); this
-    # block is what the drone falls back to when the operator's attention is on
-    # a different aircraft. See :class:`CameraThumbnailProfile` for the airtime
-    # arithmetic that fixes these numbers.
-    thumbnail: CameraThumbnailProfile = CameraThumbnailProfile()
     # Clockwise image rotation in degrees — 0 | 90 | 180 | 270, default 0. This
     # is an IMAGE transform applied before encode, distinct from the coarse
     # physical-mount ``orientation`` metadata (which the pipeline ignores).
@@ -121,8 +86,12 @@ class CameraLeg(BaseModel):
     roster; the encode + radio pipeline reads none of them.
 
     ``capture: true`` hands the camera to the vision engine, the only process
-    that then opens ``source`` (a V4L2 device or an ``rtsp://`` URL); the video
-    pipeline encodes its frames off the frame bus instead. Mirrors the Rust
+    that then opens ``source`` (a V4L2 device, an ``rtsp://`` URL, or a
+    Raspberry Pi ribbon camera as ``csi`` / ``csi:<n>``); the video
+    pipeline encodes its frames off the frame bus instead, or opens the camera
+    itself on a node where the engine does not run or cannot take it. A captured
+    ribbon camera listed as the primary takes every picture setting it leaves
+    out from ``video.camera``. Mirrors the Rust
     ``CameraLeg`` (video) and ``CaptureCamera`` (vision).
     """
 

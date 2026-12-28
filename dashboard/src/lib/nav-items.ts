@@ -19,6 +19,7 @@ import {
   ScrollText,
   Settings as SettingsIcon,
   Video,
+  Waypoints,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -38,6 +39,7 @@ const NAV: Partial<Record<RouteKey, { labelKey: ParseKeys; icon: LucideIcon }>> 
   home: { labelKey: "nav.home", icon: Home },
   pairing: { labelKey: "nav.pairing", icon: Link2 },
   receive: { labelKey: "nav.link", icon: Antenna },
+  links: { labelKey: "nav.links", icon: Waypoints },
   mesh: { labelKey: "nav.mesh", icon: Network },
   sources: { labelKey: "nav.sources", icon: Layers },
   extensions: { labelKey: "nav.extensions", icon: Plug },

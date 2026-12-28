@@ -16,6 +16,9 @@ const base: InboundVideoCounters = {
   jitter: 0.004,
   freezeCount: 0,
   decoderImplementation: "ExternalDecoder",
+  codec: "video/H264",
+  frameWidth: 848,
+  frameHeight: 480,
 };
 
 describe("videoStatsBetween", () => {
@@ -47,6 +50,7 @@ describe("videoStatsBetween", () => {
     expect(s.jitterBufferMs).toBeCloseTo(20);
     expect(s.kbps).toBeCloseTo(4000);
     expect(s.decoder).toBe("ExternalDecoder");
+    expect(s).toMatchObject({ codec: "video/H264", frameWidth: 848, frameHeight: 480 });
   });
 
   it("scales by the real interval between samples", () => {
@@ -64,6 +68,7 @@ describe("videoStatsBetween", () => {
     expect(s.decodedFps).toBeNull();
     expect(s.interFrameSdMs).toBeNull();
     expect(s.kbps).toBeNull();
+    expect(s).toMatchObject({ codec: null, frameWidth: null, frameHeight: null });
   });
 
   it("drops a rate whose counter went backwards (a new receiver) rather than report a negative", () => {
@@ -85,7 +90,21 @@ describe("readInboundVideo", () => {
       ["r", { type: "remote-inbound-rtp", kind: "video", bytesReceived: 7 }],
     ]);
     const counters = await readInboundVideo({ getStats: async () => report as unknown as RTCStatsReport });
-    expect(counters).toEqual({ ...base, framesDropped: 0 });
+    expect(counters).toEqual({ ...base, framesDropped: 0, codec: null });
+  });
+
+  it("names the codec with its parameters from the entry the stream points at", async () => {
+    const read = (codec: Record<string, unknown>) => {
+      const report = new Map<string, Record<string, unknown>>([
+        ["other", { type: "codec", mimeType: "video/VP8" }],
+        ["v", { type: "inbound-rtp", kind: "video", ...base, codecId: "c" }],
+        ["c", { type: "codec", ...codec }],
+      ]);
+      return readInboundVideo({ getStats: async () => report as unknown as RTCStatsReport });
+    };
+    const h264 = await read({ mimeType: "video/H264", sdpFmtpLine: "packetization-mode=1;profile-level-id=42e01f" });
+    expect(h264?.codec).toBe("video/H264;packetization-mode=1;profile-level-id=42e01f");
+    expect((await read({ mimeType: "video/VP8" }))?.codec).toBe("video/VP8");
   });
 
   it("is null before the receiver exists", async () => {

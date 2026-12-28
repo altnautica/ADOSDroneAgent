@@ -1,8 +1,8 @@
-//! The video encoder's attention state and the client of its command socket.
+//! The video encoder's tier state and the client of its command socket.
 //!
-//! `ados-video` owns the encoder; the radio's bitrate ladder and the fleet's
-//! hero assignment steer it from other processes, by the verbs here. The server
-//! and the composition rules are `ados-video`'s `profile` module.
+//! `ados-video` owns the encoder; the radio's bitrate ladder and the ground
+//! station's tier assignments steer it from other processes, by the verbs here.
+//! The server and the composition rules are `ados-video`'s `tier` module.
 //!
 //! Poll the published sidecar with [`read_state`]; [`state`] costs a connection.
 
@@ -16,92 +16,109 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// Which attention profile the encoder is running.
+/// How much video a drone sends, from least to most.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Default,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
 )]
 #[serde(rename_all = "lowercase")]
-pub enum VideoProfile {
-    /// The operator's selected aircraft: the full `video.camera` settings.
-    Hero,
-    /// Every other registered aircraft: 320x180 / 1 fps / 50 kbps.
+pub enum VideoTier {
+    /// Proof of life over the long-range radio: 320x180, 1 fps, 50 kbps.
+    Thumb,
+    /// A congested or long-range link: 640x360, 10 fps, 600 kbps.
+    Low,
+    /// The video wall: 848x480, 15 fps, 800 kbps.
     #[default]
-    Thumbnail,
+    Grid,
+    /// In focus: 1280x720, 30 fps, 4000 kbps.
+    Main,
 }
 
-impl VideoProfile {
-    /// The wire string (`"hero"` / `"thumbnail"`) used by the HTTP routes, the
-    /// command socket and the sidecar.
+impl VideoTier {
+    /// Every tier, from least to most.
+    pub const ALL: [Self; 4] = [Self::Thumb, Self::Low, Self::Grid, Self::Main];
+
+    /// The wire string used by the HTTP routes, the command socket, the
+    /// sidecar and the media path names.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Hero => "hero",
-            Self::Thumbnail => "thumbnail",
+            Self::Thumb => "thumb",
+            Self::Low => "low",
+            Self::Grid => "grid",
+            Self::Main => "main",
         }
     }
 
-    /// Parse a wire string. Case-sensitive and exact — an operator typo must
-    /// fail loudly rather than silently pick a profile.
+    /// Parse a wire string, exactly: a typo fails instead of picking a tier.
     pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "hero" => Some(Self::Hero),
-            "thumbnail" => Some(Self::Thumbnail),
-            _ => None,
+        Self::ALL.into_iter().find(|t| t.as_str() == s)
+    }
+
+    /// The tier's place on the quality ladder.
+    pub const fn settings(self) -> EncoderSettings {
+        let (width, height, fps, bitrate_kbps) = match self {
+            Self::Thumb => (320, 180, 1, 50),
+            Self::Low => (640, 360, 10, 600),
+            Self::Grid => (848, 480, 15, 800),
+            Self::Main => (1280, 720, 30, 4000),
+        };
+        EncoderSettings {
+            width,
+            height,
+            fps,
+            bitrate_kbps,
         }
     }
 }
 
-impl std::fmt::Display for VideoProfile {
+impl std::fmt::Display for VideoTier {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
 }
 
-fn default_thumbnail_width() -> u32 {
-    320
-}
-fn default_thumbnail_height() -> u32 {
-    180
-}
-fn default_thumbnail_fps() -> u32 {
-    1
-}
-fn default_thumbnail_bitrate_kbps() -> u32 {
-    50
-}
+/// The local media path a dual-encode drone publishes its second output on.
+pub const GRID_PATH: &str = "grid";
 
-/// Geometry, frame rate and bitrate the encoder runs at. Also the shape of the
-/// `video.camera.thumbnail:` config block (the Python `CameraThumbnailProfile`),
-/// whose defaults these are: what a drone streams while another one holds the
-/// operator's attention.
+/// The role `video-streams.json` lists that path under. It is the primary
+/// camera again, so a surface that lists cameras leaves it out.
+pub const ROLE_GRID: &str = "grid";
+
+/// Geometry, frame rate and bitrate an encoder output runs at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub struct EncoderSettings {
-    #[serde(default = "default_thumbnail_width")]
     pub width: u32,
-    #[serde(default = "default_thumbnail_height")]
     pub height: u32,
-    #[serde(default = "default_thumbnail_fps")]
     pub fps: u32,
-    #[serde(default = "default_thumbnail_bitrate_kbps")]
     pub bitrate_kbps: u32,
 }
 
-impl Default for EncoderSettings {
-    fn default() -> Self {
-        Self {
-            width: default_thumbnail_width(),
-            height: default_thumbnail_height(),
-            fps: default_thumbnail_fps(),
-            bitrate_kbps: default_thumbnail_bitrate_kbps(),
-        }
-    }
-}
-
-/// The full encoder attention state, as published on the sidecar and returned
-/// by every command-socket op.
+/// The full encoder state, as published on the sidecar and returned by every
+/// command-socket op.
+///
+/// `width`, `height`, `fps` and `bitrate_kbps` are what the output at `tier`
+/// really runs: on a dual-encode drone that is the `main` output while the tier
+/// is `main`, and the `grid` output otherwise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EncoderState {
-    /// The effective profile: hero while any lease is live, else the base.
-    pub profile: VideoProfile,
+    /// The effective tier: the highest live lease, else the base, and never
+    /// below what an attached vision engine needs.
+    pub tier: VideoTier,
+    /// What the drone runs with no lease live: the boot tier or the last plain
+    /// set.
+    pub base_tier: VideoTier,
+    /// Two encodes run side by side: `main` always, and the tier moves the
+    /// second output (the `grid` media path) only.
+    pub dual: bool,
     /// The adaptive ladder's clamp, or `None` when unclamped. `ados-radio`
     /// self-heals off this field, so it must always be present in the sidecar
     /// (JSON `null` when clear).
@@ -119,7 +136,13 @@ pub struct EncoderState {
     /// a value the encoder never received.
     #[serde(default)]
     pub ceiling_deferred: bool,
-    /// Encoder-only respawns since `ados-video` started. A climbing counter is
+    /// What the long-range radio carries: `thumb` too when only a keyframe
+    /// every other second of a larger stream is sent. `None` on a drone that sends no video
+    /// over the radio.
+    #[serde(default)]
+    pub radio_tier: Option<VideoTier>,
+    /// Respawns of the `main` output's encoder alone since `ados-video` started.
+    /// A tier change on a dual-encode drone never moves it. A climbing counter is
     /// the visible form of a respawn storm: every respawn costs a fresh
     /// SPS/PPS, a decoder reset and a black frame, so an oscillating adaptive
     /// ladder is diagnosable from this sidecar instead of from an operator
@@ -127,30 +150,41 @@ pub struct EncoderState {
     /// equivalent counter.
     #[serde(default)]
     pub encoder_respawns: u64,
-    /// The profile the node runs with no lease live: the boot profile or the
-    /// last plain set. `None` only in a sidecar written before leases existed.
-    #[serde(default)]
-    pub base_profile: Option<VideoProfile>,
-    /// The live hero leases. `expires_in_s` is `None` for an internal lease
-    /// with no expiry (the attached vision engine).
+    /// The live leases. `expires_in_s` is `None` for an internal lease with no
+    /// expiry (the attached vision engine).
     #[serde(default)]
     pub leases: Vec<LeaseView>,
 }
 
 impl EncoderState {
-    pub fn new(profile: VideoProfile, ceiling_kbps: Option<u32>, s: EncoderSettings) -> Self {
+    /// The state of a single-encoder drone at `tier` with no lease live.
+    pub fn new(tier: VideoTier, ceiling_kbps: Option<u32>, s: EncoderSettings) -> Self {
         Self {
-            profile,
+            tier,
+            base_tier: tier,
+            dual: false,
             ceiling_kbps,
             width: s.width,
             height: s.height,
             fps: s.fps,
             bitrate_kbps: s.bitrate_kbps,
             ceiling_deferred: false,
+            radio_tier: None,
             encoder_respawns: 0,
-            base_profile: Some(profile),
             leases: Vec::new(),
         }
+    }
+
+    /// Mark the drone as running two encodes.
+    pub fn with_dual(mut self, dual: bool) -> Self {
+        self.dual = dual;
+        self
+    }
+
+    /// Say what the radio carries.
+    pub fn with_radio_tier(mut self, tier: Option<VideoTier>) -> Self {
+        self.radio_tier = tier;
+        self
     }
 
     /// Mark the accepted ceiling as held back from the encoder.
@@ -196,6 +230,11 @@ pub const VISION_LEASE_HOLDER: &str = "vision";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LeaseView {
     pub holder: String,
+    /// The claim is on what the long-range radio carries, not on what is pulled
+    /// over the network.
+    #[serde(default)]
+    pub radio: bool,
+    pub tier: VideoTier,
     /// Seconds until the lease ends, or `None` for a lease with no expiry.
     pub expires_in_s: Option<f64>,
 }
@@ -220,9 +259,9 @@ fn holder_byte_ok(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-')
 }
 
-/// Whether `lease_s` is inside the accepted `LEASE_MIN_S..=LEASE_MAX_S` range.
-pub fn lease_seconds_in_range(lease_s: u64) -> bool {
-    (LEASE_MIN_S..=LEASE_MAX_S).contains(&lease_s)
+/// Whether `ttl_s` is inside the accepted `LEASE_MIN_S..=LEASE_MAX_S` range.
+pub fn lease_seconds_in_range(ttl_s: u64) -> bool {
+    (LEASE_MIN_S..=LEASE_MAX_S).contains(&ttl_s)
 }
 
 /// How long a set waits for the orchestrator's acknowledgement. Comfortably
@@ -235,45 +274,54 @@ pub const APPLY_TIMEOUT: Duration = Duration::from_secs(8);
 /// the caller instead of being pre-empted by the client's clock.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Select the drone's base attention profile. The canonical socket path.
-pub async fn set_profile(profile: VideoProfile) -> anyhow::Result<EncoderState> {
-    set_profile_at(&paths::video_encoder_sock(), profile).await
+/// Select the drone's base tier. The canonical socket path.
+pub async fn set_tier(tier: VideoTier) -> anyhow::Result<EncoderState> {
+    set_tier_at(&paths::video_encoder_sock(), tier).await
 }
 
-/// [`set_profile`] against an explicit socket path (tests, alternate run dirs).
-pub async fn set_profile_at(sock: &Path, profile: VideoProfile) -> anyhow::Result<EncoderState> {
+/// [`set_tier`] against an explicit socket path (tests, alternate run dirs).
+pub async fn set_tier_at(sock: &Path, tier: VideoTier) -> anyhow::Result<EncoderState> {
     request(
         sock,
-        &EncoderCommand::ProfileSet {
-            profile: Some(profile.as_str().to_string()),
+        &EncoderCommand::TierSet {
+            tier: Some(tier.as_str().to_string()),
         },
     )
     .await
 }
 
-/// Create or renew `holder`'s hero lease for `lease_secs` seconds. The
-/// canonical socket path.
-pub async fn set_lease(holder: &str, lease_secs: u64) -> anyhow::Result<EncoderState> {
-    set_lease_at(&paths::video_encoder_sock(), holder, lease_secs).await
+/// Create or renew `holder`'s lease on `tier` for `ttl_s` seconds, on what the
+/// radio carries when `radio` is set. The canonical socket path.
+pub async fn set_lease(
+    holder: &str,
+    tier: VideoTier,
+    ttl_s: u64,
+    radio: bool,
+) -> anyhow::Result<EncoderState> {
+    set_lease_at(&paths::video_encoder_sock(), holder, tier, ttl_s, radio).await
 }
 
 /// [`set_lease`] against an explicit socket path.
 pub async fn set_lease_at(
     sock: &Path,
     holder: &str,
-    lease_secs: u64,
+    tier: VideoTier,
+    ttl_s: u64,
+    radio: bool,
 ) -> anyhow::Result<EncoderState> {
     request(
         sock,
         &EncoderCommand::LeaseSet {
             holder: Some(holder.to_string()),
-            lease_s: Some(lease_secs),
+            tier: Some(tier.as_str().to_string()),
+            ttl_s: Some(ttl_s),
+            radio: Some(radio),
         },
     )
     .await
 }
 
-/// Release `holder`'s hero lease (a no-op for an unknown holder). The
+/// Release `holder`'s lease (a no-op for an unknown holder). The
 /// canonical socket path.
 pub async fn release_lease(holder: &str) -> anyhow::Result<EncoderState> {
     release_lease_at(&paths::video_encoder_sock(), holder).await
@@ -291,7 +339,7 @@ pub async fn release_lease_at(sock: &Path, holder: &str) -> anyhow::Result<Encod
 }
 
 /// Apply the adaptive ladder's bitrate clamp (`None` clears it). This only ever
-/// reduces the bitrate below the active profile's nominal value.
+/// reduces the bitrate below the active tier's nominal value.
 pub async fn set_bitrate_ceiling(kbps: Option<u32>) -> anyhow::Result<EncoderState> {
     set_bitrate_ceiling_at(&paths::video_encoder_sock(), kbps).await
 }
@@ -343,19 +391,19 @@ async fn roundtrip(sock: &Path, body: &EncoderCommand) -> anyhow::Result<Value> 
     Ok(serde_json::from_str(&resp)?)
 }
 
-/// The published attention state, or `None` when `ados-video` has not stamped
+/// The published encoder state, or `None` when `ados-video` has not stamped
 /// it (the service is down, or this node runs no pipeline).
 ///
 /// Non-fatal by construction and never touches the socket: this is the poll
 /// path for the adaptive ladder's self-heal check and for the state-snapshot
-/// builder that feeds the swarm beacon's hero bit.
+/// builder that feeds the swarm beacon's full-video bit.
 pub fn read_state() -> Option<EncoderState> {
-    read_state_from(&paths::video_profile_json())
+    read_state_from(&paths::video_tier_json())
 }
 
 /// [`read_state`] against an explicit sidecar path.
 pub fn read_state_from(path: &Path) -> Option<EncoderState> {
-    ados_protocol::sidecar::read_fresh_from(path, "video-profile", std::time::SystemTime::now())
+    ados_protocol::sidecar::read_fresh_from(path, "video-tier", std::time::SystemTime::now())
         .fresh()
 }
 
@@ -364,23 +412,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profile_wire_strings_round_trip_and_reject_typos() {
-        for p in [VideoProfile::Hero, VideoProfile::Thumbnail] {
-            assert_eq!(VideoProfile::parse(p.as_str()), Some(p));
+    fn tier_wire_strings_round_trip_and_reject_typos() {
+        for t in VideoTier::ALL {
+            assert_eq!(VideoTier::parse(t.as_str()), Some(t));
         }
-        assert_eq!(VideoProfile::parse("Hero"), None);
-        assert_eq!(VideoProfile::parse("thumb"), None);
-        assert_eq!(VideoProfile::parse(""), None);
-    }
-
-    #[test]
-    fn a_sidecar_without_the_lease_fields_still_parses() {
-        let old = r#"{"profile":"hero","ceiling_kbps":null,"width":1280,"height":720,
-            "fps":30,"bitrate_kbps":4000}"#;
-        let st: EncoderState = serde_json::from_str(old).unwrap();
-        assert_eq!(st.profile, VideoProfile::Hero);
-        assert_eq!(st.base_profile, None);
-        assert!(st.leases.is_empty());
+        for typo in ["Main", "thumbnail", "full", ""] {
+            assert_eq!(VideoTier::parse(typo), None, "{typo}");
+        }
+        assert!(VideoTier::Thumb < VideoTier::Low);
+        assert!(VideoTier::Low < VideoTier::Grid);
+        assert!(VideoTier::Grid < VideoTier::Main);
     }
 
     #[test]

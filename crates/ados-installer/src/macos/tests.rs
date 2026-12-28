@@ -1,5 +1,5 @@
 use super::health::parse_daemon_state;
-use super::identity::{mint_device_id, workstation_config_yaml};
+use super::identity::workstation_config_yaml;
 use std::path::Path;
 
 use super::*;
@@ -250,13 +250,6 @@ fn plugin_agents_are_found_by_label_and_never_confused_with_the_host() {
         ]
     );
     assert!(plugin_agent_labels(&dir.path().join("absent")).is_empty());
-}
-
-#[test]
-fn mint_device_id_is_12_hex() {
-    let id = mint_device_id();
-    assert_eq!(id.len(), 12);
-    assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
 }
 
 #[test]

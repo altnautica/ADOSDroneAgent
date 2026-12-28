@@ -8,6 +8,7 @@ use super::*;
 const OK_CTX: TakeContext = TakeContext {
     bind_active: false,
     direct_role: true,
+    several_groups: false,
 };
 
 fn new_uplink(dir: &tempfile::TempDir) -> Arc<Uplink> {
@@ -29,7 +30,7 @@ fn take_req(id: &str, key: &str) -> TakeRequest {
 fn fake_generation(u: &Arc<Uplink>, switch: Duration, stopping: Arc<AtomicBool>) {
     let mut asks = u.attach_generation();
     let first = asks.first();
-    u.report_applied(first.version, first.transmit);
+    u.report_applied(asks.id(), first.version, first.transmit);
     let u = u.clone();
     tokio::spawn(async move {
         while let Some(ask) = asks.next().await {
@@ -37,7 +38,7 @@ fn fake_generation(u: &Arc<Uplink>, switch: Duration, stopping: Arc<AtomicBool>)
                 stopping.store(true, Ordering::SeqCst);
             }
             tokio::time::sleep(switch).await;
-            u.report_applied(ask.version, ask.transmit);
+            u.report_applied(asks.id(), ask.version, ask.transmit);
             stopping.store(false, Ordering::SeqCst);
         }
     });
@@ -114,14 +115,14 @@ async fn a_take_while_the_generation_starts_its_transmitters_waits_for_their_sto
         // Spawning both transmitters takes a moment.
         tokio::time::sleep(Duration::from_millis(50)).await;
         gen_log.lock().unwrap().push("started");
-        gen_uplink.report_applied(first.version, first.transmit);
+        gen_uplink.report_applied(asks.id(), first.version, first.transmit);
         while let Some(ask) = asks.next().await {
             tokio::time::sleep(Duration::from_millis(50)).await;
             gen_log
                 .lock()
                 .unwrap()
                 .push(if ask.transmit { "started" } else { "stopped" });
-            gen_uplink.report_applied(ask.version, ask.transmit);
+            gen_uplink.report_applied(asks.id(), ask.version, ask.transmit);
         }
     });
     let reply = ops::take(u, take_req("a1b2c3d4e5f6", "KEY-1"), OK_CTX).await;
@@ -145,7 +146,7 @@ async fn a_take_whose_transmitters_never_stop_is_refused_and_the_box_keeps_trans
     let u = &new_uplink(&dir);
     // A generation that reports its pair up and never answers again.
     let asks = u.attach_generation();
-    u.report_applied(asks.first().version, true);
+    u.report_applied(asks.id(), asks.first().version, true);
     let reply = ops::take(u, take_req("a1b2", "K"), OK_CTX).await;
     assert_eq!(reply["error"], json!("E_TX_STOP_FAILED"));
     assert_eq!(u.state(), UplinkState::Transmitting);
@@ -158,13 +159,21 @@ async fn the_refusals_each_say_why_in_one_sentence() {
     let u = &new_uplink(&dir);
     let bind = TakeContext {
         bind_active: true,
-        direct_role: true,
+        ..OK_CTX
     };
     let mesh = TakeContext {
-        bind_active: false,
         direct_role: false,
+        ..OK_CTX
     };
-    for (ctx, code) in [(bind, "E_BIND_ACTIVE"), (mesh, "E_NOT_DIRECT")] {
+    let groups = TakeContext {
+        several_groups: true,
+        ..OK_CTX
+    };
+    for (ctx, code) in [
+        (bind, "E_BIND_ACTIVE"),
+        (mesh, "E_NOT_DIRECT"),
+        (groups, "E_RADIO_GROUPS"),
+    ] {
         let r = ops::take(u, take_req("a1b2", "K"), ctx).await;
         assert_eq!(r["ok"], json!(false));
         assert_eq!(r["error"], json!(code));
@@ -289,4 +298,29 @@ fn the_watcher_hears_grounds_and_hop_acks_and_nothing_unsigned() {
     );
     assert_eq!(classify(&ack, &key), GroundFrame::HopAck);
     assert_eq!(classify(b"noise", &key), GroundFrame::Unverified);
+}
+
+/// Two radio groups run two generations: a stop holds only once both stopped,
+/// and one that ends takes nothing of the other's with it.
+#[tokio::test(start_paused = true)]
+async fn a_stop_waits_for_the_transmitters_of_every_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let u = new_uplink(&dir);
+    let (g1, g2) = (u.attach_generation(), u.attach_generation());
+    u.report_applied(g1.id(), g1.first().version, true);
+    assert!(!u.transmitters_up());
+    u.report_applied(g2.id(), g2.first().version, true);
+    assert!(u.transmitters_up());
+
+    let stop = {
+        let u = u.clone();
+        tokio::spawn(async move { u.stop_transmitters(Duration::from_secs(5)).await })
+    };
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let asked = u.tx.borrow().ask.version;
+    u.report_applied(g1.id(), asked, false);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!stop.is_finished(), "the second group still transmits");
+    u.detach_generation(g2.id());
+    assert!(stop.await.unwrap());
 }

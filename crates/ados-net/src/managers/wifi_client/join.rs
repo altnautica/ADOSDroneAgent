@@ -1,4 +1,4 @@
-//! Joining and leaving a network, with AP hand-off and restore.
+//! Joining and leaving a network, taking a radio from the hotspot when needed.
 
 use super::*;
 use crate::nmcli;
@@ -6,10 +6,11 @@ use serde_json::{json, Value};
 use tracing::info;
 
 impl WifiClientManager {
-    /// Join a WiFi network, coordinating the station radio with hostapd.
+    /// Join a WiFi network, taking the station radio from the hotspot when it is
+    /// serving on it and the caller forces it.
     ///
     /// Every refusal names the interface it is talking about. The station is
-    /// resolved by driver, not by name, so an operator reading `station_locked`
+    /// resolved by what the radio is, not by name, so an operator reading `station_locked`
     /// cannot otherwise tell which radio is held.
     pub async fn join(&mut self, ssid: &str, passphrase: Option<&str>, force: bool) -> Value {
         if ssid.is_empty() {
@@ -19,7 +20,7 @@ impl WifiClientManager {
             return json!({
                 "joined": false,
                 "error": "no_station_interface",
-                "hint": "No onboard WiFi interface was found",
+                "hint": "No WiFi interface that can join a network was found",
                 "interface": null,
                 "ip": null,
                 "gateway": null,
@@ -36,19 +37,17 @@ impl WifiClientManager {
             });
         }
 
-        let ap_active = self.is_hostapd_active().await;
-        if ap_active && !force {
+        if !force && self.is_hosting(&iface).await {
             return json!({
                 "joined": false,
                 "error": "station_busy_ap_active",
-                "hint": "Stop AP first or force",
+                "hint": "The hotspot runs on this radio. Stop it first or force",
                 "interface": iface,
                 "ip": null,
                 "gateway": null,
             });
         }
 
-        let fresh_lock = !self.holds_lock();
         if !self.acquire_lock(&iface) {
             return json!({
                 "joined": false,
@@ -59,17 +58,12 @@ impl WifiClientManager {
             });
         }
 
-        // Record whether the AP was up so leave() (or a failed join) restores
-        // it. A rejoin while already holding the station keeps the record of
-        // the first join: hostapd is down now because that join stopped it.
-        if fresh_lock || ap_active {
-            self.write_ap_flag(ap_active);
-        }
-        if ap_active {
-            info!(ssid = ssid, "stopping_hostapd_for_client");
-            self.runner
-                .run(&["systemctl", "stop", HOSTAPD_UNIT], SYSTEMCTL_TIMEOUT)
-                .await;
+        // Claimed before it is released, or the hotspot's loop would take the
+        // radio straight back.
+        self.claim_radio(&iface);
+        if (self.hosting)(&iface).is_some() {
+            info!(ssid = ssid, interface = %iface, "taking_hotspot_radio_for_client");
+            hostapd::release_radio(self.runner.as_ref(), &iface).await;
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
 
@@ -104,8 +98,7 @@ impl WifiClientManager {
         };
         if !out.ok() {
             warn!(ssid = ssid, "wifi_join_failed");
-            // Restore the AP if a join took it, then release the lock.
-            self.restore_ap_if_taken().await;
+            self.unclaim_radio();
             self.release_lock();
             return json!({
                 "joined": false,
@@ -206,25 +199,13 @@ impl WifiClientManager {
         }
     }
 
-    /// Start hostapd again when a join recorded that it was up, and clear the
-    /// record.
-    async fn restore_ap_if_taken(&self) {
-        if self.read_ap_flag() {
-            info!("restoring_hostapd_after_client");
-            self.runner
-                .run(&["systemctl", "start", HOSTAPD_UNIT], SYSTEMCTL_TIMEOUT)
-                .await;
-        }
-        self.clear_ap_flag();
-    }
-
-    /// Disconnect the current WiFi client connection, restore the AP if it was
-    /// ours, and release the station lock. The AP is restored even when no
-    /// client link is active any more (the joined network went away), so the
-    /// node is never left with neither uplink nor its AP.
+    /// Disconnect the current WiFi client connection, give the radio back and
+    /// release the station lock. The radio goes back even when no client link is
+    /// active any more (the joined network went away), so a node with one radio
+    /// is never left with neither uplink nor hotspot.
     ///
     /// `Err` when the link would not come down: the station is still joined, so
-    /// it keeps the lock and the AP record for the next attempt.
+    /// it keeps the lock and the radio for the next attempt.
     pub async fn leave(&mut self) -> Result<Value, String> {
         let st = self.status().await;
         let prev_ssid = st.get("ssid").and_then(|v| v.as_str()).map(str::to_string);
@@ -251,7 +232,7 @@ impl WifiClientManager {
             }
         }
 
-        self.restore_ap_if_taken().await;
+        self.unclaim_radio();
         self.release_lock();
 
         Ok(json!({"left": prev_ssid.is_some(), "previous_ssid": prev_ssid}))

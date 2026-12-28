@@ -36,6 +36,9 @@ fn shm_dir() -> PathBuf {
 #[derive(Debug, Clone)]
 pub struct FeedSpec {
     pub camera_id: String,
+    /// The media path this feed's encoder publishes when it is not the camera's
+    /// own (see [`super::split_feed`]).
+    pub output: Option<String>,
     pub format: FrameFormat,
     pub width: u32,
     pub height: u32,
@@ -46,15 +49,17 @@ pub struct FeedSpec {
 }
 
 impl FeedSpec {
-    /// The spec for `camera_id` at the default run-dir endpoints.
-    pub fn new(camera_id: &str, format: FrameFormat, width: u32, height: u32, fps: u32) -> Self {
+    /// The spec for the feed `feed_id` at the default run-dir endpoints.
+    pub fn new(feed_id: &str, format: FrameFormat, width: u32, height: u32, fps: u32) -> Self {
+        let (camera_id, output) = super::split_feed(feed_id);
         Self {
             camera_id: camera_id.to_string(),
+            output: output.map(str::to_string),
             format,
             width,
             height,
             fps,
-            fifo: super::fifo_path(camera_id),
+            fifo: super::fifo_path(feed_id),
             frames_socket: super::frames_socket_path(),
             shm_dir: shm_dir(),
         }
@@ -186,6 +191,7 @@ impl FramebusFeed {
         let s = &self.shared;
         FeedStats {
             camera_id: self.spec.camera_id.clone(),
+            output: self.spec.output.clone(),
             frames_written: s.written.load(Ordering::Relaxed),
             frames_skipped: s.skipped.load(Ordering::Relaxed),
             seqlock_misses: s.seqlock_misses.load(Ordering::Relaxed),

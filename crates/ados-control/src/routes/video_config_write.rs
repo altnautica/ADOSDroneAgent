@@ -14,7 +14,7 @@
 //! socket (`wfb-cmd.sock`), which applies them to the running transmitter. A knob
 //! the radio applied is persisted to `video.wfb` in the agent config so it
 //! survives a restart; a knob it did not apply is never persisted. The encoder
-//! takes its bitrate from the attention profile and the adaptive controller, so
+//! takes its bitrate from the video tier and the adaptive controller, so
 //! `bitrate_kbps` is refused with a warning rather than pretended.
 //!
 //! Warnings: `bitrate_not_settable_on_this_surface`; `<op>_failed` when the radio

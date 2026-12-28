@@ -1,12 +1,13 @@
 //! Frame classification and the byte budget that sheds bulk first.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use ados_protocol::mavlink::msg_id;
 
 use super::{
-    Priority, RateShaper, ShaperConfig, CRITICAL_MESSAGE_IDS, DEFAULT_BUDGET_BYTES_PER_SEC,
-    DEFAULT_BULK_RESERVE_BYTES, DEFAULT_BURST_BYTES,
+    Priority, RateShaper, ShaperConfig, SharedShaper, CRITICAL_MESSAGE_IDS,
+    DEFAULT_BUDGET_BYTES_PER_SEC, DEFAULT_BULK_RESERVE_BYTES, DEFAULT_BURST_BYTES,
 };
 
 /// Classify a frame for shedding by its header message id, so a message this
@@ -34,6 +35,16 @@ impl RateShaper {
     /// A shaper starting with a full bucket, as of now.
     pub fn new(cfg: ShaperConfig) -> Self {
         Self::starting_at(cfg, Instant::now())
+    }
+
+    /// A shaper starting with a full bucket, for every sender on one lane.
+    pub fn shared(cfg: ShaperConfig) -> SharedShaper {
+        Arc::new(Mutex::new(Self::new(cfg)))
+    }
+
+    /// The bounds in force.
+    pub fn config(&self) -> ShaperConfig {
+        self.cfg
     }
 
     /// A shaper starting with a full bucket at an explicit instant, so a test
@@ -76,6 +87,7 @@ impl RateShaper {
         let floor = match priority {
             Priority::Critical => 0.0,
             Priority::Bulk => self.cfg.bulk_reserve_bytes,
+            Priority::Overlay => (self.cfg.bulk_reserve_bytes + self.cfg.burst_bytes) / 2.0,
         };
         let cost = cost as f64;
         if self.tokens - cost >= floor {
@@ -85,4 +97,12 @@ impl RateShaper {
             false
         }
     }
+}
+
+/// [`RateShaper::admit`] on a shared budget, as of now.
+pub fn admit(shaper: &SharedShaper, cost: usize, priority: Priority) -> bool {
+    shaper
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .admit(Instant::now(), cost, priority)
 }

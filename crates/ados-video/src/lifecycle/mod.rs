@@ -31,22 +31,24 @@ use crate::tap;
 use crate::tap::{spawn_vision_tap, ENGINE_IDLE_STOP};
 #[cfg(unix)]
 use crate::tap_lazy::{run_lazy_vision_tap, TapGeometry, TapLegState};
-use crate::wfb_tee::{drain_wfb_tee_stderr, orphan_pattern, spawn_wfb_tee, ProgressTracker};
+use crate::wfb_tee::progress::{drain_wfb_tee_stderr, ProgressTracker};
+use crate::wfb_tee::{orphan_pattern, spawn_wfb_tee};
 
 mod leaves;
 mod primary;
+mod second_output;
 mod secondary;
 mod startup;
 
-/// The primary encoder exactly as it will run: one command, or the encode and
+/// An encoder exactly as it will run: one command, or the encode and
 /// publish stages of an SEI split with the in-process injector between them.
 #[derive(Debug, Clone)]
-pub(crate) enum PrimaryCommand {
+pub(crate) enum EncoderCommandLine {
     Single(Vec<String>),
     Sei(SeiSplit),
 }
 
-impl PrimaryCommand {
+impl EncoderCommandLine {
     /// Every token of the pipeline, for reading facts off it (the encoder
     /// label, whether it emits the radio RTP).
     pub(crate) fn tokens(&self) -> Vec<String> {
@@ -56,17 +58,17 @@ impl PrimaryCommand {
         }
     }
 
-    /// Spawn it as one process group.
-    fn spawn(&self) -> std::io::Result<ManagedProcess> {
+    /// Spawn it as one process group named `label`.
+    fn spawn(&self, label: &str) -> std::io::Result<ManagedProcess> {
         match self {
             Self::Single(cmd) => {
                 let (program, args) = cmd
                     .split_first()
                     .ok_or_else(|| std::io::Error::other("empty encoder command"))?;
-                ManagedProcess::spawn("encoder", program, args)
+                ManagedProcess::spawn(label, program, args)
             }
             Self::Sei(split) => {
-                ManagedProcess::spawn_sei_pipeline("encoder", &split.encode, &split.publish)
+                ManagedProcess::spawn_sei_pipeline(label, &split.encode, &split.publish)
             }
         }
     }

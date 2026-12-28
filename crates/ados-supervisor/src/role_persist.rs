@@ -1,8 +1,9 @@
-//! The supervisor loop's handling of a `set_role` request: run the transition,
-//! then persist `ground_station.role` so the configured role matches the role
-//! the node now runs and a reboot restores it.
+//! The supervisor's config writes ([`put_config`]), and the loop's handling of a
+//! `set_role` request: run the transition, then persist `ground_station.role` so
+//! the configured role matches the role the node now runs and a reboot restores
+//! it.
 //!
-//! The config write goes through the control plane (`PUT /api/config` on its
+//! A config write goes through the control plane (`PUT /api/config` on its
 //! Unix socket, which the control plane treats as an on-box caller), the one
 //! writer of `config.yaml`, rather than a second YAML writer here.
 
@@ -23,10 +24,10 @@ const PERSIST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Cap on the response bytes read back; only the status line matters.
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 
-/// `PUT /api/config {"key":"ground_station.role","value":role}` over the
+/// Set `key` to `value` in the node's config: `PUT /api/config` over the
 /// control socket at `sock`. `Ok` only on a 2xx answer.
-pub async fn persist_configured_role(sock: &Path, role: &str) -> Result<(), String> {
-    let body = serde_json::json!({"key": "ground_station.role", "value": role}).to_string();
+pub async fn put_config(sock: &Path, key: &str, value: serde_json::Value) -> Result<(), String> {
+    let body = serde_json::json!({"key": key, "value": value}).to_string();
     let request = format!(
         "PUT /api/config HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -73,7 +74,7 @@ impl Supervisor {
         let outcome = self.apply_role(&req.target, &req.reason).await;
         if let Ok(result) = &outcome {
             let sock = self.config().run_dir.join(CONTROL_SOCK_NAME);
-            match persist_configured_role(&sock, &result.role).await {
+            match put_config(&sock, "ground_station.role", result.role.as_str().into()).await {
                 Ok(()) => tracing::info!(role = %result.role, "role_config_persisted"),
                 Err(e) => {
                     tracing::warn!(role = %result.role, error = %e, "role_config_persist_failed")

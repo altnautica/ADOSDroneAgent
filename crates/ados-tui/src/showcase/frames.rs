@@ -12,7 +12,7 @@ use tui_input::Input;
 
 use super::export::{HEIGHT, WIDTH};
 use super::fixtures::{self as fx, base, land, put, LAN_IP};
-use super::pages;
+use super::{fleet_doc, pages};
 use crate::app::{App, Tab};
 use crate::args::Target;
 use crate::model::ProfileRoutes;
@@ -23,7 +23,7 @@ use crate::ui::logs::Mode;
 use crate::worker::{Purpose, Reply, Route};
 
 /// Every frame, in replay order.
-pub(super) const NAMES: [&str; 18] = [
+pub(super) const NAMES: [&str; 19] = [
     "overview",
     "vehicle",
     "link",
@@ -42,6 +42,7 @@ pub(super) const NAMES: [&str; 18] = [
     "theme-light",
     "theme-nvg",
     "ground",
+    "fleet",
 ];
 
 fn key(app: &mut App, code: KeyCode) {
@@ -108,6 +109,7 @@ pub(super) fn build(name: &str) -> Buffer {
         "theme-light" => base("drone", ThemeId::BrandLight),
         "theme-nvg" => base("drone", ThemeId::Nvg),
         "ground" => ground(),
+        "fleet" => fleet(),
         other => panic!("unknown showcase frame {other}"),
     };
     draw(&mut app)
@@ -277,5 +279,15 @@ fn ground() -> App {
     for (id, v) in pages::ground() {
         put(&mut app, id, v);
     }
+    app
+}
+
+/// The ground station with a full fleet, the second drone selected.
+fn fleet() -> App {
+    let mut app = base("ground_station", ThemeId::Amber);
+    typed(&mut app, "0");
+    land(&mut app, ResourceId::FleetMembers, fleet_doc::members(24));
+    land(&mut app, ResourceId::FleetInvite, fleet_doc::invite());
+    typed(&mut app, "j");
     app
 }

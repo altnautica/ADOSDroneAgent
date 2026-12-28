@@ -25,9 +25,10 @@
 //! apart), so a writer that holds it briefly never costs the migration.
 //!
 //! The run's transaction already holds a copy of the config as it was, so a
-//! failed install restores it (see [`crate::rollback`]). An explicit `--profile` then points
-//! `agent.profile` at the install's profile ([`profile`]), whether or not the
-//! migration itself succeeds. After migrating, the profile's injector
+//! failed install restores it (see [`crate::rollback`]). An explicit `--profile` first points
+//! `agent.profile` at the install's profile ([`profile`]), and the keys whose
+//! shape changed are rewritten ([`retired_keys`]), whether or not the
+//! migration itself then succeeds. After migrating, the profile's injector
 //! arbitration policy is applied ([`arbitration`]): a drone has a single
 //! injector and drops `mavlink.injector_arbitration: true`; a ground station
 //! gains it when absent. The retired `video.cameras` / `vision.cameras` lists
@@ -36,6 +37,7 @@
 mod arbitration;
 mod cameras;
 mod profile;
+mod retired_keys;
 
 use std::path::Path;
 use std::time::Duration;
@@ -144,6 +146,9 @@ impl Step for ConfigMigrate {
             if let Err(e) = profile::apply(config, &ctx.profile) {
                 return StepOutcome::Failed(format!("agent profile: {e}"));
             }
+        }
+        if let Err(e) = retired_keys::apply(config) {
+            return StepOutcome::Failed(format!("config key migration: {e}"));
         }
 
         let res = run_with_lock_wait(

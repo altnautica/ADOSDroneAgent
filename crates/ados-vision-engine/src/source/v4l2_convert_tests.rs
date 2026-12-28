@@ -399,9 +399,7 @@ fn frames_that_never_decode_end_the_capture_with_a_decode_error_not_silence() {
 }
 
 #[test]
-fn range_conversions_hit_their_endpoints() {
-    assert_eq!(pixels::rgb_from_limited(16, 128, 128), [0, 0, 0]);
-    assert_eq!(pixels::rgb_from_limited(235, 128, 128), [255, 255, 255]);
+fn gray_range_conversion_hits_its_endpoints() {
     assert_eq!(
         (
             pixels::gray_from_limited(16),
@@ -409,9 +407,4 @@ fn range_conversions_hit_their_endpoints() {
         ),
         (0, 255)
     );
-    assert_eq!(
-        (pixels::luma_to_limited(0), pixels::luma_to_limited(255)),
-        (16, 235)
-    );
-    assert_eq!([0, 128, 255].map(pixels::chroma_to_limited), [16, 128, 240]);
 }

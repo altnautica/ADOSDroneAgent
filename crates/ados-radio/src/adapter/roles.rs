@@ -32,7 +32,8 @@ impl ResolvedAdapter {
 ///
 /// With explicit entries: each adapter takes the role and antenna of the first
 /// entry whose matcher names it (MAC case-insensitive, or USB path); an
-/// adapter no entry names receives (`rx`).
+/// adapter no entry names receives (`rx`). Which radio group it is on is
+/// [`super::GroupPlanner`]'s to say.
 pub fn resolve_roles(
     adapters: &[DetectedAdapter],
     cfg: &RadioAdaptersConfig,
@@ -232,6 +233,7 @@ mod tests {
                     },
                     role: Rxtx,
                     antenna: Some("omni-5.8".into()),
+                    group: None,
                 },
                 AdapterEntry {
                     matcher: AdapterMatch {
@@ -240,8 +242,10 @@ mod tests {
                     },
                     role: Mesh,
                     antenna: Some("dipole-2.4".into()),
+                    group: None,
                 },
             ],
+            ..Default::default()
         };
         let r = resolve_roles(&four(), &cfg, false);
         assert_eq!(roles(&r), vec![Mesh, Rx, Rxtx, Rx]);

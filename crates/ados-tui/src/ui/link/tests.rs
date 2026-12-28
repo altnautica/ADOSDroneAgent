@@ -94,7 +94,7 @@ fn ground_station_shows_adapter_deltas_receiver_and_mesh() {
     let mut app = app_for("ground_station");
     let gs = |packets: u64| {
         json!({"state": "connected", "interface": "wlan1", "profile": "ground_station",
-               "adapters": [{"iface": "wlan1", "role": "rxtx", "rssi_dbm": [-50, -52],
+               "adapters": [{"iface": "wlan1", "role": "rxtx", "group": "g2", "rssi_dbm": [-50, -52],
                              "packets": packets, "lost": 3, "fec_rec": null}]})
     };
     land(&mut app, ResourceId::Wfb, gs(1000));
@@ -125,6 +125,7 @@ fn ground_station_shows_adapter_deltas_receiver_and_mesh() {
     let text = draw(&mut app, 120, 40);
     for want in [
         "Adapters",
+        "rxtx  g2",
         "-50/-52",
         "+250",
         "+60",

@@ -4,7 +4,7 @@ use ados_link_model::swarm_feed::{
     empty_payload, normalise_payload, COUNTER_KEYS, NEIGHBOR_KEYS, PAYLOAD_KEYS, SLOT_KEYS,
 };
 use ados_swarm::ModePrecedence;
-use ados_swarm::{STATUS_ARMED, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO};
+use ados_swarm::{STATUS_ARMED, STATUS_FULL_VIDEO, STATUS_GPS_OK, STATUS_GUIDED};
 use serde_json::{json, Map};
 use std::time::Duration;
 
@@ -82,7 +82,7 @@ fn the_payload_matches_the_published_contract_value_for_value() {
                 "guided": true,
                 "emergency": false,
                 "gps_ok": true,
-                "hero": false,
+                "full_video": false,
                 "mode_precedence": "hold",
                 "behaviour": "formation",
                 "table_hash": 77,
@@ -291,15 +291,15 @@ fn each_status_bit_surfaces_as_its_own_boolean() {
         );
         neighbors_payload(1, &table, &BTreeMap::new(), t0)["neighbors"][0].clone()
     };
-    let hero = row_for(STATUS_HERO);
-    assert_eq!(hero["hero"], json!(true));
-    assert_eq!(hero["armed"], json!(false));
-    assert_eq!(hero["guided"], json!(false));
-    assert_eq!(hero["gps_ok"], json!(false));
-    assert_eq!(hero["emergency"], json!(false));
+    let full = row_for(STATUS_FULL_VIDEO);
+    assert_eq!(full["full_video"], json!(true));
+    assert_eq!(full["armed"], json!(false));
+    assert_eq!(full["guided"], json!(false));
+    assert_eq!(full["gps_ok"], json!(false));
+    assert_eq!(full["emergency"], json!(false));
     let armed = row_for(STATUS_ARMED);
     assert_eq!(armed["armed"], json!(true));
-    assert_eq!(armed["hero"], json!(false));
+    assert_eq!(armed["full_video"], json!(false));
 }
 
 /// The degraded body must be honest about not knowing the fleet identity, and

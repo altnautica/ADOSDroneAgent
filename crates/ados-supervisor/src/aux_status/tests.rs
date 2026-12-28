@@ -104,7 +104,7 @@ fn a_failed_source_leaves_its_field_absent_not_zero() {
 fn the_video_leg_count_is_read_and_staleness_gated() {
     // A ground station has no other way to learn this: the radio carries no
     // IP, so it cannot ask the drone how many cameras it serves. Two legs
-    // must arrive as two, and a sidecar nobody is refreshing must read as
+    // must arrive as two (the primary's second encode is no camera), and a sidecar nobody is refreshing must read as
     // unknown rather than keep asserting its last count.
     let dir = tempfile::tempdir().unwrap();
     let vid = dir.path().join("video-streams.json");
@@ -112,8 +112,9 @@ fn the_video_leg_count_is_read_and_staleness_gated() {
     std::fs::write(
         &vid,
         json!({"updated_at_unix": now, "streams": [
-            {"id": "main", "live": true},
-            {"id": "thermal", "live": true},
+            {"id": "main", "role": "primary", "live": true},
+            {"id": "thermal", "role": "ir", "live": true},
+            {"id": "grid", "role": "grid", "live": true},
         ]})
         .to_string(),
     )

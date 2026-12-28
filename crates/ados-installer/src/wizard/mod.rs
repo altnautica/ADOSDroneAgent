@@ -63,7 +63,8 @@ pub fn should_run(args: &Args) -> bool {
 /// Any decisive flag means an automation caller already answered:
 /// `--non-interactive` / `--yes` force the silent path; `--json` / `--quiet`
 /// are machine modes; a pinned `--profile` or an `--upgrade` is an
-/// answered, non-first-run install.
+/// answered, non-first-run install, and `--hotspot` or `--join-file` belongs to
+/// one profile only.
 pub fn flags_allow_wizard(args: &Args) -> bool {
     !args.non_interactive
         && !args.yes
@@ -71,6 +72,8 @@ pub fn flags_allow_wizard(args: &Args) -> bool {
         && !args.quiet
         && args.profile.is_none()
         && !args.upgrade
+        && args.hotspot.is_none()
+        && args.join_file.is_none()
 }
 
 /// True when the environment permits interactive UI: not CI, and `TERM` is not
@@ -96,7 +99,10 @@ pub fn run(args: &mut Args) -> anyhow::Result<(WizardControl, Option<Tty>)> {
     };
 
     let mut hw = hw::probe();
-    let mut extras = WizardExtras::default();
+    let mut extras = WizardExtras {
+        region_pinned: args.country.clone(),
+        ..WizardExtras::default()
+    };
     let mut collected = screens::Collected::default();
 
     if !screens::greet(&mut tty, &theme) {
@@ -145,6 +151,14 @@ mod tests {
             },
             Args {
                 upgrade: true,
+                ..Args::default()
+            },
+            Args {
+                hotspot: Some(true),
+                ..Args::default()
+            },
+            Args {
+                join_file: Some("/media/usb/ados-join.json".into()),
                 ..Args::default()
             },
         ];

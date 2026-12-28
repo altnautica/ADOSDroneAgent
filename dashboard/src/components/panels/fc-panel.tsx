@@ -31,6 +31,11 @@ export function FcPanel() {
           {t("panels.fc.title")}
         </CardTitle>
       </CardHeader>
+      {fc?.system_id_note ? (
+        <CardContent className="pb-0 text-xs text-warn" role="status">
+          {fc.system_id_note}
+        </CardContent>
+      ) : null}
       {view.kind === "mavlink" && fc ? (
         <MavlinkRows fc={fc} waiting={view.waiting} live={isLive(snap, SNAPSHOT_POLL_MS, now)} />
       ) : (

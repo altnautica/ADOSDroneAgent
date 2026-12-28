@@ -1,0 +1,1 @@
+import{$a as e,Qa as t}from"./index-BE_rpC3M.js";function n(){return e(`/api/wfb`)}function r(n){return e(`/api/video/config`,{method:`POST`,timeoutMs:t,body:n})}function i(n){return e(`/api/wfb/tx-power`,{method:`PUT`,timeoutMs:t,body:{tx_power_dbm:n}})}export{r as n,i as r,n as t};

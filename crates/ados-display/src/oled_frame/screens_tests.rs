@@ -50,6 +50,7 @@ fn adapter(role: AdapterRole, tx: bool) -> RadioAdapterReport {
         packets: 981,
         lost: 19,
         fec_rec: None,
+        group: None,
         verified: true,
     }
 }

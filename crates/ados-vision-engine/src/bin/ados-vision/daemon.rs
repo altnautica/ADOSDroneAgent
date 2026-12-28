@@ -57,7 +57,7 @@ pub(super) async fn main() {
     let backend = select_backend(
         &soc,
         &BackendPrefs {
-            preference: config.backend_for(&soc),
+            preference: config.backend_for(&soc, ados_config::vision::hailo_present()),
             rknn_socket_path: config.rknn_socket_path(),
             hailo_socket_path: config.hailo_socket_path(),
             mock_target: config.mock_target,

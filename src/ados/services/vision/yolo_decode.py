@@ -18,6 +18,9 @@
   in this form: the decode (a reshape, a concat and a transpose after the
   convolutions) is the part they cannot compile.
 
+A model compiled with HailoRT's built-in non-maximum suppression has no head to
+decode: :func:`decode_hailo_nms` reads its per-class box lists.
+
 Boxes come out in the model's input resolution. They map back to the source
 frame through ``fit`` (the letterbox the frame was fitted with) when given,
 else by ``frame / input`` per axis (the frame squeezed into the input); they
@@ -121,18 +124,109 @@ def decode_yolo_detections(
         return []
 
     cx, cy, bw, bh = centers[:, 0], centers[:, 1], centers[:, 2], centers[:, 3]
+    return _to_detections(
+        (cx - bw / 2.0, cy - bh / 2.0, bw, bh),
+        scores,
+        classes,
+        frame=(frame_w, frame_h),
+        model_input=(input_w, input_h),
+        class_labels=class_labels,
+        nms_iou=nms_iou,
+        fit=fit,
+    )
+
+
+def decode_hailo_nms(
+    np: Any,
+    per_class: Any,
+    *,
+    frame_w: int,
+    frame_h: int,
+    input_w: int,
+    input_h: int,
+    class_labels: list[str],
+    conf_threshold: float,
+    nms_iou: float,
+    fit: Letterbox | None = None,
+) -> list[dict[str, Any]]:
+    """Read HailoRT's by-class NMS output to detections in source-frame pixels.
+
+    ``per_class`` is one ``(count, 5)`` array per class, in class order, each
+    row ``[y_min, x_min, y_max, x_max, score]`` with the box normalised to the
+    model input. The accelerator suppressed overlaps within each class only, so
+    the class-agnostic pass every other head gets still runs here. Raises
+    :class:`HeadShapeError` when the output is anything else, or holds another
+    number of classes than ``class_labels`` names."""
+    if not isinstance(per_class, (list, tuple)):
+        raise HeadShapeError(
+            f"the NMS output is a {type(per_class).__name__}, not one box list per class"
+        )
+    if class_labels and len(per_class) != len(class_labels):
+        raise HeadShapeError(
+            f"the NMS output holds {len(per_class)} classes, the model has "
+            f"{len(class_labels)} class labels"
+        )
+    rows = []
+    classes = []
+    for index, found in enumerate(per_class):
+        try:
+            arr = np.asarray(found, dtype=np.float32)
+        except (TypeError, ValueError) as exc:
+            raise HeadShapeError(f"the boxes of class {index} are not numbers: {exc}") from exc
+        if arr.size == 0:
+            continue
+        if arr.ndim != 2 or arr.shape[1] != 5:
+            raise HeadShapeError(
+                f"the boxes of class {index} have shape {tuple(arr.shape)}, expected (count, 5)"
+            )
+        if not np.isfinite(arr).all():
+            raise HeadShapeError(f"the boxes of class {index} hold a non-finite value")
+        arr = arr[arr[:, 4] >= conf_threshold]
+        rows.append(arr)
+        classes.append(np.full(arr.shape[0], index, dtype=np.int64))
+    if not rows:
+        return []
+    boxes = np.concatenate(rows, axis=0)
+    y0, x0 = boxes[:, 0] * input_h, boxes[:, 1] * input_w
+    y1, x1 = boxes[:, 2] * input_h, boxes[:, 3] * input_w
+    return _to_detections(
+        (x0, y0, x1 - x0, y1 - y0),
+        boxes[:, 4],
+        np.concatenate(classes),
+        frame=(frame_w, frame_h),
+        model_input=(input_w, input_h),
+        class_labels=class_labels,
+        nms_iou=nms_iou,
+        fit=fit,
+    )
+
+
+def _to_detections(
+    rects: tuple[Any, Any, Any, Any],
+    scores: Any,
+    classes: Any,
+    *,
+    frame: tuple[int, int],
+    model_input: tuple[int, int],
+    class_labels: list[str],
+    nms_iou: float,
+    fit: Letterbox | None,
+) -> list[dict[str, Any]]:
+    """Map boxes (left, top, width, height columns in model-input pixels) to the
+    source frame, suppress overlaps and label what is kept."""
+    left, top, width, height = rects
     if fit is not None:
-        xs = (cx - bw / 2.0 - fit.pad_x) / fit.scale
-        ys = (cy - bh / 2.0 - fit.pad_y) / fit.scale
-        ws = bw / fit.scale
-        hs = bh / fit.scale
+        xs = (left - fit.pad_x) / fit.scale
+        ys = (top - fit.pad_y) / fit.scale
+        ws = width / fit.scale
+        hs = height / fit.scale
     else:
-        scale_x = frame_w / input_w if input_w else 1.0
-        scale_y = frame_h / input_h if input_h else 1.0
-        xs = (cx - bw / 2.0) * scale_x
-        ys = (cy - bh / 2.0) * scale_y
-        ws = bw * scale_x
-        hs = bh * scale_y
+        scale_x = frame[0] / model_input[0] if model_input[0] else 1.0
+        scale_y = frame[1] / model_input[1] if model_input[1] else 1.0
+        xs = left * scale_x
+        ys = top * scale_y
+        ws = width * scale_x
+        hs = height * scale_y
 
     boxes = [
         (float(xs[i]), float(ys[i]), float(ws[i]), float(hs[i]))

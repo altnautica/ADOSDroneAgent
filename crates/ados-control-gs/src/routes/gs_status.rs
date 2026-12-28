@@ -9,8 +9,8 @@
 //! - **`GET /api/v1/ground-station/status`** — the OLED-aligned composite
 //!   snapshot: profile, the paired-drone identity (device id + key fingerprint),
 //!   the live radio link view, an empty GCS-client block, the AP network view
-//!   (`ap_ssid` resolved off config, `ap_ip` the `192.168.4.1` gateway while the
-//!   hostapd unit is active), the system snapshot (CPU/RAM/temp/uptime/version),
+//!   (`ap_ssid` the name the hotspot broadcasts, `ap_ip` the `192.168.4.1`
+//!   gateway while a radio is on the air), the system snapshot (CPU/RAM/temp/uptime/version),
 //!   the recorder flag mirrored into a `video` block, the role block, and (for a
 //!   relay/receiver) the mesh block.
 //! - **`GET /api/v1/ground-station/wfb`** — the live radio view
@@ -172,7 +172,7 @@ fn read_fresh_json(path: &Path, id: &str, now: SystemTime) -> Option<Map<String,
 /// Each leg is fault-tolerant and degrades to its fallback shape rather
 /// than failing: the pair read defaults to no peer, the link view to the
 /// disconnected base, the AP view to the not-running shape (resolved SSID,
-/// `ap_ip` null) when the hostapd unit is down, the system snapshot to the zero
+/// `ap_ip` null) when no radio is on the air, the system snapshot to the zero
 /// default, the recorder to inactive, and the mesh block to `{}`. Guaranteed 200
 /// on a ground-station node, `404` on a drone.
 pub async fn get_status(State(state): State<AppState>) -> Json<GroundStationStatus> {
@@ -246,6 +246,9 @@ pub async fn get_status(State(state): State<AppState>) -> Json<GroundStationStat
         mesh,
         network: network_view(&state).await,
         paired_drone: PairedDrone {
+            awaiting_drone: ados_protocol::first_drone::awaits_drone_in(
+                &state.pairing_paths.wfb_key_dir,
+            ),
             battery_pct: (),
             device_id: paired_drone_id,
             fc_mode: (),
@@ -295,7 +298,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<GroundStationStat
 /// does: paired := the file exists AND is exactly 64 bytes AND its fingerprint is
 /// readable. `key_fingerprint` is the file's blake2b-8 public-key fingerprint (or
 /// `null`); `device_id` is the config peer, surfaced ONLY when paired. Either read
-/// failing degrades to `(null, null)`.
+/// failing degrades to `(null, null)`, and so does a key no drone has yet.
 fn pair_identity(state: &AppState) -> (Option<String>, Option<String>) {
     let key_path = state.pairing_paths.wfb_key_dir.join("rx.key");
 
@@ -304,36 +307,33 @@ fn pair_identity(state: &AppState) -> (Option<String>, Option<String>) {
     // false), mirroring the pair manager's `except: paired = False`.
     let paired = std::fs::metadata(&key_path)
         .map(|m| m.is_file() && m.len() == WFB_KEY_FILE_BYTES as u64)
-        .unwrap_or(false);
+        .unwrap_or(false)
+        && !ados_protocol::first_drone::awaits_drone_in(&state.pairing_paths.wfb_key_dir);
     let Some(fingerprint) = paired.then(|| key_fingerprint(&key_path)).flatten() else {
         return (None, None);
     };
 
     // The config peer (`video.wfb.paired_with_device_id`, with the legacy
     // `ground_station.paired_drone_id` fallback). A bind that never wrote the
-    // config peer still holds the drone in the fleet registry, so the served
-    // (or lowest) slot names it.
+    // config peer still holds the drone in the fleet registry, so the shown
+    // slot names it.
     let device_id = match config_gs_peer(&state.pairing_paths.config) {
         Value::String(peer) => Some(peer),
         _ => {
             let registry = crate::routes::gs_wfb_pair::load_registry();
-            slot_peer(
-                &registry,
-                crate::routes::gs_wfb_pair::served_video_slot(&registry),
-            )
+            slot_peer(&registry, crate::routes::gs_wfb_pair::shown_slot(&registry))
         }
     };
 
     (device_id, Some(fingerprint))
 }
 
-/// The device id of the slot the ground station serves video from, else the
-/// lowest registered slot; `None` for an empty registry.
+/// The device id of the slot the station shows, else the lowest registered one; `None` for an empty registry.
 fn slot_peer(
     registry: &ados_groundlink::fleet::FleetRegistry,
-    served: Option<u8>,
+    shown: Option<u8>,
 ) -> Option<String> {
-    served
+    shown
         .and_then(|n| registry.slots().find(|s| s.slot == n))
         .or_else(|| registry.slots().min_by_key(|s| s.slot))
         .map(|s| s.device_id.clone())

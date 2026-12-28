@@ -2,7 +2,7 @@ use super::*;
 use ados_radio::session_epoch::PlaneEpochs;
 
 /// Build the `wfb_rx -a` aggregator args: combine the fragments arriving on UDP
-/// `listen_port` and deliver the decoded stream to the media ingest. The
+/// `listen_port` and deliver the decoded stream to the media ingest of `slot`. The
 /// aggregator reads only that port, so it takes no interface; this node's own
 /// radio reaches it through the [`super::local`] forwarder.
 ///
@@ -14,7 +14,7 @@ use ados_radio::session_epoch::PlaneEpochs;
 pub fn aggregate_args(
     listen_port: u16,
     rx_key: &Path,
-    link_id: u32,
+    (slot, link_id): (u8, u32),
     epoch_floor: u64,
 ) -> Vec<String> {
     vec![
@@ -25,7 +25,7 @@ pub fn aggregate_args(
         "-c".into(),
         "127.0.0.1".into(),
         "-u".into(),
-        crate::fanout::INGEST_PORT.to_string(),
+        crate::wfb_rx::video_rx_port(slot).to_string(),
         "-p".into(),
         "0".into(),
         "-e".into(),
@@ -44,20 +44,20 @@ pub(super) const AGGREGATOR_LOG: &str = "wfb-gs-aggregator.log";
 /// (`vendor/wfb-ng/src/rx.cpp` `Aggregator::dump_stats`, `IPC_MSG` = stdout).
 pub(super) fn spawn_aggregator(
     listen_port: u16,
-    link_id: u32,
+    drone: (u8, u32),
     epoch_floor: u64,
 ) -> std::io::Result<GroupChild> {
     let rx_key = &ados_link_model::keys::wfb_rx_key();
-    let args = aggregate_args(listen_port, rx_key, link_id, epoch_floor);
+    let args = aggregate_args(listen_port, rx_key, drone, epoch_floor);
     crate::wfb_rx::spawn_wfb("wfb_rx", &args, StdoutMode::Piped, Some(AGGREGATOR_LOG))
 }
 
-/// Resolves once the drone this ground station serves is no longer
+/// Resolves once the drone this ground station shows is no longer
 /// `current`, so the aggregator can be rebuilt on the new link.
-pub(super) async fn wait_for_link_change(current: u32) {
+pub(super) async fn wait_for_link_change(current: (u8, u32)) {
     loop {
         tokio::time::sleep(POLL_INTERVAL).await;
-        if crate::fleet_hero::served_video_link_id() != Some(current) {
+        if crate::selection::shown_video_link() != Some(current) {
             return;
         }
     }

@@ -163,17 +163,18 @@ fn unpaired_admits_the_box_and_lifelines_but_the_lan_needs_a_pin_ticket() {
             "{caller:?}"
         );
     }
-    // Operator LAN, no ticket: refused, as every unpaired data route is
-    // without a PIN session.
-    assert!(matches!(
-        decide_ws_auth(
-            &state,
-            &HeaderMap::new(),
-            SCOPE_UPLINK_EVENTS,
-            CallerClass::OperatorLan
-        ),
-        WsAuth::Reject
-    ));
+    // Operator LAN or a fleet's hotspot, no ticket: refused, as every unpaired
+    // data route is without a PIN session.
+    for caller in [CallerClass::OperatorLan, CallerClass::FleetHotspot] {
+        assert!(
+            matches!(
+                decide_ws_auth(&state, &HeaderMap::new(), SCOPE_UPLINK_EVENTS, caller),
+                WsAuth::Reject
+            ),
+            "{caller:?}"
+        );
+    }
+
     // With a ticket keyed by the PIN salt: admitted.
     state.dashboard_pin.set_pin("1234", 0.0).unwrap();
     let salt = state.dashboard_pin.salt().unwrap();

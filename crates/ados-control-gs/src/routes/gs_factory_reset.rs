@@ -136,6 +136,11 @@ impl ResetTargets {
                 // fleet key and the presence-beacon key.
                 system_etc.join("drone.key"),
                 system_etc.join("gs.key"),
+                // The fleet: each drone's pairing key, and the live join invite.
+                // The key joins are sealed to is in `secrets`; without it the
+                // hotspot is a first-boot lifeline again.
+                var_lib.join("fleet.json"),
+                var_lib.join("fleet-invite.json"),
                 var_lib.join("setup-complete"),
                 etc.join("device-id"),
                 config.to_path_buf(),

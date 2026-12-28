@@ -9,6 +9,11 @@
         "null"
       ]
     },
+    "rekey": {
+      "default": false,
+      "description": "Ground station only: bind the drone to a new fleet key. Every drone\npaired before loses the radio link until it is paired again; a bind that\ndoes not land keeps the key. Left out, the station's key is kept.",
+      "type": "boolean"
+    },
     "role": {
       "default": null,
       "type": [

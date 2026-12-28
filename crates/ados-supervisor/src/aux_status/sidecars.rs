@@ -1,5 +1,7 @@
 //! The camera, video and board sidecar readers the status producer samples.
 
+use ados_link_model::encoder::ROLE_GRID;
+
 use super::*;
 
 /// Read the current camera state, staleness-gated through the shared
@@ -35,7 +37,10 @@ pub(super) fn read_video_leg_count(path: impl AsRef<Path>, now: f64) -> Option<u
         return None;
     }
     let streams = doc.get("streams").and_then(Value::as_array)?;
-    u8::try_from(streams.len()).ok()
+    // The second encode of a dual-encode drone is the primary camera again.
+    let second_encode = |s: &&Value| s.get("role").and_then(Value::as_str) == Some(ROLE_GRID);
+    let cameras = streams.iter().filter(|s| !second_encode(s)).count();
+    u8::try_from(cameras).ok()
 }
 
 /// The streams sidecar while the video service still rewrites it.

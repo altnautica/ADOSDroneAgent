@@ -69,7 +69,7 @@
       "description": "The `/status` network block: the AP view and the uplink verdict.",
       "properties": {
         "ap_ip": {
-          "description": "The AP gateway while the AP unit runs, else `null`.",
+          "description": "The station's address on its hotspot while a radio is on the air, else\n`null`.",
           "type": [
             "string",
             "null"
@@ -114,6 +114,10 @@
     "PairedDrone": {
       "description": "The paired drone's identity. The flight readouts are not tracked here and\nare always `null`.",
       "properties": {
+        "awaiting_drone": {
+          "description": "The station's radio is ready on its own fleet key and no drone has that\nkey yet.",
+          "type": "boolean"
+        },
         "battery_pct": {
           "type": "null"
         },
@@ -139,6 +143,7 @@
         }
       },
       "required": [
+        "awaiting_drone",
         "battery_pct",
         "device_id",
         "fc_mode",

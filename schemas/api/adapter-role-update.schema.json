@@ -16,6 +16,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The `PUT .../adapters/role` body: exactly one matcher and the role.",
   "properties": {
+    "group": {
+      "default": null,
+      "description": "The radio group (`g1` to `g4`) it is on; `null` pairs it automatically.\nLeft out, the stored choice stays.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "mac": {
       "default": null,
       "description": "The adapter's MAC address.",

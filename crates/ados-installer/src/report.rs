@@ -30,13 +30,14 @@ pub fn build_summary(status: &str, ctx: &Ctx) -> SummaryData {
         hostname: env::read_hostname(),
         lan_ips: env::lan_ips(),
         paired: pairing_present(),
-        ap_ssid: read_ap_ssid(&ctx.profile),
+        ap_ssid: read_ap_ssid(&ctx.profile).filter(|_| !ctx.host.is_personal() || ctx.hotspot),
         ap_passphrase: read_ap_passphrase(),
         failed_steps: ctx.failures.failed.clone(),
         required_failures: ctx.failures.required.clone(),
         failure_reasons: ctx.failures.required_reasons.clone(),
         pending_reboot: ctx.pending_reboot.clone(),
         host_kind: ctx.host.as_str().to_string(),
+        lan_shared: ados_config::host::reachable_on_lan_now(),
         host_basis: ctx.host_basis.clone().unwrap_or_default(),
         deferred_reboot: ctx.deferred_reboot.clone(),
         remote_access: ctx
@@ -49,10 +50,11 @@ pub fn build_summary(status: &str, ctx: &Ctx) -> SummaryData {
 
 /// The AP's SSID, when this profile runs one.
 ///
-/// Read out of the rendered hostapd config rather than rebuilt from a prefix,
-/// so the card names the network the operator will actually see rather than
-/// the one we would have chosen — an operator who renamed the AP was being
-/// pointed at a network that no longer exists.
+/// Read out of the rendered hostapd configs (one per radio, all naming the same
+/// network) rather than rebuilt from a prefix, so the card names the network the
+/// operator will actually see rather than the one we would have chosen — an
+/// operator who renamed the AP was being pointed at a network that no longer
+/// exists.
 ///
 /// `None` when this profile runs no access point. Gated on the profile, not on
 /// the passphrase file: file presence answers "has some manager run yet",
@@ -62,11 +64,21 @@ fn read_ap_ssid(profile: &str) -> Option<String> {
     if !matches!(profile, "ground_station" | "visor") {
         return None;
     }
-    let body = std::fs::read_to_string(env::HOSTAPD_CONF_PATH).ok()?;
-    body.lines()
-        .find_map(|l| l.strip_prefix("ssid="))
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    ssid_in(Path::new(env::HOSTAPD_CONF_DIR))
+}
+
+/// The network name in the first hostapd config of `dir` that carries one.
+fn ssid_in(dir: &Path) -> Option<String> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .find_map(|body| {
+            body.lines()
+                .find_map(|l| l.strip_prefix("ssid="))
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
 }
 
 /// The AP passphrase the agent persisted, if any.
@@ -94,13 +106,6 @@ fn pairing_present() -> bool {
         .unwrap_or(false)
 }
 
-/// Print the install-result contract to stdout (for `--json`).
-pub fn print_result_json() {
-    if let Ok(body) = std::fs::read_to_string(RESULT_PATH) {
-        print!("{body}");
-    }
-}
-
 /// Copy the running installer to [`env::INSTALLED_INSTALLER`] (atomic, 0755).
 /// Best-effort: a failure only means `ados uninstall` downloads the installer
 /// instead, so it is logged, never fatal.
@@ -124,7 +129,9 @@ pub fn persist_installer() {
 }
 
 /// Assemble + write the install-result contract with the real probed fields.
-pub fn write_result(failures: &FailureAccumulator, status: &str, profile: &str) {
+/// Returns it, so `--json` prints this run's result even where the file could
+/// not be written.
+pub fn write_result(failures: &FailureAccumulator, status: &str, profile: &str) -> InstallResult {
     let result = InstallResult {
         status: status.to_string(),
         version: installed_version(),
@@ -140,11 +147,10 @@ pub fn write_result(failures: &FailureAccumulator, status: &str, profile: &str) 
     let path = Path::new(RESULT_PATH);
     if !result_path_writable(path) {
         tracing::warn!(path = %RESULT_PATH, "result path not writable; skipping result write (dev host?)");
-        return;
-    }
-    if let Err(e) = result.write_atomic(path) {
+    } else if let Err(e) = result.write_atomic(path) {
         tracing::warn!(error = %e, path = %RESULT_PATH, "failed to write install result");
     }
+    result
 }
 
 /// The installed agent version, or `unknown` when the venv cannot report it.

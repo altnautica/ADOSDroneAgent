@@ -301,6 +301,15 @@ WFB_KEY_DIR = ADOS_ETC_DIR / "wfb"
 CERTS_DIR = ADOS_ETC_DIR / "certs"
 SETUP_COMPLETE_PATH = _lib_base() / "setup-complete"
 
+# The fleet over a hotspot. On a ground station: its drones with their keys, and
+# the live join invite. On a drone: the join file it holds, the key it registered
+# and the fleet it belongs to.
+FLEET_REGISTRY_PATH = _lib_base() / "fleet.json"
+FLEET_INVITE_PATH = _lib_base() / "fleet-invite.json"
+FLEET_JOIN_FILE_PATH = ADOS_ETC_DIR / "fleet-join.json"
+FLEET_JOIN_KEY_PATH = ADOS_ETC_DIR / "fleet-join.key"
+FLEET_MEMBERSHIP_PATH = ADOS_ETC_DIR / "fleet-membership.json"
+
 # Ledger of completed one-shot config cleanups. Lives in the
 # install-orchestration dir because the migration pass is an installer step,
 # and must survive a reboot: a one-shot that forgets it ran would re-apply on
@@ -319,6 +328,11 @@ FACTORY_RESET_FILES: tuple[Path, ...] = (
     AP_PASSPHRASE_PATH,
     WFB_BIND_DRONE_KEY_PATH,
     WFB_BIND_GS_KEY_PATH,
+    FLEET_REGISTRY_PATH,
+    FLEET_INVITE_PATH,
+    FLEET_JOIN_FILE_PATH,
+    FLEET_JOIN_KEY_PATH,
+    FLEET_MEMBERSHIP_PATH,
     SETUP_COMPLETE_PATH,
     # Identity and configuration, after the credentials.
     DEVICE_ID_PATH,

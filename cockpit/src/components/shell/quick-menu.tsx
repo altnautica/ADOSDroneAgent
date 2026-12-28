@@ -20,6 +20,7 @@ import type { LucideIcon } from "lucide-react";
 import { FlightMenuSection, LayersMenuSection } from "@/components/feed/cockpit/top-bar";
 import { CameraSwitcher } from "@/components/feed/stream-tabs";
 import { PluginFrameHost } from "@/components/plugins/plugin-overlay-host";
+import { DronePickerButton } from "@/components/shell/drone-picker";
 import { Card } from "@/components/ui/card";
 import { Sheet } from "@/components/ui/sheet";
 import { usePadStatus } from "@/hooks/use-gamepad";
@@ -224,6 +225,11 @@ export function QuickMenu() {
         <PluginFrameHost ext={shown.ext} title={shown.p.title} className="h-[22rem] w-full rounded-lg" />
       ) : (
         <>
+          {profile === "ground_station" ? (
+            <div className="mb-[8px]" onClick={closeQuickMenu}>
+              <DronePickerButton className="touch-target flex min-h-[48px] w-full items-center gap-[10px] rounded-md border border-border px-[12px] text-left text-surface-foreground hover:bg-muted" />
+            </div>
+          ) : null}
           <div className="flex flex-col gap-[8px]" data-testid="quick-menu-entries">
             {entries.map((id) => (
               <div key={id} data-menu-slot={id}>

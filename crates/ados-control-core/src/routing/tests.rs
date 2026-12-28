@@ -70,16 +70,19 @@ fn no_native_template_uses_axum_colon_param_syntax() {
     assert!(offenders.is_empty(), "colon-form templates: {offenders:?}");
 }
 
-/// The fleet-slot release is a param route: a concrete device id must classify
+/// Removing a drone is a param route: a concrete device id must classify
 /// native so the DELETE takes the native auth lane like its siblings.
 #[test]
-fn the_fleet_slot_release_is_native_for_a_concrete_device_id() {
+fn removing_a_drone_is_native_for_a_concrete_device_id() {
     let t = table();
-    assert!(t.is_native(&Method::DELETE, "/api/v1/ground-station/wfb/pair/abc123"));
+    assert!(t.is_native(
+        &Method::DELETE,
+        "/api/v1/ground-station/fleet/members/abc123"
+    ));
     assert!(t.is_native(&Method::DELETE, "/api/v1/ground-station/wfb/pair"));
     assert!(!t.is_native(
         &Method::DELETE,
-        "/api/v1/ground-station/wfb/pair/abc123/extra"
+        "/api/v1/ground-station/fleet/members/abc123/extra"
     ));
 }
 

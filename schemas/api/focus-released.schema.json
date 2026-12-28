@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`DELETE /fleet/focus` answer.",
+  "properties": {
+    "released": {
+      "description": "Whether this holder had the drone in focus.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "released"
+  ],
+  "title": "FocusReleased",
+  "type": "object"
+}

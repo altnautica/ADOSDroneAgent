@@ -20,7 +20,7 @@ fn neighbor() -> SwarmNeighbor {
         guided: true,
         emergency: false,
         gps_ok: true,
-        hero: false,
+        full_video: false,
         mode_precedence: ModePrecedence::Formation,
         behaviour: SwarmMode::Formation,
         table_hash: Some(77),

@@ -17,7 +17,7 @@ use crate::daemon::startup::proxy_posture;
 /// vehicle fields up in place of the withheld local ones. So it appears here
 /// but in neither classification list, which is correct rather than an
 /// omission.
-const EXPECTED_EXTRAS_KEYS: [&str; 47] = [
+const EXPECTED_EXTRAS_KEYS: [&str; 49] = [
     "agent_commands_unsigned_rejected_risk",
     "agent_signing",
     "aux_mavlink_tee",
@@ -26,6 +26,7 @@ const EXPECTED_EXTRAS_KEYS: [&str; 47] = [
     "aux_uplink_queue_full_dropped",
     "client_frames_undelivered",
     "fc_baud",
+    "fc_client_use",
     "fc_command_acks_missing",
     "fc_command_down_gated",
     "fc_connected",
@@ -39,6 +40,7 @@ const EXPECTED_EXTRAS_KEYS: [&str; 47] = [
     "fc_source",
     "fc_streams_unsupported",
     "fc_variant",
+    "fleet_lan",
     "heartbeat_age_s",
     "injector_arbitration",
     "ipc_mavlink_drops",
@@ -63,7 +65,7 @@ const EXPECTED_EXTRAS_KEYS: [&str; 47] = [
     "transport_open",
     "uplink_blocked_standby",
     "uplink_blocked_sysid_conflict",
-    "video_profile",
+    "video_tier",
     "visor_flight_frames_dropped",
 ];
 
@@ -95,7 +97,10 @@ async fn build_extras_emits_exactly_the_classified_key_set() {
         Some(&Arc::new(IngestCounters::default())),
         Some(&AuxUplinkConsumerCounters::new()),
         Some(&Arc::new(SwarmSetpointStatus::default())),
-        Some(&aux_uplink::spawn(0)),
+        Some(&aux_uplink::spawn(
+            0,
+            crate::fleet_lan::FleetLan::one_for_test(),
+        )),
         Some(&relayed),
         &proxy_posture(&MavlinkConfig::default()),
     )
@@ -228,7 +233,7 @@ fn relayed_with_one_frame() -> Arc<StdMutex<RelayedVehicles>> {
     relayed
         .lock()
         .unwrap()
-        .apply_frame(&frame, "2026-08-01T00:00:00+00:00", Instant::now());
+        .apply_frame(1, &frame, "2026-08-01T00:00:00+00:00", Instant::now());
     relayed
 }
 

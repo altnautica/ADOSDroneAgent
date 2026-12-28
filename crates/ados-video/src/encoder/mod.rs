@@ -127,7 +127,7 @@ pub struct EncoderParams {
     /// The raw frames a `framebus://` source delivers. Required for that source
     /// (the encoder reads headerless raw video) and ignored otherwise. Its
     /// geometry is the captured frame's; `width`/`height`/`fps` above stay the
-    /// encoded output's, so an attention switch rescales instead of misreading
+    /// encoded output's, so a tier change rescales instead of misreading
     /// the pipe.
     pub framebus_input: Option<RawInput>,
 }

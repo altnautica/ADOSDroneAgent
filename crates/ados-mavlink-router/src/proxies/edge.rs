@@ -9,9 +9,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
+use ados_protocol::aux_mux::DroneAddress;
+use ados_protocol::mavlink;
 use ados_protocol::pairing_posture::Access;
 
-use crate::connection::{ClientFramer, ClientOrigin, FcConnection};
+use crate::connection::{Caller, ClientFramer, ClientOrigin, FcConnection};
 use crate::edge_counts::Edge;
 
 pub(super) use ados_protocol::ipc::supervise::{bind_until, AcceptErrors};
@@ -77,6 +79,31 @@ pub(super) struct ClientLink<'a> {
     /// The router's id for the connection: its follow beacons are judged as
     /// coming from it.
     pub(super) id: crate::follow_beacon::LinkId,
+    /// The drone it named, which everything it sends is for.
+    pub(super) drone: Option<DroneAddress>,
+}
+
+/// Hand a drone's plugins the frames of `batch` that are theirs, and return the
+/// rest. A TUNNEL with a private payload type is application traffic: it goes to
+/// the fan-out the plugins read, as it does when it arrives over the radio, and
+/// never to the flight controller.
+fn take_plugin_frames(fc: &FcConnection, batch: Vec<u8>) -> Vec<u8> {
+    let private = |frame: &[u8]| {
+        mavlink::tunnel_payload_type(frame)
+            .is_some_and(|t| t > mavlink::TUNNEL_RESERVED_PAYLOAD_TYPE_MAX)
+    };
+    if fc.profile() != "drone" || !mavlink::Frames::new(&batch).any(private) {
+        return batch;
+    }
+    let mut rest = Vec::with_capacity(batch.len());
+    for frame in mavlink::Frames::new(&batch) {
+        if private(frame) {
+            fc.inject_frame(bytes::Bytes::copy_from_slice(frame));
+        } else {
+            rest.extend_from_slice(frame);
+        }
+    }
+    rest
 }
 
 /// Forward a client's bytes toward the FC: whole frames only, batched, for a
@@ -89,7 +116,10 @@ pub(super) async fn forward_client_bytes(
     data: &[u8],
     link: ClientLink<'_>,
 ) {
-    let caller = (link.origin, link.id);
+    let caller = Caller {
+        drone: link.drone,
+        ..(link.origin, link.id).into()
+    };
     if fc.is_msp_fc() {
         if !fc.send_client_bytes(data, caller, None).await {
             fc.note_undelivered(link.edge, data);
@@ -101,6 +131,10 @@ pub(super) async fn forward_client_bytes(
         id: link.id,
     };
     for batch in framer.push(data) {
+        let batch = take_plugin_frames(fc, batch);
+        if batch.is_empty() {
+            continue;
+        }
         crate::follow_beacon::observe(beacon, &batch, fc.clock().now_ns());
         if let Some(ep) = link.ep {
             fc.routes().ingress(ep, &batch);

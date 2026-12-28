@@ -10,7 +10,7 @@
 //! 1. `fc_system_id` / `fc_component_id` from a fresh router snapshot (the ids
 //!    latched from the autopilot's own HEARTBEAT), within
 //!    [`ARMED_STATE_MAX_AGE`];
-//! 2. the cached `SYSID_THISMAV` parameter, with component 1;
+//! 2. the cached system-id parameter ([`SYSID_PARAMS`]), with component 1;
 //! 3. `(1, 1)`.
 
 use ados_protocol::armed::ARMED_STATE_MAX_AGE;
@@ -21,22 +21,17 @@ use crate::state::AppState;
 /// The target used when nothing better is known.
 pub const DEFAULT_TARGET: (u8, u8) = (1, 1);
 
-/// The autopilot's own system-id parameter, by firmware generation:
-/// ArduPilot before 4.7 names it `SYSID_THISMAV`, 4.7 and later `MAV_SYSID`.
-pub const SYSID_PARAMS: [&str; 2] = ["SYSID_THISMAV", "MAV_SYSID"];
+/// The autopilot's own system-id parameter: ArduPilot before 4.7 names it
+/// `SYSID_THISMAV`, 4.7 and later `MAV_SYSID`, and PX4 `MAV_SYS_ID`.
+pub const SYSID_PARAMS: [&str; 3] = ["SYSID_THISMAV", "MAV_SYSID", "MAV_SYS_ID"];
 
-/// The system-id parameter the FC's param cache holds, with its cached value.
-/// When the cache holds neither, the pre-4.7 name is returned with no value.
-pub fn cached_sysid_param(params_path: &std::path::Path) -> (&'static str, Option<f64>) {
-    for name in SYSID_PARAMS {
-        if let Some(p) = crate::param_store::read_param(params_path, name)
-            .ok()
-            .flatten()
-        {
-            return (name, Some(p.value));
-        }
-    }
-    (SYSID_PARAMS[0], None)
+/// The system-id parameter the FC's param cache holds, by the name this
+/// autopilot gives it, with its cached value. `None` while the cache has none.
+pub fn cached_sysid_param(params_path: &std::path::Path) -> Option<(&'static str, f64)> {
+    SYSID_PARAMS.into_iter().find_map(|name| {
+        let param = crate::param_store::read_param(params_path, name).ok()??;
+        Some((name, param.value))
+    })
 }
 
 /// Resolve the flight controller's `(system, component)` for one request.
@@ -46,11 +41,11 @@ pub fn fc_target(state: &AppState) -> (u8, u8) {
         .snapshot_at()
         .filter(|(at, _)| at.elapsed() <= ARMED_STATE_MAX_AGE)
         .map(|(_, v)| v);
-    let (_, cached_sysid) = cached_sysid_param(&state.params_path);
+    let cached_sysid = cached_sysid_param(&state.params_path).map(|(_, id)| id);
     resolve(snapshot.as_ref(), cached_sysid)
 }
 
-/// The pure precedence over a fresh snapshot and a cached `SYSID_THISMAV`.
+/// The pure precedence over a fresh snapshot and a cached system-id parameter.
 fn resolve(snapshot: Option<&Value>, cached_sysid: Option<f64>) -> (u8, u8) {
     if let Some(snap) = snapshot {
         let id = |key: &str| {
@@ -110,14 +105,14 @@ mod tests {
     }
 
     #[test]
-    fn cached_sysid_accepts_both_firmware_spellings() {
+    fn cached_sysid_is_found_under_every_firmwares_name() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("params.json");
-        for name in ["SYSID_THISMAV", "MAV_SYSID"] {
+        for name in SYSID_PARAMS {
             std::fs::write(&path, json!({ name: { "value": 9 } }).to_string()).unwrap();
-            assert_eq!(cached_sysid_param(&path), (name, Some(9.0)));
+            assert_eq!(cached_sysid_param(&path), Some((name, 9.0)));
         }
         std::fs::write(&path, json!({ "OTHER": { "value": 1 } }).to_string()).unwrap();
-        assert_eq!(cached_sysid_param(&path), ("SYSID_THISMAV", None));
+        assert_eq!(cached_sysid_param(&path), None);
     }
 }

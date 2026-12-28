@@ -51,6 +51,7 @@ use tokio::net::UdpSocket;
 
 use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
 use ados_protocol::aux_mux::{self, AuxChannel, AUX_HEADER_LEN, AUX_MAX_PAYLOAD};
+use ados_protocol::radio_groups::{UplinkPorts, BASE_CONTROL_PORT};
 
 /// A largest-plausible datagram: an aux frame's 6-byte header plus its payload
 /// ceiling. Bounds the receive buffer so a runaway datagram cannot grow memory,
@@ -97,13 +98,16 @@ impl AuxTunnelTransport {
     /// The ground station side: egress straight to the aux uplink transmit
     /// ingress. A ground station has no `radio-aux.sock` — its `wfb_tx -p3` is
     /// spawned by the receive chain, so the ingress is a plain UDP port with no
-    /// handshake to negotiate.
+    /// handshake to negotiate. A frame names no drone, so with several radio
+    /// groups it goes out on every one's uplink.
     pub async fn on_ground_station(aux_tx_port: u16, ingress_port: u16) -> std::io::Result<Self> {
         let ingress = UdpSocket::bind(("127.0.0.1", ingress_port)).await?;
-        let egress = AuxEgress::connected_to_udp(aux_tx_port)
-            .await
-            .map_err(egress_io_error)?;
-        Ok(Self::from_parts(egress, ingress))
+        let ports = UplinkPorts::from_run_dir(
+            &ados_protocol::paths::run_dir(),
+            BASE_CONTROL_PORT,
+            aux_tx_port,
+        );
+        Ok(Self::from_parts(AuxEgress::uplink(ports), ingress))
     }
 
     /// The loopback port frames are received on (reported on the sidecar so an

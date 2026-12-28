@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 
-use ados_config::vision::rknn_platform;
+use ados_config::vision::{hailo_present, rknn_platform};
 
 use crate::types::available_runtimes;
 
@@ -55,6 +55,8 @@ pub struct ModelEnv {
     /// `vision.backend`: `auto`, `rknn`, `hailo`, `onnx`, `onnx-cuda`, `mock`.
     pub backend: String,
     pub npu_tops: f64,
+    /// A Hailo accelerator is attached.
+    pub has_hailo: bool,
     /// The board string the RKNN platform is read from: the SoC, else the
     /// model, else the name.
     pub board: Option<String>,
@@ -66,18 +68,19 @@ pub struct ModelEnv {
 }
 
 impl ModelEnv {
-    /// Resolve from the config file, the board sidecar and the etc dir.
+    /// Resolve from the config file, the board sidecar, the etc dir and the
+    /// accelerators attached to this machine.
     pub fn load(config: &Path, board_json: &Path, etc_dir: &Path) -> Self {
         let board: Value =
             ados_protocol::sidecar::read_fresh_from(board_json, "board", SystemTime::now())
                 .fresh()
                 .unwrap_or(Value::Null);
-        Self::for_board(config, &board, etc_dir)
+        Self::for_board(config, &board, etc_dir, hailo_present())
     }
 
-    /// Resolve from the config file, a board fingerprint document and the etc
-    /// dir.
-    pub fn for_board(config: &Path, board: &Value, etc_dir: &Path) -> Self {
+    /// Resolve from the config file, a board fingerprint document, the etc dir
+    /// and whether a Hailo accelerator is attached.
+    pub fn for_board(config: &Path, board: &Value, etc_dir: &Path, has_hailo: bool) -> Self {
         let vision = vision_section(config).unwrap_or(Value::Null);
         let str_of = |key: &str| vision.get(key).and_then(Value::as_str).map(str::to_string);
         let field = |key: &str| {
@@ -108,6 +111,7 @@ impl ModelEnv {
                 .filter(|v| !v.is_boolean())
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0),
+            has_hailo,
             board: soc
                 .clone()
                 .or_else(|| model.clone())
@@ -124,6 +128,6 @@ impl ModelEnv {
 
     /// The runtimes this board runs, most preferred first.
     pub fn runtimes(&self) -> Option<Vec<&'static str>> {
-        available_runtimes(&self.backend, self.platform())
+        available_runtimes(&self.backend, self.platform(), self.has_hailo)
     }
 }

@@ -146,13 +146,16 @@ def _vehicle_arm_state() -> tuple[str, str | None]:
 def _armed_refusal(profile: str | None) -> str | None:
     """Why an upgrade must not run now, or ``None`` when it may.
 
-    An upgrade restarts the MAVLink, radio and video services. On a node that
-    carries or links a vehicle (drone, ground station) it is refused while the
-    vehicle is armed or its arm state is unknown or stale.
+    An upgrade restarts the MAVLink, radio and video services. A drone is
+    refused while its vehicle is armed or its arm state is unknown or stale. A
+    ground station usually has no flight controller of its own, so for it an
+    unknown state is no reason to stop here: the installer's own check reads the
+    drones the station relays, and refuses while one of them is armed.
     """
     state, reported = _vehicle_arm_state()
     resolved = (reported or profile or "").replace("-", "_")
-    if resolved not in ("drone", "ground_station") or state == "disarmed":
+    refused = {"drone": ("armed", "unknown"), "ground_station": ("armed",)}
+    if state not in refused.get(resolved, ()):
         return None
     reason = "armed" if state == "armed" else "of unknown arm state (no fresh vehicle state)"
     return (

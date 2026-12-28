@@ -155,9 +155,23 @@ impl Refusal {
     }
 }
 
+/// The hotspot's radios are one list, so no scalar write can hold them.
+const HOTSPOT_RADIOS: &str = "network.hotspot.radios";
+const HOTSPOT_RADIOS_ELSEWHERE: &str =
+    "the hotspot radios are set together, with PUT /api/v1/ground-station/network/ap";
+
 /// Judge one change against its own field and put it into `next`, returning
 /// the value as the field's type.
 fn check_field(next: &mut Value, key: &str, value: &Value) -> Result<Value, Refusal> {
+    if key
+        .strip_prefix(HOTSPOT_RADIOS)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    {
+        return Err(Refusal::Rule {
+            field: key.to_string(),
+            message: HOTSPOT_RADIOS_ELSEWHERE.to_string(),
+        });
+    }
     if !matches!(value, Value::Bool(_) | Value::Number(_) | Value::String(_)) {
         return Err(Refusal::NotScalar);
     }

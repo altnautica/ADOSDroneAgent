@@ -26,7 +26,14 @@ export interface InboundVideoCounters {
   jitter: number;
   /** Freezes the decoder reported so far. */
   freezeCount: number;
+  /** Null where the browser keeps it from the page: Chromium names it only to a
+   *  page that may use the camera. */
   decoderImplementation: string | null;
+  /** The stream's content type, `video/H264;profile-level-id=…`. */
+  codec: string | null;
+  /** Pixels of the last decoded frame; 0 before one. */
+  frameWidth: number;
+  frameHeight: number;
 }
 
 export interface VideoStatsSample {
@@ -50,6 +57,9 @@ export interface VideoStats {
   jitterBufferMs: number | null;
   kbps: number | null;
   decoder: string | null;
+  codec: string | null;
+  frameWidth: number | null;
+  frameHeight: number | null;
 }
 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -57,6 +67,12 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 /** The video receiver's counters, or null before the receiver exists. */
 export async function readInboundVideo(pc: Pick<RTCPeerConnection, "getStats">): Promise<InboundVideoCounters | null> {
   return inboundVideoCounters(await pc.getStats());
+}
+
+/** A `codec` stats entry as a content type: its MIME type and SDP parameters. */
+function codecContentType(entry: Record<string, unknown> | undefined): string | null {
+  if (typeof entry?.mimeType !== "string") return null;
+  return typeof entry.sdpFmtpLine === "string" && entry.sdpFmtpLine ? `${entry.mimeType};${entry.sdpFmtpLine}` : entry.mimeType;
 }
 
 /** The same counters from a stats report already in hand. */
@@ -78,6 +94,9 @@ export function inboundVideoCounters(report: RTCStatsReport): InboundVideoCounte
       jitter: num(entry.jitter),
       freezeCount: num(entry.freezeCount),
       decoderImplementation: typeof entry.decoderImplementation === "string" ? entry.decoderImplementation : null,
+      codec: codecContentType(typeof entry.codecId === "string" ? report.get(entry.codecId) : undefined),
+      frameWidth: num(entry.frameWidth),
+      frameHeight: num(entry.frameHeight),
     };
   });
   return found;
@@ -116,5 +135,8 @@ export function videoStatsBetween(prev: VideoStatsSample, cur: VideoStatsSample)
     jitterBufferMs: held !== null && emitted ? (held / emitted) * 1000 : null,
     kbps: bytes === null ? null : (bytes * 8) / seconds / 1000,
     decoder: c?.decoderImplementation ?? null,
+    codec: c?.codec ?? null,
+    frameWidth: c?.frameWidth || null,
+    frameHeight: c?.frameHeight || null,
   };
 }

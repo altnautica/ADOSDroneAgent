@@ -103,6 +103,245 @@
     },
     {
       "arguments": [],
+      "help": "Check this node and show how to fix what is wrong.\n\nWorks while the agent is stopped. Exits 0 when all is well, 1 when something\nis broken and 3 when it works but needs a look.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "doctor"
+    },
+    {
+      "arguments": [],
+      "help": "Add drones to this ground station and manage them.",
+      "options": [],
+      "path": "fleet"
+    },
+    {
+      "arguments": [],
+      "help": "Write a join file that lets drones join by themselves.\n\nThe file holds the hotspot passphrase, so keep it private. Making a new one\nstops the previous one from adding more drones.",
+      "options": [
+        {
+          "default": null,
+          "flags": [
+            "--out"
+          ],
+          "help": "Where to write the file; '-' prints it.",
+          "required": false,
+          "type": "text"
+        },
+        {
+          "default": 24,
+          "flags": [
+            "--hours"
+          ],
+          "help": "How long new drones can join with it.",
+          "required": false,
+          "type": "integer range"
+        },
+        {
+          "default": 24,
+          "flags": [
+            "--max"
+          ],
+          "help": "How many new drones can join with it.",
+          "required": false,
+          "type": "integer range"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--force"
+          ],
+          "help": "Replace the file if it exists.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "fleet invite"
+    },
+    {
+      "arguments": [],
+      "help": "Show every drone and how it is connected.\n\nA * marks the selected drone (see `ados fleet select`).\n\nExits 3 when a drone is offline, a hotspot is not running, or a removed drone\nhas not confirmed.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "fleet list"
+    },
+    {
+      "arguments": [],
+      "help": "Spread the drones evenly over the hotspots.\n\nA moved drone is off the air for a few seconds. Armed drones stay where they\nare; the command then exits 3.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "fleet rebalance"
+    },
+    {
+      "arguments": [
+        {
+          "name": "drone",
+          "required": true
+        }
+      ],
+      "help": "Free the slot kept for DRONE, a removed drone that did not confirm.\n\nDRONE is a slot (3 or d03), a name or a device id. Do this only when that\ndrone will not fly again before it was set up anew: it may still hold the\nfleet's radio key, and would then answer beside the next drone on its slot.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--yes"
+          ],
+          "help": "Do not ask.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "fleet release"
+    },
+    {
+      "arguments": [
+        {
+          "name": "drone",
+          "required": true
+        }
+      ],
+      "help": "Take DRONE out of the fleet.\n\nDRONE is a slot (3 or d03), a name or a device id. An armed drone is\nrefused. The drone is asked to drop the fleet's radio key; when it confirms,\nits slot is free. A drone that is not heard cannot be asked and needs\n--force.\n\nExits 3 when the drone did not confirm. Its slot then stays reserved until\nit does, or until `ados fleet release`.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--yes"
+          ],
+          "help": "Do not ask.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--force"
+          ],
+          "help": "Remove a drone that is switched off or out of range.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "fleet remove"
+    },
+    {
+      "arguments": [
+        {
+          "name": "drone",
+          "required": true
+        },
+        {
+          "name": "name",
+          "required": true
+        }
+      ],
+      "help": "Give DRONE a new NAME.\n\nDRONE is a slot (3 or d03), a name or a device id.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "fleet rename"
+    },
+    {
+      "arguments": [
+        {
+          "name": "drone",
+          "required": false
+        }
+      ],
+      "help": "Choose the DRONE that this ground station's own controls follow.\n\nIts cockpit, plugged-in controller and screen are about the selected drone.\nDRONE is a slot (3 or d03), a name or a device id. A fleet of one drone\nalways has that drone selected.\n\nWhile the controller is flying an armed drone, selecting another one stops\nit from flying the first. The command then asks, or needs --force when\nnobody can answer.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--none"
+          ],
+          "help": "Select no drone.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--force"
+          ],
+          "help": "Select even while an armed drone is being flown.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "fleet select"
+    },
+    {
+      "arguments": [],
       "help": "Inspect and bust the hardware-check cache.",
       "options": [],
       "path": "hardware"
@@ -857,6 +1096,173 @@
     },
     {
       "arguments": [],
+      "help": "The WiFi network the drones join (ground station).",
+      "options": [],
+      "path": "network hotspot"
+    },
+    {
+      "arguments": [],
+      "help": "List the devices connected to the hotspot.\n\nExits 3 when a radio could not be asked.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network hotspot clients"
+    },
+    {
+      "arguments": [],
+      "help": "Switch the hotspot off; its drones lose this link.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network hotspot off"
+    },
+    {
+      "arguments": [],
+      "help": "Switch the hotspot on, now and at every start.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network hotspot on"
+    },
+    {
+      "arguments": [],
+      "help": "Change the hotspot's settings.\n\nThe hotspot restarts, so connected drones drop off for a few seconds. After\na new name or passphrase, drones need a new join file. The country also\napplies to the long-range radio.\n\nChanging one radio fixes the settings of all of them; --auto undoes that. It\ncannot be combined with --radio, --channel, --width, --standard or\n--max-stations.",
+      "options": [
+        {
+          "default": null,
+          "flags": [
+            "--ssid"
+          ],
+          "help": "Network name; starts with ADOS-GS-.",
+          "required": false,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--pass-file"
+          ],
+          "help": "File holding the passphrase (8 to 63 characters).",
+          "required": false,
+          "type": "file"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--country"
+          ],
+          "help": "Two-letter country code, such as IN or DE.",
+          "required": false,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--radio"
+          ],
+          "help": "The radio the options below apply to.",
+          "required": false,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--channel"
+          ],
+          "help": "WiFi channel: 1-13, 36-48 or 149-165.",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--width"
+          ],
+          "help": "Channel width in MHz.",
+          "required": false,
+          "type": "choice"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--standard"
+          ],
+          "help": "WiFi 4, 5 or 6.",
+          "required": false,
+          "type": "choice"
+        },
+        {
+          "default": null,
+          "flags": [
+            "--max-stations"
+          ],
+          "help": "Most drones on this radio.",
+          "required": false,
+          "type": "integer range"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--auto"
+          ],
+          "help": "Forget the per-radio settings and let the ground station choose them.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network hotspot set"
+    },
+    {
+      "arguments": [],
+      "help": "Show the hotspot and each of its radios.\n\nExits 3 when it is switched on but a radio is not running.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "network hotspot status"
+    },
+    {
+      "arguments": [],
       "help": "Stable-MAC pinning for no-efuse adapters.",
       "options": [],
       "path": "network mac"
@@ -1575,8 +1981,36 @@
     },
     {
       "arguments": [],
-      "help": "Inspect and control WFB radio pairing.",
-      "options": [],
+      "help": "Inspect and control WFB radio pairing.\n\nA ground station gives every drone it pairs the same radio key, so pairing\none more never disturbs the others. --rekey replaces that key: every drone\npaired before loses the radio link until it holds the new one.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--rekey"
+          ],
+          "help": "Ground station: replace the fleet's radio key and pair one drone with the new one.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--yes"
+          ],
+          "help": "With --rekey: do not ask.",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "With --rekey: output JSON. Without --yes it only lists the drones that would be cut off.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
       "path": "radio pair"
     },
     {
@@ -1599,7 +2033,7 @@
     },
     {
       "arguments": [],
-      "help": "Open a local-radio bind window. Drives the upstream wfb-ng bind protocol via the agent's REST. Returns the terminal session state when the protocol completes (≤60s).",
+      "help": "Open a local-radio bind window and pair with the rig on the other side. A ground station gives the drone the fleet key it already holds, so its other drones stay connected. Returns when the pairing ends.",
       "options": [
         {
           "default": null,
@@ -2044,6 +2478,104 @@
       "help": "Print the installed agent version (works when the service is down).",
       "options": [],
       "path": "version"
+    },
+    {
+      "arguments": [],
+      "help": "See and set what each drone of the fleet streams.",
+      "options": [],
+      "path": "video"
+    },
+    {
+      "arguments": [
+        {
+          "name": "drone",
+          "required": true
+        }
+      ],
+      "help": "Get full-quality video from DRONE until Ctrl-C.\n\nDRONE is a slot (3 or d03), a name or a device id. Exits 1 when there is no\nroom for it, and 3 when the focus was lost before Ctrl-C.",
+      "options": [
+        {
+          "default": null,
+          "flags": [
+            "--ttl"
+          ],
+          "help": "Hold it for this many seconds and return at once.",
+          "required": false,
+          "type": "integer range"
+        },
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "video focus"
+    },
+    {
+      "arguments": [],
+      "help": "Show the video of every drone.\n\nExits 3 when a drone's picture is missing or stands still.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "video list"
+    },
+    {
+      "arguments": [
+        {
+          "name": "drone",
+          "required": true
+        },
+        {
+          "name": "tier",
+          "required": true
+        }
+      ],
+      "help": "Fix the size of DRONE's always-on picture, or give it back with `auto`.\n\nDRONE is a slot (3 or d03), a name or a device id. From small to large:\nthumb, low, grid. For full quality use `ados video focus`. Exits 3 when the\ndrone is offline and gets the setting later.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "video tier"
+    },
+    {
+      "arguments": [
+        {
+          "name": "drone",
+          "required": true
+        }
+      ],
+      "help": "End a focus started with `ados video focus --ttl`.\n\nDRONE is a slot (3 or d03), a name or a device id. Exits 3 when somebody\nelse still holds the drone in focus.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "video unfocus"
     }
   ],
   "schema": 1

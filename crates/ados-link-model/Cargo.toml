@@ -6,13 +6,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "What the agent's daemons share about the links between a node, its peers and its operator: radio config and fleet addressing, keys, hop frames, rates, link quality and state, mesh roles, the encoder's attention state and who holds the controls."
+description = "What the agent's daemons share about the links between a node, its peers and its operator: radio config and fleet addressing, keys, hop frames, rates, link quality and state, mesh roles, the encoder's video tier and who holds the controls."
 
 [dependencies]
 ados-config = { path = "../ados-config" }
 ados-protocol = { workspace = true }
 ados-swarm = { workspace = true }
 anyhow = { workspace = true }
+base64 = { workspace = true }
+# Sealed exchanges (the invites and the fleet join): X25519 below, then this.
+chacha20poly1305 = "0.11"
+getrandom = { workspace = true }
+hex = { workspace = true }
 hmac = { workspace = true }
 # `JsonSchema` on the encoder profile the native front serves, for the generated
 # client types.
@@ -24,6 +29,9 @@ sha2 = { workspace = true }
 time = { version = "0.3", features = ["std", "formatting"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
+# Proves the two halves of the fleet keypair belong together, and agrees the
+# keys of sealed exchanges.
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
 
 [dev-dependencies]
 tempfile = "3"

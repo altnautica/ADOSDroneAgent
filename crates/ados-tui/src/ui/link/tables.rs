@@ -98,10 +98,27 @@ fn adapters(f: &mut Frame, area: Rect, core: &Core, c: &Counters) {
     let t = &core.theme;
     let lines = current(core, &ResourceId::Wfb).map(|w| {
         let list = items(Some(w), "adapters");
+        // Named only while the station runs several radio channels.
+        let grouped = list
+            .iter()
+            .any(|a| a.get("group").is_some_and(Value::is_string));
+        let group = |id: &str| {
+            if grouped {
+                format!("{id:<4}")
+            } else {
+                String::new()
+            }
+        };
         let mut out = vec![Line::from(Span::styled(
             format!(
-                "{:<7} {:<5} {:>9} {:>7} {:>6} {:>6}",
-                "iface", "role", "rssi", "pkts Δ", "lost Δ", "fec Δ"
+                "{:<7} {:<5} {}{:>9} {:>7} {:>6} {:>6}",
+                "iface",
+                "role",
+                group("grp"),
+                "rssi",
+                "pkts Δ",
+                "lost Δ",
+                "fec Δ"
             ),
             t.dim(),
         ))];
@@ -121,9 +138,10 @@ fn adapters(f: &mut Frame, area: Rect, core: &Core, c: &Counters) {
                 .unwrap_or_else(|| "—".into());
             out.push(Line::from(Span::styled(
                 format!(
-                    "{:<7} {:<5} {:>9} {:>7} {:>6} {:>6}",
+                    "{:<7} {:<5} {}{:>9} {:>7} {:>6} {:>6}",
                     truncate(iface, 7),
                     truncate(s(a, "role"), 5),
+                    group(s(a, "group")),
                     truncate(&rssi, 9),
                     delta(c, &format!("adapter:{iface}:packets")),
                     delta(c, &format!("adapter:{iface}:lost")),

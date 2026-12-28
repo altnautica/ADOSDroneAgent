@@ -2,12 +2,13 @@
 //! the armed interlock, the radio applier, unattended plugin updates and the
 //! installer.
 //!
-//! A drone judges its own flight controller. A ground station has none (the
-//! top-level `armed` of its state snapshot is its own empty vehicle, always
-//! false), so it judges the drones it relays, from the snapshot's
+//! A drone judges its own flight controller. A ground station judges the drones
+//! it relays, over the radio or its hotspot, from the snapshot's
 //! `relayed_vehicle` block: the vehicle it shows, and the rest of the fleet
-//! under `others`. Any one of them armed is enough, since they all fly on the
-//! same radio.
+//! under `others`. Any one of them armed is enough, since they all fly on its
+//! links. It normally has no flight controller of its own (the top-level
+//! `armed` of its snapshot is then an empty vehicle's, always false); the
+//! interlock also refuses while one plugged into it says it is armed.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -32,7 +33,7 @@ pub const LOST_ARMED_HOLD: Duration = Duration::from_secs(60);
 /// other.
 #[derive(Debug, Default)]
 struct RelayedArmed {
-    /// When each drone was last heard armed, by system id. A drone heard
+    /// When each drone was last heard armed, by fleet slot. A drone heard
     /// disarmed has no entry.
     last_armed_at: BTreeMap<Option<u64>, Instant>,
 }
@@ -42,15 +43,15 @@ impl RelayedArmed {
         if let Some((at, state)) = &snapshot {
             let live = now.saturating_duration_since(*at) <= ARMED_STATE_MAX_AGE;
             for block in relayed_blocks(state) {
-                let id = block.get("system_id").and_then(Value::as_u64);
+                let slot = block.get("slot").and_then(Value::as_u64);
                 if live && block.get("fresh").and_then(Value::as_bool) == Some(true) {
                     if heard_disarmed(block) {
-                        self.last_armed_at.remove(&id);
+                        self.last_armed_at.remove(&slot);
                     } else {
-                        self.last_armed_at.insert(id, *at);
+                        self.last_armed_at.insert(slot, *at);
                     }
                 } else if let Some(quiet_since) = quiet_and_armed_since(*at, block) {
-                    let last = self.last_armed_at.entry(id).or_insert(quiet_since);
+                    let last = self.last_armed_at.entry(slot).or_insert(quiet_since);
                     *last = quiet_since.max(*last);
                 }
             }
@@ -116,13 +117,19 @@ impl VehicleArmed {
 
     /// Whether the interlock refuses. A missing or stale snapshot proves
     /// nothing about any vehicle, so it refuses on either profile; only a live
-    /// one is judged.
+    /// one is judged. On a ground station a flight controller of its own counts
+    /// beside the relayed drones while it is connected: the last state of one
+    /// that was unplugged says nothing.
     pub fn refuses(&self, ground_station: bool, snapshot: Option<(Instant, Value)>) -> bool {
         let now = Instant::now();
         let live = snapshot
             .as_ref()
             .is_some_and(|(at, _)| now.saturating_duration_since(*at) <= ARMED_STATE_MAX_AGE);
-        !live || self.link_carries_armed(ground_station, snapshot, now)
+        let own_armed = snapshot.as_ref().is_some_and(|(_, state)| {
+            let is = |key: &str| state.get(key).and_then(Value::as_bool) == Some(true);
+            is("fc_connected") && is("armed")
+        });
+        !live || own_armed || self.link_carries_armed(ground_station, snapshot, now)
     }
 }
 
@@ -163,6 +170,19 @@ mod tests {
     }
 
     #[test]
+    fn a_ground_stations_own_armed_flight_controller_refuses() {
+        let refuses = |state| VehicleArmed::default().refuses(true, Some((Instant::now(), state)));
+        let mut own = gs_state(Some((true, false)));
+        assert!(!refuses(own.clone()));
+        own["armed"] = json!(true);
+        own["fc_connected"] = json!(true);
+        assert!(refuses(own.clone()));
+        // Unplugged since: its last word no longer holds anything up.
+        own["fc_connected"] = json!(false);
+        assert!(!refuses(own));
+    }
+
+    #[test]
     fn a_ground_station_that_hears_no_drone_is_free_unless_it_last_heard_one_armed() {
         let t0 = Instant::now();
         // Never heard a drone, a stale relayed block, or no state at all.
@@ -193,7 +213,8 @@ mod tests {
             .enumerate()
             .map(|(i, (fresh, armed, age_s))| {
                 json!({
-                    "system_id": i + 1,
+                    "slot": i + 1,
+                    "system_id": 1,
                     "fresh": fresh,
                     "age_s": *age_s as f64,
                     "vehicle": { "armed": armed, "last_heartbeat": "2026-11-20T00:00:00Z" },

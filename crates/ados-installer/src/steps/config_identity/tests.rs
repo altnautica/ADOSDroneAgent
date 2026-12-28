@@ -1,5 +1,5 @@
-use super::provision::default_agent_name;
 use super::*;
+use ados_protocol::identity::default_node_name;
 
 #[test]
 fn a_config_or_profile_that_cannot_be_written_is_an_error() {
@@ -17,6 +17,29 @@ fn a_config_or_profile_that_cannot_be_written_is_an_error() {
     std::fs::write(&own, "agent: {}\n").unwrap();
     write_default_config(&own, "abcdef012345", None, "drone", None).unwrap();
     assert_eq!(std::fs::read_to_string(&own).unwrap(), "agent: {}\n");
+}
+
+/// The upgrade path of a hotspot on a desktop PC: what one install writes is
+/// what the next one, given no flag, resolves and writes again.
+#[test]
+fn a_personal_hotspot_host_survives_an_upgrade() {
+    use ados_protocol::host_kind::{parse_conf, parse_hotspot, HostKind};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("host.conf");
+    let mut stored = false;
+    for (flag, want) in [
+        (Some(true), true),
+        (None, true),
+        (Some(false), false),
+        (None, false),
+    ] {
+        let hotspot = crate::host::resolve_hotspot(flag, stored, "ground_station");
+        write_host_conf(&path, HostKind::Personal, hotspot).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(parse_conf(&body), Some(HostKind::Personal));
+        stored = parse_hotspot(&body);
+        assert_eq!(stored, want, "{flag:?}");
+    }
 }
 
 #[test]
@@ -55,7 +78,7 @@ fn the_generated_config_names_the_node_by_the_identity_file() {
     let file = dir.path().join("device-id");
     std::fs::write(&file, format!("{id}\n")).unwrap();
 
-    let cfg = default_config_yaml(id, &default_agent_name(id), "drone", "", None, "");
+    let cfg = default_config_yaml(id, &default_node_name(id), "drone", "", None, "");
     let parsed: serde_norway::Value = serde_norway::from_str(&cfg).unwrap();
     let configured = parsed["agent"]["device_id"].as_str().unwrap();
     assert_eq!(configured, std::fs::read_to_string(&file).unwrap().trim());
@@ -187,23 +210,4 @@ fn profile_conf_body_is_yaml_line() {
         profile_conf_body("ground_station", "edge", None),
         "profile: ground_station\nchannel: edge\n"
     );
-}
-
-#[test]
-fn hosts_rewrite_replaces_existing_127_0_1_1() {
-    let hosts = "127.0.0.1\tlocalhost\n127.0.1.1\told-name\n::1\tlocalhost\n";
-    let out = rewrite_hosts_body(hosts, "skynode");
-    assert!(out.contains("127.0.1.1\tskynode"));
-    assert!(!out.contains("old-name"));
-    // The other lines survive.
-    assert!(out.contains("127.0.0.1\tlocalhost"));
-    assert!(out.contains("::1\tlocalhost"));
-}
-
-#[test]
-fn hosts_rewrite_appends_when_absent() {
-    let hosts = "127.0.0.1\tlocalhost\n";
-    let out = rewrite_hosts_body(hosts, "gs-example");
-    assert!(out.contains("127.0.1.1\tgs-example"));
-    assert!(out.ends_with('\n'));
 }

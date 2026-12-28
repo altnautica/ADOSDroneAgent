@@ -1,6 +1,16 @@
 use super::*;
 use tokio::net::UdpSocket as TestSocket;
 
+/// The frames of a datagram that is for `drone-0001`.
+fn for_the_drone(datagram: &[u8]) -> Vec<u8> {
+    let (channel, payload) = aux_mux::decode(datagram).expect("a valid aux datagram");
+    assert_eq!(channel, AuxChannel::ToDrone);
+    let (to, channel, frames) = aux_mux::from_drone_payload(payload).unwrap();
+    assert_eq!(to, DroneAddress::new(1, "drone-0001"));
+    assert_eq!(channel, AuxChannel::Mavlink);
+    frames.to_vec()
+}
+
 /// A MAVLink v2 frame carrying `payload_len` bytes.
 fn mav2(payload_len: u8, seq: u8) -> Vec<u8> {
     let mut f = vec![0xFD, payload_len, 0, 0, seq, 1, 1, 0, 0, 0];
@@ -13,7 +23,10 @@ fn mav2(payload_len: u8, seq: u8) -> Vec<u8> {
 fn a_chunk_that_fits_is_passed_through_whole() {
     let c = mav2(10, 1);
     let empty: &[u8] = &[];
-    assert_eq!(split_oversize(&c), (vec![c.as_slice()], empty));
+    assert_eq!(
+        split_oversize(&c, AUX_MAX_PAYLOAD),
+        (vec![c.as_slice()], empty)
+    );
 }
 
 #[test]
@@ -28,7 +41,7 @@ fn an_oversize_chunk_is_split_on_frame_boundaries_rather_than_dropped() {
         chunk.extend_from_slice(&mav2(200, expected as u8));
         expected += 1;
     }
-    let (pieces, remainder) = split_oversize(&chunk);
+    let (pieces, remainder) = split_oversize(&chunk, AUX_MAX_PAYLOAD);
     assert!(remainder.is_empty());
     assert_eq!(pieces.len(), expected, "every frame must survive the split");
     for p in &pieces {
@@ -50,7 +63,7 @@ fn an_oversize_chunk_carries_its_partial_tail_instead_of_losing_it() {
     let tail = &next[..20];
     chunk.extend_from_slice(tail);
     let partial = AtomicU64::new(0);
-    let pieces = pieces_to_send(&chunk, &partial);
+    let pieces = pieces_to_send(&chunk, AUX_MAX_PAYLOAD, &partial);
     assert_eq!(pieces.last().copied(), Some(tail), "the tail is carried");
     assert_eq!(partial.load(Ordering::Relaxed), 0);
 }
@@ -60,7 +73,7 @@ fn a_tail_too_large_for_one_datagram_is_dropped_and_counted() {
     let mut chunk = mav2(10, 0);
     chunk.extend(std::iter::repeat_n(0x00u8, AUX_MAX_PAYLOAD + 10));
     let partial = AtomicU64::new(0);
-    let pieces = pieces_to_send(&chunk, &partial);
+    let pieces = pieces_to_send(&chunk, AUX_MAX_PAYLOAD, &partial);
     assert_eq!(pieces, vec![&chunk[..mav2(10, 0).len()]]);
     assert_eq!(partial.load(Ordering::Relaxed), 1);
 }
@@ -68,9 +81,12 @@ fn a_tail_too_large_for_one_datagram_is_dropped_and_counted() {
 #[tokio::test]
 async fn a_full_queue_reports_the_drop() {
     let (sender, _rx) = AuxUplinkSender::detached(2);
-    assert!(sender.send(b"a"));
-    assert!(sender.send(b"b"));
-    assert!(!sender.send(b"c"), "a full queue must report the drop");
+    assert!(sender.send(b"a", None));
+    assert!(sender.send(b"b", None));
+    assert!(
+        !sender.send(b"c", None),
+        "a full queue must report the drop"
+    );
     assert_eq!(sender.queue_full_dropped(), 1);
 }
 
@@ -80,7 +96,7 @@ fn an_unparseable_oversize_chunk_is_passed_through_rather_than_guessed_at() {
     // fail CRC on the far side and read as line noise. An honest encoder
     // rejection is better than a fabricated boundary.
     let chunk = vec![0x00u8; AUX_MAX_PAYLOAD + 50];
-    let (pieces, remainder) = split_oversize(&chunk);
+    let (pieces, remainder) = split_oversize(&chunk, AUX_MAX_PAYLOAD);
     assert_eq!(pieces.len(), 1);
     assert!(remainder.is_empty());
 }
@@ -96,11 +112,11 @@ async fn a_steady_stream_still_flushes_on_the_window() {
     // control link, clearing only when the client went quiet.
     let listener = TestSocket::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let sender = spawn(port);
+    let sender = spawn(port, FleetLan::one_for_test());
 
     // Send steadily at half the batch window for well over one window.
     for i in 0..12u8 {
-        sender.send(&mav2(4, i));
+        sender.send(&mav2(4, i), None);
         tokio::time::sleep(BATCH_WINDOW / 2).await;
     }
 
@@ -132,8 +148,7 @@ async fn without_waiting(listener: &TestSocket) -> Option<Vec<u8>> {
     let mut buf = [0u8; 4096];
     for _ in 0..20_000 {
         if let Ok(n) = listener.try_recv(&mut buf) {
-            let (_, payload) = aux_mux::decode(&buf[..n]).unwrap();
-            return Some(payload.to_vec());
+            return Some(for_the_drone(&buf[..n]));
         }
         tokio::task::yield_now().await;
     }
@@ -144,16 +159,19 @@ async fn without_waiting(listener: &TestSocket) -> Option<Vec<u8>> {
 async fn sticks_modes_and_commands_go_at_once_with_what_was_waiting() {
     for id in [11, 69, 70, 75, 76] {
         let listener = TestSocket::bind("127.0.0.1:0").await.unwrap();
-        let sender = spawn(listener.local_addr().unwrap().port());
+        let sender = spawn(
+            listener.local_addr().unwrap().port(),
+            FleetLan::one_for_test(),
+        );
         let start = tokio::time::Instant::now();
         let param_read = message(20);
-        sender.send(&param_read);
+        sender.send(&param_read, None);
         assert_eq!(
             without_waiting(&listener).await,
             None,
             "bulk traffic waits for the window"
         );
-        sender.send(&message(id));
+        sender.send(&message(id), None);
         let mut both = param_read;
         both.extend(message(id));
         assert_eq!(without_waiting(&listener).await, Some(both), "message {id}");
@@ -166,8 +184,8 @@ async fn a_sent_frame_arrives_framed_on_the_target_port() {
     let listener = TestSocket::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    let sender = spawn(port);
-    sender.send(b"\xfdhello-frame-bytes");
+    let sender = spawn(port, FleetLan::one_for_test());
+    sender.send(b"\xfdhello-frame-bytes", None);
 
     let mut buf = [0u8; 256];
     let (n, _) = tokio::time::timeout(Duration::from_millis(500), listener.recv_from(&mut buf))
@@ -175,10 +193,7 @@ async fn a_sent_frame_arrives_framed_on_the_target_port() {
         .expect("no datagram arrived within the batch window")
         .unwrap();
 
-    let (channel, payload) =
-        aux_mux::decode(&buf[..n]).expect("must decode as a valid aux datagram");
-    assert_eq!(channel, AuxChannel::Mavlink);
-    assert_eq!(payload, b"\xfdhello-frame-bytes");
+    assert_eq!(for_the_drone(&buf[..n]), b"\xfdhello-frame-bytes");
 }
 
 #[tokio::test]
@@ -186,10 +201,10 @@ async fn several_quick_frames_batch_into_one_datagram() {
     let listener = TestSocket::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    let sender = spawn(port);
-    sender.send(b"AAA");
-    sender.send(b"BBB");
-    sender.send(b"CCC");
+    let sender = spawn(port, FleetLan::one_for_test());
+    sender.send(b"AAA", None);
+    sender.send(b"BBB", None);
+    sender.send(b"CCC", None);
 
     let mut buf = [0u8; 256];
     let (n, _) = tokio::time::timeout(Duration::from_millis(500), listener.recv_from(&mut buf))
@@ -197,8 +212,7 @@ async fn several_quick_frames_batch_into_one_datagram() {
         .expect("no datagram arrived")
         .unwrap();
 
-    let (_, payload) = aux_mux::decode(&buf[..n]).unwrap();
-    assert_eq!(payload, b"AAABBBCCC");
+    assert_eq!(for_the_drone(&buf[..n]), b"AAABBBCCC");
 
     // Only one datagram — the three frames shared one batch window rather
     // than each triggering its own radio transmission.

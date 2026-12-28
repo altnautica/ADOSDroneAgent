@@ -60,7 +60,6 @@ async fn a_write_that_drops_a_link_is_refused_armed_and_allowed_disarmed() {
         ("radio.crsf.packet_rate_hz", json!(250), true),
         ("radio.crsf.mavlink_command_enabled", json!(true), true),
         ("network.hotspot.enabled", json!(false), true),
-        ("network.hotspot.channel", json!(11), true),
         ("network.hotspot.ssid", json!("ADOS-field"), true),
         ("host.share_on_lan", json!(true), sharing_drops),
         // These take effect at a restart; the key list holds them.
@@ -188,5 +187,29 @@ fn every_key_whose_effect_drops_a_link_is_guarded() {
 fn every_guarded_key_is_a_config_field() {
     for key in GUARDED_CONFIG_KEYS.iter().chain(GUARDED_CONFIG_ENABLES) {
         assert!(schema::field(key.split('.')).is_some(), "{key}");
+    }
+}
+
+/// The config route stores no hotspot radio, so the interlock has nothing to
+/// refuse: armed or not, the answer names the guarded route that does.
+#[tokio::test]
+async fn hotspot_radios_are_refused_by_the_config_route_armed_or_not() {
+    let body = json!({
+        "key": "network.hotspot.radios",
+        "value": [{ "id": "a", "channel": 149 }],
+    });
+    for armed in [true, false] {
+        let (dir, state) = state_for_profile("ground_station");
+        state
+            .state
+            .set_snapshot_for_test(gs_state(Some((true, armed))));
+        let config = dir.path().join("config.yaml");
+        let before = std::fs::read_to_string(&config).unwrap();
+        let router = crate::routes::build_router(crate::front::FrontState::new(state), false);
+        let (status, answer) = send(router, "PUT", "/api/config", &body.to_string()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "armed: {armed}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains("/api/v1/ground-station/network/ap"));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
     }
 }

@@ -604,6 +604,15 @@
       "websocket": false
     },
     {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/relay/peer-secret",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
       "method": "POST",
       "notes": null,
       "path": "/api/relay/peer-secret",
@@ -1081,9 +1090,153 @@
       "websocket": false
     },
     {
+      "method": "WS",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/detections/ws",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": true
+    },
+    {
+      "method": "DELETE",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/focus",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
       "method": "POST",
       "notes": null,
-      "path": "/api/v1/ground-station/fleet/hero",
+      "path": "/api/v1/ground-station/fleet/focus",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "DELETE",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/invite",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/invite",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/invite",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/join",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/join",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/members",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "DELETE",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/members/{device_id}",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "PUT",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/members/{device_id}",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/members/{device_id}/move",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/members/{device_id}/restart-video",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/rebalance",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "DELETE",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/reserved/{slot}",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/select",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/ground-station/fleet/tier",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",
@@ -1729,15 +1882,6 @@
       "websocket": false
     },
     {
-      "method": "DELETE",
-      "notes": "relay-forbidden",
-      "path": "/api/v1/ground-station/wfb/pair/{device_id}",
-      "public": false,
-      "relay_forbidden": true,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
       "method": "GET",
       "notes": null,
       "path": "/api/v1/ground-station/wfb/receiver/combined",
@@ -1927,6 +2071,24 @@
       "websocket": false
     },
     {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/network/fleet-ap",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/v1/network/fleet-leave",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
       "method": "GET",
       "notes": null,
       "path": "/api/v1/network/mac/adapters",
@@ -1997,6 +2159,15 @@
       "relay_forbidden": false,
       "served_by": "native",
       "websocket": true
+    },
+    {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/v1/pilot/target",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
     },
     {
       "method": "GET",
@@ -2341,33 +2512,6 @@
       "websocket": false
     },
     {
-      "method": "DELETE",
-      "notes": null,
-      "path": "/api/video/profile",
-      "public": false,
-      "relay_forbidden": false,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
-      "method": "GET",
-      "notes": null,
-      "path": "/api/video/profile",
-      "public": false,
-      "relay_forbidden": false,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
-      "method": "POST",
-      "notes": null,
-      "path": "/api/video/profile",
-      "public": false,
-      "relay_forbidden": false,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
       "method": "POST",
       "notes": null,
       "path": "/api/video/record/start",
@@ -2407,6 +2551,33 @@
       "method": "GET",
       "notes": null,
       "path": "/api/video/snapshot",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "DELETE",
+      "notes": null,
+      "path": "/api/video/tier",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/video/tier",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/video/tier",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",
@@ -2551,6 +2722,15 @@
       "method": "GET",
       "notes": null,
       "path": "/api/wfb/history",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/wfb/move",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",

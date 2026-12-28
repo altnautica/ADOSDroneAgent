@@ -113,6 +113,34 @@ async fn a_write_coerces_a_string_to_the_field_type_and_persists_it() {
     assert_eq!(read["agent"]["name"], json!("gs-7"), "other keys survive");
 }
 
+/// The radios change through the access-point route, which the armed interlock
+/// covers; this one never stores them, whatever shape they come in.
+#[tokio::test]
+async fn hotspot_radios_are_refused_with_the_route_that_sets_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    let list = json!([{"id": "a", "channel": 149}]);
+    let named = |key: &str, (status, body): (StatusCode, Value)| {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(
+            (&body["error"], &body["field"]),
+            (&json!("E_INVALID"), &json!(key))
+        );
+        let message = body["message"].as_str().unwrap();
+        assert!(message.contains("PUT /api/v1/ground-station/network/ap"));
+    };
+    for (key, value) in [
+        ("network.hotspot.radios", list.clone()),
+        ("network.hotspot.radios", json!("[]")),
+        ("network.hotspot.radios.0.channel", json!(149)),
+    ] {
+        named(key, body_of(put(&cfg, key, value.clone())).await);
+        let many = [change("ui.theme", json!("light")), change(key, value)];
+        named(key, body_of(put_many(&cfg, &many)).await);
+    }
+    assert!(!cfg.exists(), "nothing is written");
+}
+
 #[tokio::test]
 async fn an_unknown_key_is_a_key_not_found_error() {
     let dir = tempfile::tempdir().unwrap();
@@ -296,6 +324,7 @@ async fn a_string_that_does_not_coerce_is_an_invalid_value_error() {
 /// suite asserts each fixture the model refuses is named here.
 const INVALID_FIXTURES: &[&str] = &[
     "battery-critical-ge-low.yaml",
+    "fleet-busy-low-ge-high.yaml",
     "mesh-channel-36.yaml",
     "profile-bogus.yaml",
     "swarm-hard-ge-radius.yaml",

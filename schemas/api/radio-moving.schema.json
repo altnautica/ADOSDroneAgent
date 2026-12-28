@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/wfb/move`: the drone is on its way.",
+  "properties": {
+    "moving": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "moving"
+  ],
+  "title": "RadioMoving",
+  "type": "object"
+}

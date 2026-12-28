@@ -35,6 +35,7 @@
 //! fields and their construction.
 
 mod client_framer;
+mod client_use;
 pub(crate) use client_framer::ClientFramer;
 #[cfg(any(unix, test))]
 pub(crate) use client_framer::ConnFramers;
@@ -292,6 +293,8 @@ pub struct FcConnection {
     undelivered: crate::edge_counts::EdgeCounts,
     /// Which requested streams arrive, per message id (`send_scheduler::StreamWatch`).
     stream_watch: send_scheduler::StreamWatch,
+    /// When a client last used the flight controller ([`client_use`]).
+    client_use: client_use::ClientUse,
     /// Which client connection's sticks each vehicle takes ([`stick_latch`]).
     sticks: stick_latch::StickLatch,
 }
@@ -362,6 +365,7 @@ impl FcConnection {
             lagged: std::sync::Arc::default(),
             undelivered: crate::edge_counts::EdgeCounts::default(),
             stream_watch: send_scheduler::StreamWatch::default(),
+            client_use: client_use::ClientUse::default(),
             sticks: stick_latch::StickLatch::default(),
         })
     }

@@ -159,12 +159,13 @@ pub async fn get_pairing_info(
     };
 
     // Radio-pair signal: the same predicate `GET /api/wfb/pair` answers from —
-    // this role's own key file, exactly 64 bytes, with a readable fingerprint.
-    let radio_paired = ados_protocol::pair_proof::role_key_fingerprint(
+    // this role's own key, once a drone and a ground station share it.
+    let radio_paired = ados_control_core::wfb_pair_state::status(
+        &paths.config,
         &paths.wfb_key_dir,
         ados_control_core::wfb_pair_state::bind_role_for(&profile),
     )
-    .is_some();
+    .paired;
 
     // The folded bind-session snapshot from the cross-process sentinel.
     let bind_state = read_bind_state(paths);

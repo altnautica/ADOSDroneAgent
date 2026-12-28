@@ -1,3 +1,4 @@
+use super::ap::Joined;
 use super::*;
 
 /// Read a response body as JSON.
@@ -166,13 +167,17 @@ fn classify_treats_garbage_as_unavailable() {
 
 // ── persist_hotspot ──────────────────────────────────────────────────────
 
-fn ap(enabled: Option<bool>, ssid: Option<&str>, channel: Option<i64>) -> ApUpdate {
+fn ap(enabled: Option<bool>, ssid: Option<&str>, channel: Option<u16>) -> ApUpdate {
     ApUpdate {
         enabled,
         ssid: ssid.map(str::to_string),
         passphrase: None,
-        channel,
+        radios: channel.map(|c| vec![radio("a", c)]),
     }
+}
+
+fn radio(id: &str, channel: u16) -> ados_config::hotspot::HotspotRadio {
+    serde_json::from_value(json!({"id": id, "channel": channel})).unwrap()
 }
 
 #[test]
@@ -182,23 +187,28 @@ fn persist_hotspot_saves_every_setting_and_mirrors_the_switch_onto_its_marker() 
     let marker = dir.path().join("hotspot-enabled");
     std::fs::write(
         &cfg,
-        "agent:\n  name: gs-1\nnetwork:\n  hotspot:\n    channel: 6\n    ssid: ADOS-GS-OLD\n",
+        "agent:\n  name: gs-1\nnetwork:\n  hotspot:\n    ssid: ADOS-GS-OLD\n",
     )
     .unwrap();
-    let on = persist_hotspot(&cfg, &ap(Some(true), Some("ADOS-GS-NEW"), Some(11))).unwrap();
-    assert!(on);
-    assert!(
-        marker.exists(),
-        "both access-point units start only with it"
-    );
+    persist_hotspot(&cfg, &ap(Some(true), Some("ADOS-GS-NEW"), Some(149))).unwrap();
+    assert!(marker.exists(), "the units start only with it");
     let saved = ados_config::hotspot::hotspot_settings_from(&cfg).unwrap();
-    assert_eq!((saved.ssid.as_str(), saved.channel), ("ADOS-GS-NEW", 11));
+    assert_eq!(saved.ssid, "ADOS-GS-NEW");
+    assert_eq!(saved.radios, [radio("a", 149)]);
 
-    // A change that leaves the switch alone keeps it, and reports it.
-    assert!(persist_hotspot(&cfg, &ap(None, None, Some(1))).unwrap());
+    // A change that leaves the switch alone keeps it; the list is replaced
+    // whole, and an empty one is automatic again.
+    persist_hotspot(&cfg, &ap(None, None, Some(36))).unwrap();
     assert!(marker.exists());
+    let auto = ApUpdate {
+        radios: Some(Vec::new()),
+        ..ApUpdate::default()
+    };
+    persist_hotspot(&cfg, &auto).unwrap();
+    let saved = ados_config::hotspot::hotspot_settings_from(&cfg).unwrap();
+    assert!(saved.radios.is_empty());
     // Off removes the marker.
-    assert!(!persist_hotspot(&cfg, &ap(Some(false), None, None)).unwrap());
+    persist_hotspot(&cfg, &ap(Some(false), None, None)).unwrap();
     assert!(!marker.exists());
 
     // Other keys survive.
@@ -231,7 +241,14 @@ async fn the_switch_is_saved_before_the_daemon_is_asked_and_a_failed_start_is_an
         ready
     });
     let cfg = dir.path().join("config.yaml");
-    let resp = put_network_ap_at(&sock, cfg.clone(), ap(Some(true), None, None)).await;
+    let resp = put_network_ap_at(
+        &sock,
+        cfg.clone(),
+        dir.path(),
+        ap(Some(true), None, None),
+        &Joined::default(),
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         body_json(resp).await["detail"]["error"]["code"],
@@ -264,7 +281,14 @@ async fn an_absent_daemon_is_told_apart_from_settings_that_were_not_saved() {
             "The passphrase is not changed",
         ),
     ] {
-        let resp = put_network_ap_at(&dir.path().join("none.sock"), cfg.clone(), update).await;
+        let resp = put_network_ap_at(
+            &dir.path().join("none.sock"),
+            cfg.clone(),
+            dir.path(),
+            update,
+            &Joined::default(),
+        )
+        .await;
         assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
         let body = body_json(resp).await;
         let message = body["detail"]["error"]["message"].as_str().unwrap();
@@ -272,24 +296,84 @@ async fn an_absent_daemon_is_told_apart_from_settings_that_were_not_saved() {
     }
 }
 
+/// The answer is the same view a read gives: the saved switch beside what the
+/// hotspot's owner published once it had applied the change.
 #[cfg(unix)]
 #[tokio::test]
-async fn the_ap_answer_carries_the_saved_switch_beside_the_running_state() {
+async fn the_ap_answer_is_the_view_after_the_change() {
     let dir = tempfile::tempdir().unwrap();
-    let sock = canned_socket(
-        dir.path(),
-        r#"{"ok":true,"enabled":false,"running":false,"ssid":"ADOS-GS-ABCD","channel":6}"#,
+    let sock = canned_socket(dir.path(), r#"{"ok":true}"#).await;
+    let status = ados_net::managers::HotspotStatus {
+        ssid: "ADOS-GS-ABCD".into(),
+        ..Default::default()
+    };
+    std::fs::write(
+        dir.path().join("ap-guard.json"),
+        serde_json::to_vec(&status).unwrap(),
     )
-    .await;
+    .unwrap();
     let cfg = dir.path().join("config.yaml");
     std::fs::write(&cfg, "network:\n  hotspot:\n    enabled: true\n").unwrap();
-    let resp = put_network_ap_at(&sock, cfg, ap(None, None, Some(6))).await;
+    let resp = put_network_ap_at(
+        &sock,
+        cfg,
+        dir.path(),
+        ap(None, None, Some(6)),
+        &Joined::default(),
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_json(resp).await;
     assert_eq!(
-        (&body["enabled"], &body["running"]),
-        (&json!(true), &json!(false))
+        (&body["enabled"], &body["running"], &body["ssid"]),
+        (&json!(true), &json!(false), &json!("ADOS-GS-ABCD"))
     );
+}
+
+/// Drones that joined keep the old name and passphrase, so whoever changes one
+/// is told; writing what is already in force strands nobody.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_new_name_or_passphrase_says_that_joined_drones_need_a_new_join_file() {
+    let warned = |update: ApUpdate, drones: usize| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = canned_socket(dir.path(), r#"{"ok":true}"#).await;
+        let status = ados_net::managers::HotspotStatus {
+            ssid: "ADOS-GS-ABCD".into(),
+            ..Default::default()
+        };
+        let sidecar = dir.path().join("ap-guard.json");
+        std::fs::write(sidecar, serde_json::to_vec(&status).unwrap()).unwrap();
+        let cfg = dir.path().join("config.yaml");
+        std::fs::write(&cfg, "network: {}\n").unwrap();
+        let joined = Joined {
+            drones,
+            passphrase: "walkwalk1".into(),
+        };
+        let resp = put_network_ap_at(&sock, cfg, dir.path(), update, &joined).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let warnings = body_json(resp).await["warnings"].clone();
+        warnings.as_array().unwrap().first().cloned()
+    };
+    let secret = |p: &str| ApUpdate {
+        passphrase: Some(p.into()),
+        ..Default::default()
+    };
+    for update in [ap(None, Some("ADOS-GS-NEW"), None), secret("walkwalk2")] {
+        let why = warned(update, 3).await.unwrap();
+        let why = why.as_str().unwrap();
+        assert!(
+            why.contains("3 drones") && why.contains("new join file"),
+            "{why}"
+        );
+    }
+    for (update, drones) in [
+        (ap(None, Some("ADOS-GS-ABCD"), Some(36)), 3),
+        (secret("walkwalk1"), 3),
+        (secret("walkwalk2"), 0),
+    ] {
+        assert_eq!(warned(update, drones).await, None);
+    }
 }
 
 // ── persist_share_uplink ─────────────────────────────────────────────────
@@ -581,17 +665,18 @@ async fn a_leave_returns_the_daemon_reply_with_the_transport_flag_stripped() {
 }
 
 /// A newline in the SSID or passphrase would inject a hostapd directive, a
-/// short passphrase or an off-band channel would stop the AP on restart, and a
-/// name without the prefix would be saved and then replaced.
+/// short passphrase or a channel the hotspot may not use would stop the AP on
+/// restart, and a name without the prefix would be saved and then replaced.
 #[test]
 fn ap_settings_hostapd_cannot_take_are_refused_before_the_daemon() {
-    let ap = |ssid: Option<&str>, passphrase: Option<&str>, channel: Option<i64>| ApUpdate {
+    let ap = |ssid: Option<&str>, passphrase: Option<&str>, channel: Option<u16>| ApUpdate {
         enabled: None,
         ssid: ssid.map(str::to_string),
         passphrase: passphrase.map(str::to_string),
-        channel,
+        radios: channel.map(|c| vec![radio("a", c)]),
     };
     assert!(validate_ap_update(&ap(Some("ADOS-GS-7"), Some("correct-horse"), Some(6))).is_ok());
+    assert!(validate_ap_update(&ap(None, None, Some(36))).is_ok());
     assert!(validate_ap_update(&ap(None, None, None)).is_ok());
     let reason = validate_ap_update(&ap(Some("Field"), None, None)).unwrap_err();
     assert!(reason.contains("ADOS-GS-"), "{reason}");
@@ -602,8 +687,8 @@ fn ap_settings_hostapd_cannot_take_are_refused_before_the_daemon() {
         ap(None, Some("x\nwpa=0xxxxx"), None),
         ap(None, Some("short"), None),
         ap(None, None, Some(14)),
-        ap(None, None, Some(36)),
-        ap(None, None, Some(-1)),
+        ap(None, None, Some(52)),
+        ap(None, None, Some(5955)),
         ap(None, None, Some(0)),
     ] {
         assert!(validate_ap_update(&bad).is_err(), "{bad:?} must be refused");

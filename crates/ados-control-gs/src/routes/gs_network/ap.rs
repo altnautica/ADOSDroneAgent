@@ -1,227 +1,210 @@
-//! The AP leg of the aggregate network view: hostapd state, AP guard, station list.
+//! The AP leg of the aggregate network view: the hotspot's radios, who is on
+//! them, and why the hotspot is up or down.
+
+use ados_config::hotspot::HotspotRadio;
+use ados_net::managers::{HotspotStatus, RadioStatus, AP_ADDR};
 
 use super::*;
 
-/// The AP leg over the live hostapd state.
+/// The AP leg.
 ///
-/// On any ground station the leg reports the hostapd live status:
-/// `running` from `systemctl is-active ados-hostapd`, the resolved SSID, the
-/// channel, the AP interface, the `192.168.4.1` gateway, and the associated
-/// station MACs. The front has no in-process hostapd manager, but every one of
-/// those legs reads off the same live seams the manager reads, so the front
-/// probes them directly instead of reporting a static not-running shape.
-///
-/// - `enabled` — the saved on/off switch (`network.hotspot.enabled`).
-/// - `running` — `systemctl is-active ados-hostapd.service == active`. It can
-///   differ from `enabled`: an AP that failed to start, or one stood down for a
-///   client uplink.
-/// - `ssid` / `channel` — what the AP runs under, by the rules its owner applies
-///   ([`ados_net::managers::resolve_ssid`], [`ados_net::managers::resolve_channel`]).
-/// - `interface` — the configured AP interface, defaulting to `wlan0`.
-/// - `gateway` — `192.168.4.1` while the AP is running, else null (the manager's
-///   `status()` reports the gateway only when the unit is up).
-/// - `connected_clients` — the associated station MACs from
-///   `iw dev <iface> station dump` while running, else the empty list.
-///
-/// `async` rather than taking the two live legs as injected parameters: the pure
-/// composition is already split out into `ap_view_compose`, so what is left here
-/// IS the I/O shell, and hoisting the probes into the handler would have to hoist
-/// `ap_interface(cfg)` with them (the `iw` probe needs the resolved interface) —
-/// moving config derivation out of the view and buying no testability, since the
-/// shape is already tested through `ap_view_compose`.
-pub(super) async fn ap_view(cfg: &Value) -> ApView {
-    let hotspot = cfg
-        .get("network")
-        .filter(|v| v.is_object())
-        .and_then(|v| v.get("hotspot"))
-        .filter(|v| v.is_object());
-    let configured_ssid = hotspot
-        .and_then(|h| h.get("ssid"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let configured_id = cfg
-        .get("agent")
-        .filter(|v| v.is_object())
-        .and_then(|v| v.get("device_id"))
-        .and_then(Value::as_str);
-    let device_id = ados_protocol::identity::device_id(configured_id);
-    let ssid = ados_net::managers::resolve_ssid(configured_ssid, &device_id);
-    let channel = hotspot
-        .and_then(|h| h.get("channel"))
-        .and_then(json_to_i64)
-        .map_or(DEFAULT_AP_CHANNEL, ados_net::managers::resolve_channel);
-    let enabled = hotspot
-        .and_then(|h| h.get("enabled"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let interface = ap_interface(cfg);
-
-    // `systemctl is-active ados-hostapd.service`. A probe that got no answer
-    // (no `systemctl`, a spawn error, a timeout) is unknown, not down.
-    let running = ados_control_core::probe::unit_state(HOSTAPD_UNIT).await;
-    let clients = if running == Some(true) {
-        station_dump_macs(&interface).await
-    } else {
-        Vec::new()
-    };
-    let mut view = ap_view_compose(&ssid, channel, &interface, enabled, running, clients);
-    view.guard = Some(ap_guard_diagnostics());
+/// The network daemon owns the hotspot and publishes what each radio is doing
+/// (the `ap-guard` sidecar in `run_dir`), so this reports its answer and never
+/// one of its own. The clients of a radio on the air are read here, off the
+/// radio itself.
+pub(crate) async fn ap_view(cfg: &Value, run_dir: &Path) -> ApView {
+    let sidecar = run_dir.join(ados_protocol::paths::AP_GUARD_JSON);
+    let live =
+        ados_control_core::probe::offload(move || ados_net::managers::read_hotspot_from(&sidecar))
+            .await
+            .flatten();
+    let hotspot: HotspotSection = cfg
+        .pointer(HOTSPOT_POINTER)
+        .and_then(|h| serde_json::from_value(h.clone()).ok())
+        .unwrap_or_default();
+    let configured_id = cfg.pointer("/agent/device_id").and_then(Value::as_str);
+    let mut view = ap_view_compose(&hotspot, live, || {
+        ados_protocol::identity::device_id(configured_id)
+    });
+    for radio in &mut view.radios {
+        if let (true, Some(iface)) = (radio.up, &radio.iface) {
+            radio.clients = station_macs(iface).await;
+        }
+    }
+    view.connected_clients = view
+        .radios
+        .iter()
+        .flat_map(|r| r.clients.iter().flatten().cloned())
+        .collect();
     view
 }
 
 /// The AP leg of the aggregate network view.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ApView {
-    /// The AP channel; `null` beside `configError`.
-    pub channel: Option<i64>,
-    /// The associated station MACs while the AP runs.
+    /// Whether any Wi-Fi radio is joined to a network as a client; `null` while
+    /// the network service does not answer.
+    pub client_uplink_active: Option<bool>,
+    /// Every client on any radio, by MAC address.
     pub connected_clients: Vec<String>,
     /// The saved on/off switch; `null` beside `configError`.
     pub enabled: Option<bool>,
-    /// The AP gateway while the AP runs, else `null`.
+    /// The ground station's address on its hotspot while a radio is on the air,
+    /// else `null`.
     pub gateway: Option<&'static str>,
-    /// The resolved AP interface; `null` beside `configError`.
-    pub interface: Option<String>,
-    /// Whether the hostapd unit runs; `null` when the probe got no answer.
+    /// A change of channel that waits until no drone is armed, in words for the
+    /// operator.
+    pub pending: Option<String>,
+    pub radios: Vec<ApRadio>,
+    /// Whether at least one radio says it is on the air; `null` when the network
+    /// service does not answer.
     pub running: Option<bool>,
-    /// The resolved SSID; `null` beside `configError`.
+    /// The name every radio broadcasts, or will once the hotspot is on.
     pub ssid: Option<String>,
-    #[serde(flatten)]
-    pub guard: Option<ApGuard>,
-}
-
-/// The setup-AP guard's live decision: why the AP is up or down.
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-pub struct ApGuard {
-    /// The guard's client-uplink flag, passed through; `null` when absent.
-    pub client_uplink_active: Value,
-    /// `unknown` when the guard has not reported.
+    /// `unknown` while the network service does not answer.
     pub standdown_reason: String,
+    /// The hotspot is down because the node's only Wi-Fi radio is joined to a
+    /// network.
     pub standing_down: bool,
-    /// The guard's Wi-Fi phy count, passed through; `null` when absent.
-    pub wifi_phy_count: Value,
+    /// What the operator should know about the channels in use.
+    pub warnings: Vec<String>,
+    /// Wi-Fi radios on the node, the long-range one not counted; `null` while
+    /// the network service does not answer.
+    pub wifi_phy_count: Option<usize>,
 }
 
-/// The setup-AP guard's live decision (`standing_down` + reason + phy count +
-/// client-uplink flag), merged into the AP view so an operator can see WHY the
-/// AP is up or down. The count + client flag pass through verbatim (a JSON
-/// number / bool, or null when absent); an absent or unreadable sidecar reads
-/// as not standing down, reason `unknown`.
-pub(super) fn ap_guard_diagnostics() -> ApGuard {
-    let guard = ados_control_core::sidecar::read_object(
-        &ados_protocol::paths::ap_guard_json(),
-        "ap-guard",
-        std::time::SystemTime::now(),
-    )
-    .unwrap_or_default();
-    ApGuard {
-        client_uplink_active: guard
-            .get("client_uplink_active")
-            .cloned()
-            .unwrap_or(Value::Null),
-        standdown_reason: guard
-            .get("reason")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown")
-            .to_string(),
-        standing_down: guard
-            .get("standing_down")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        wifi_phy_count: guard.get("wifi_phy_count").cloned().unwrap_or(Value::Null),
-    }
+/// One radio of the hotspot. `id`, `match` and the four settings are the ones a
+/// `PUT .../network/ap` takes, so a client can send a row back changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct ApRadio {
+    /// The address its clients know it by; `null` without an adapter.
+    pub bssid: Option<String>,
+    pub channel: u16,
+    /// The clients on it, by MAC address; `null` when it is not on the air or
+    /// could not be asked.
+    pub clients: Option<Vec<String>>,
+    /// Why it is not on the air, in words an operator can act on.
+    pub error: Option<String>,
+    pub id: String,
+    /// The interface it runs on; `null` without an adapter.
+    pub iface: Option<String>,
+    /// The adapter it is tied to, by MAC address or USB port; empty is
+    /// automatic.
+    #[serde(rename = "match")]
+    pub selector: String,
+    pub max_stations: u32,
+    /// `n`, `ac` or `ax`.
+    pub standard: String,
+    pub up: bool,
+    pub width_mhz: u16,
 }
 
-/// Compose the `_ap_view` body from already-probed pieces: the resolved SSID, the
-/// channel, the AP interface, the saved switch, the live running flag, and the
-/// associated station MACs.
-/// Split out so the shape + the running-vs-not-running gating are unit tested without
-/// the `systemctl` / `iw` IO.
-pub(super) fn ap_view_compose(
-    ssid: &str,
-    channel: u32,
-    interface: &str,
-    enabled: bool,
-    running: Option<bool>,
-    clients: Vec<String>,
-) -> ApView {
-    ApView {
-        channel: Some(channel.into()),
-        connected_clients: clients,
-        enabled: Some(enabled),
-        gateway: (running == Some(true)).then_some(AP_GATEWAY_IP),
-        interface: Some(interface.to_owned()),
-        running,
-        ssid: Some(ssid.to_owned()),
-        guard: None,
-    }
-}
-
-/// The AP interface, resolved the way the hostapd manager resolves it.
-///
-/// Reporting the configured value, or a literal when none is set, made this a
-/// surface asserting something nothing had checked: the manager binds
-/// `resolve_ap_interface(hotspot.interface)`, which classifies by driver and
-/// refuses the flight radio, so on a default-config box the two disagreed
-/// exactly when it mattered. The configured value is still the input, and is
-/// still honoured when it names a real non-radio interface.
-pub(super) fn ap_interface(cfg: &Value) -> String {
-    let configured = cfg
-        .get("network")
-        .filter(|v| v.is_object())
-        .and_then(|v| v.get("hotspot"))
-        .filter(|v| v.is_object())
-        .and_then(|h| h.get("interface"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_default();
-
-    ados_protocol::netif::resolve_ap_interface(
-        configured,
-        ados_protocol::netif::radio_interface().as_deref(),
-    )
-    .unwrap_or_else(|_| {
-        // Resolution refused (the configured name is the radio, or the box has
-        // no onboard WiFi). The manager falls back the same way rather than
-        // failing the whole status read.
-        if configured.is_empty() {
-            AP_IFACE.to_string()
-        } else {
-            configured.to_string()
+impl From<RadioStatus> for ApRadio {
+    fn from(radio: RadioStatus) -> Self {
+        Self {
+            bssid: radio.bssid,
+            channel: radio.channel,
+            clients: None,
+            error: radio.error,
+            id: radio.id,
+            iface: radio.iface,
+            selector: radio.selector,
+            max_stations: radio.max_stations,
+            standard: radio.standard,
+            up: radio.up,
+            width_mhz: radio.width_mhz,
         }
-    })
+    }
 }
 
-/// The associated station MACs from `iw dev <iface> station dump`, parsing the
-/// `Station <mac> (on <iface>)` header lines and lowercasing each MAC, reproducing
-/// the manager's `_connected_clients`. A missing `iw` / a non-zero exit / a spawn
-/// error / a timeout all yield the empty list, matching the manager's `except` /
-/// `not ok` returns.
-pub(super) async fn station_dump_macs(interface: &str) -> Vec<String> {
-    parse_station_dump(
-        ados_control_core::probe::capture(
-            "iw",
-            &["dev", interface, "station", "dump"],
-            ados_control_core::probe::PROBE_TIMEOUT,
-        )
-        .await
-        .text(),
+/// A saved radio nobody has reported on.
+fn unreported(radio: &HotspotRadio, enabled: bool) -> ApRadio {
+    ApRadio {
+        bssid: None,
+        channel: radio.channel,
+        clients: None,
+        error: enabled.then(|| "The network service is not running".to_string()),
+        id: radio.id.clone(),
+        iface: None,
+        selector: radio.selector.clone(),
+        max_stations: radio.max_stations,
+        standard: radio.standard.as_str().to_string(),
+        up: false,
+        width_mhz: radio.width_mhz,
+    }
+}
+
+/// Compose the view from the saved settings and what the hotspot's owner last
+/// published (`None` while it is not running). The clients are filled in after.
+pub(super) fn ap_view_compose(
+    saved: &HotspotSection,
+    live: Option<HotspotStatus>,
+    device_id: impl FnOnce() -> String,
+) -> ApView {
+    let base = ApView {
+        client_uplink_active: None,
+        connected_clients: Vec::new(),
+        enabled: Some(saved.enabled),
+        gateway: None,
+        pending: None,
+        radios: Vec::new(),
+        running: None,
+        ssid: None,
+        standdown_reason: "unknown".to_string(),
+        standing_down: false,
+        warnings: Vec::new(),
+        wifi_phy_count: None,
+    };
+    match live {
+        Some(live) => {
+            let running = live.radios.iter().any(|r| r.up);
+            ApView {
+                client_uplink_active: Some(live.client_uplink_active),
+                gateway: running.then_some(AP_ADDR),
+                pending: live.pending,
+                radios: live.radios.into_iter().map(ApRadio::from).collect(),
+                running: Some(running),
+                ssid: Some(live.ssid),
+                standdown_reason: live.reason,
+                standing_down: live.standing_down,
+                warnings: live.warnings,
+                wifi_phy_count: Some(live.wifi_phy_count),
+                ..base
+            }
+        }
+        None => ApView {
+            radios: saved
+                .radios
+                .iter()
+                .map(|r| unreported(r, saved.enabled))
+                .collect(),
+            ssid: Some(ados_net::managers::resolve_ssid(&saved.ssid, &device_id())),
+            ..base
+        },
+    }
+}
+
+/// The clients of `iface`, or `None` when the radio could not be asked.
+async fn station_macs(iface: &str) -> Option<Vec<String>> {
+    let out = ados_control_core::probe::capture(
+        "iw",
+        &["dev", iface, "station", "dump"],
+        ados_control_core::probe::PROBE_TIMEOUT,
     )
+    .await;
+    match out {
+        ados_control_core::probe::ProbeOutput::Ok(text) => Some(parse_station_dump(&text)),
+        ados_control_core::probe::ProbeOutput::Unavailable => None,
+    }
 }
 
 /// Parse the MAC addresses out of `iw … station dump` output: each associated
 /// station begins with a `Station <mac> …` line whose second whitespace token is
 /// the MAC, lowercased.
 pub(super) fn parse_station_dump(text: &str) -> Vec<String> {
-    let mut macs = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("Station ") {
-            if let Some(mac) = rest.split_whitespace().next() {
-                macs.push(mac.to_lowercase());
-            }
-        }
-    }
-    macs
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("Station "))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .map(str::to_lowercase)
+        .collect()
 }

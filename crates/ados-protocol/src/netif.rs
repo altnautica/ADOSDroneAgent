@@ -16,50 +16,61 @@
 //! than a hand-written driver list. Three hand-written copies of that list
 //! already exist in the tree, which is exactly how such lists drift apart.
 //!
-//! The pure half ([`choose_ap_interface`]) is separated from the sysfs half so
-//! both name orderings can be tested without a radio present — the ordering IS
-//! the bug, so it has to be exercised deliberately.
+//! Three roles are told apart here: the flight radio ([`is_wfb_adapter`]), the
+//! radios that can host the hotspot ([`ap_candidates`]) and the one a client
+//! join uses ([`choose_station_interface`]). The hotspot is decided by what the
+//! hardware reports it can do ([`phy`]), not by a list of drivers.
+//!
+//! The pure halves are separated from the sysfs half so both name orderings
+//! can be tested without a radio present — the ordering IS the bug, so it has to
+//! be exercised deliberately.
 
 use std::path::{Path, PathBuf};
 
 use crate::wfb_tables::{DENY_DRIVER_PREFIXES, DENY_VID, WFB_COMPATIBLE, WFB_COMPATIBLE_DRIVERS};
 
-/// A wireless interface and the kernel driver bound to it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+mod ap;
+pub mod phy;
+pub use ap::{ap_candidates, usb_order, ApCandidate};
+
+/// The bridge every hotspot radio is a port of. It carries the ground station's
+/// own address, so that address stays put while radios come and go.
+pub const HOTSPOT_BRIDGE: &str = "br-ados";
+
+/// Where the network daemon writes one hostapd config per hotspot radio,
+/// `<id>.conf`, run by [`hostapd_unit`].
+pub const HOSTAPD_CONF_DIR: &str = "/etc/ados/hostapd";
+
+/// The unit that runs hotspot radio `id`.
+pub fn hostapd_unit(id: &str) -> String {
+    format!("ados-hostapd@{id}.service")
+}
+
+/// A wireless interface: its name, which moves between boots, and what does not.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WirelessIface {
     pub name: String,
+    /// The kernel driver bound to it.
     pub driver: String,
+    /// `phy0`: the wiphy it belongs to, the name `iw phy` lists it under.
+    pub phy: Option<String>,
+    /// The adapter's own MAC address, lowercase. Not the interface's current
+    /// one, which a network manager may have randomized, except on a chip that
+    /// was given none: its interface address is the one that can be pinned.
+    pub mac: Option<String>,
+    /// The USB port it is plugged into (`1-1.2`); `None` for an onboard chip.
+    pub usb_path: Option<String>,
+    /// `(idVendor, idProduct)` of a USB adapter.
+    pub usb_id: Option<(u16, u16)>,
 }
 
-/// Why no access-point interface could be chosen.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ApIfaceError {
-    /// The box has no onboard WiFi at all. Running the access point on the
-    /// flight radio is never the better outcome, so the AP does not start.
-    NoOnboardWifi,
-    /// An operator pinned an interface that is the WFB radio.
-    ConfiguredIsRadio { iface: String, driver: String },
-    /// An operator pinned an interface that is not present.
-    ConfiguredMissing { iface: String },
-}
-
-impl std::fmt::Display for ApIfaceError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NoOnboardWifi => write!(
-                f,
-                "no onboard WiFi interface found; refusing to run the access \
-                 point on the WFB radio"
-            ),
-            Self::ConfiguredIsRadio { iface, driver } => write!(
-                f,
-                "configured AP interface {iface} is the WFB radio (driver \
-                 {driver}); refusing to take the aircraft's radio link"
-            ),
-            Self::ConfiguredMissing { iface } => {
-                write!(f, "configured AP interface {iface} is not present")
-            }
-        }
+impl WirelessIface {
+    /// Whether this is the long-range flight radio: by driver and USB id, or
+    /// because it is `radio_iface`, the interface the radio reports it took. The
+    /// second leg means a wrong classification still cannot put the hotspot or a
+    /// client join on the flight link.
+    pub fn is_flight_radio(&self, radio_iface: Option<&str>) -> bool {
+        is_wfb_adapter(&self.driver, self.usb_id) || radio_iface == Some(self.name.as_str())
     }
 }
 
@@ -96,12 +107,36 @@ pub fn is_wfb_adapter(driver: &str, vid_pid: Option<(u16, u16)>) -> bool {
     is_injection_driver(&d)
 }
 
+/// Whether a flight radio is plugged in, by the USB ids under `root`
+/// (`/sys/bus/usb/devices`). A radio driven from user space has no network
+/// interface to recognise it by.
+pub fn flight_radio_plugged_in(root: &Path) -> bool {
+    let id = |dir: &Path, file: &str| {
+        let text = std::fs::read_to_string(dir.join(file)).ok()?;
+        u16::from_str_radix(text.trim(), 16).ok()
+    };
+    std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| {
+            let dir = e.path();
+            let ids = id(&dir, "idVendor").zip(id(&dir, "idProduct"));
+            ids.is_some() && is_wfb_adapter("", ids)
+        })
+}
+
 /// `(idVendor, idProduct)` of the USB device backing a netdev under `root`.
 ///
 /// The netdev's `device` link points at the USB *interface* node, which has no
 /// id files; they live on the parent *device* node, one (sometimes more) levels
 /// up. The walk is bounded so a non-USB device never climbs to the root.
 pub fn usb_vid_pid_in(root: &Path, iface: &str) -> Option<(u16, u16)> {
+    usb_device_in(root, iface).map(|(_, ids)| ids)
+}
+
+/// The USB port path (`1-1.2`, the device node's own name) and ids.
+fn usb_device_in(root: &Path, iface: &str) -> Option<(String, (u16, u16))> {
     const MAX_PARENT_HOPS: usize = 4;
     let mut dir = std::fs::canonicalize(root.join(iface).join("device")).ok()?;
     for _ in 0..=MAX_PARENT_HOPS {
@@ -109,10 +144,11 @@ pub fn usb_vid_pid_in(root: &Path, iface: &str) -> Option<(u16, u16)> {
             std::fs::read_to_string(dir.join("idVendor")),
             std::fs::read_to_string(dir.join("idProduct")),
         ) {
-            return Some((
+            let ids = (
                 u16::from_str_radix(vid.trim(), 16).ok()?,
                 u16::from_str_radix(pid.trim(), 16).ok()?,
-            ));
+            );
+            return Some((dir.file_name()?.to_string_lossy().into_owned(), ids));
         }
         dir = dir.parent()?.to_path_buf();
     }
@@ -124,54 +160,64 @@ pub fn usb_vid_pid(iface: &str) -> Option<(u16, u16)> {
     usb_vid_pid_in(Path::new(NET_DIR), iface)
 }
 
-/// True when this driver is onboard management WiFi — the access-point radio.
+/// True when this driver is onboard management WiFi.
 ///
 /// This is the generated deny-set the radio uses to make sure it never grabs
-/// management WiFi for injection. Read from the other direction it is exactly
-/// "the interface the access point wants", which is why it is reused here
-/// rather than a second list being invented.
+/// management WiFi for injection. Read from the other direction it is the
+/// built-in chip, the one a client join prefers.
 pub fn is_onboard_wifi_driver(driver: &str) -> bool {
     let d = driver.trim().to_ascii_lowercase();
     DENY_DRIVER_PREFIXES.iter().any(|p| d.starts_with(p))
 }
 
-/// Choose the access-point interface. Pure — no filesystem, no radio.
+/// Choose the interface a client join uses. Pure — no filesystem, no radio.
 ///
-/// Order: an explicit operator setting, then the first onboard-WiFi driver.
-/// `radio_iface` is the interface the radio reports it actually took (from its
-/// own sidecar); anything matching it is refused outright, so even a wrong
-/// classification cannot end with hostapd on the flight link.
-pub fn choose_ap_interface(
+/// Never the flight radio. A radio that is not in `hosting` (the hotspot's own
+/// ports) comes before one that is, so a join takes the hotspot down only on a
+/// box with no other radio; then the onboard chip, then USB port order.
+pub fn choose_station_interface(
     ifaces: &[WirelessIface],
-    configured: &str,
     radio_iface: Option<&str>,
-) -> Result<String, ApIfaceError> {
-    let is_radio = |c: &WirelessIface| {
-        is_injection_driver(&c.driver) || radio_iface.is_some_and(|r| r == c.name)
-    };
-
-    let configured = configured.trim();
-    if !configured.is_empty() {
-        return match ifaces.iter().find(|c| c.name == configured) {
-            Some(c) if is_radio(c) => Err(ApIfaceError::ConfiguredIsRadio {
-                iface: c.name.clone(),
-                driver: c.driver.clone(),
-            }),
-            Some(c) => Ok(c.name.clone()),
-            // Absent is an error rather than a silent fallback: an operator who
-            // named an interface should be told it is missing, not quietly
-            // given a different one.
-            None => Err(ApIfaceError::ConfiguredMissing {
-                iface: configured.to_string(),
-            }),
-        };
-    }
-
+    hosting: &[String],
+) -> Option<String> {
     ifaces
         .iter()
-        .find(|c| is_onboard_wifi_driver(&c.driver) && !is_radio(c))
+        .filter(|c| !c.is_flight_radio(radio_iface))
+        .min_by_key(|c| {
+            (
+                hosting.contains(&c.name),
+                !is_onboard_wifi_driver(&c.driver),
+                usb_order(c.usb_path.as_deref()),
+                c.name.clone(),
+            )
+        })
         .map(|c| c.name.clone())
-        .ok_or(ApIfaceError::NoOnboardWifi)
+}
+
+/// [`choose_station_interface`] on this box, as it is wired right now.
+pub fn station_interface() -> Option<String> {
+    choose_station_interface(
+        &list_wireless(),
+        radio_interface().as_deref(),
+        &bridge_ports(HOTSPOT_BRIDGE),
+    )
+}
+
+/// The interfaces that are ports of `bridge` under `root`, sorted.
+pub fn bridge_ports_in(root: &Path, bridge: &str) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(root.join(bridge).join("brif"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    out.sort();
+    out
+}
+
+/// [`bridge_ports_in`] against the live `/sys/class/net`.
+pub fn bridge_ports(bridge: &str) -> Vec<String> {
+    bridge_ports_in(Path::new(NET_DIR), bridge)
 }
 
 const NET_DIR: &str = "/sys/class/net";
@@ -186,6 +232,15 @@ pub fn driver_name_in(root: &Path, iface: &str) -> Option<String> {
 /// True when the interface is 802.11 (it carries a `phy80211` node).
 pub fn is_wireless_in(root: &Path, iface: &str) -> bool {
     root.join(iface).join("phy80211").exists() || root.join(iface).join("wireless").exists()
+}
+
+/// Whether an address was made up rather than assigned to the hardware (the
+/// locally administered bit). A driver whose chip holds none makes a new one at
+/// every boot, and only the interface's own address may have been pinned since.
+pub fn is_made_up_mac(mac: &str) -> bool {
+    mac.get(..2)
+        .and_then(|first| u8::from_str_radix(first, 16).ok())
+        .is_some_and(|first| first & 0x02 != 0)
 }
 
 /// Every wireless interface with its driver, sorted by name for determinism.
@@ -203,8 +258,27 @@ pub fn list_wireless_in(root: &Path) -> Vec<WirelessIface> {
             if name == "lo" || !is_wireless_in(root, &name) {
                 return None;
             }
+            let driver = driver_name_in(root, &name)?;
+            let phy_dir = root.join(&name).join("phy80211");
+            let read = |file: &str| {
+                let text = std::fs::read_to_string(phy_dir.join(file)).ok()?;
+                let text = text.trim();
+                (!text.is_empty()).then(|| text.to_string())
+            };
+            let (usb_path, usb_id) = usb_device_in(root, &name).unzip();
             Some(WirelessIface {
-                driver: driver_name_in(root, &name)?,
+                driver,
+                phy: read("name"),
+                mac: read("macaddress")
+                    .filter(|mac| !is_made_up_mac(mac))
+                    .or_else(|| {
+                        let text =
+                            std::fs::read_to_string(root.join(&name).join("address")).ok()?;
+                        Some(text.trim().to_string())
+                    })
+                    .map(|mac| mac.to_ascii_lowercase()),
+                usb_path,
+                usb_id,
                 name,
             })
         })
@@ -238,14 +312,6 @@ pub fn radio_interface_from(path: &Path) -> Option<String> {
 /// radio publishes the interface it actually selected.
 pub fn radio_interface() -> Option<String> {
     radio_interface_from(&crate::paths::wfb_stats_json())
-}
-
-/// Resolve the access-point interface on this box.
-pub fn resolve_ap_interface(
-    configured: &str,
-    radio_iface: Option<&str>,
-) -> Result<String, ApIfaceError> {
-    choose_ap_interface(&list_wireless(), configured, radio_iface)
 }
 
 /// Drivers that present an Ethernet-class interface without being a wired

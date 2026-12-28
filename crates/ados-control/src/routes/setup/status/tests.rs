@@ -112,10 +112,31 @@ fn only_the_raw_mavlink_socket_is_offered() {
 #[test]
 fn a_truncated_radio_key_is_not_a_bond() {
     let dir = tempfile::tempdir().unwrap();
-    let bound = || read_local(dir.path(), dir.path()).radio_bound;
+    let bound = || read_local(dir.path(), dir.path(), dir.path()).radio_bound;
     assert!(!bound());
     std::fs::write(dir.path().join("rx.key"), [0u8; 10]).unwrap();
     assert!(!bound());
     std::fs::write(dir.path().join("rx.key"), [0u8; 64]).unwrap();
     assert!(bound());
+}
+
+/// The name shown is the one to join: what the hotspot broadcasts, or what it
+/// will once it is on. The saved text may hold a placeholder, or a name the
+/// hotspot does not use.
+#[test]
+fn the_hotspot_name_is_the_one_on_the_air() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config::of("network:\n  hotspot:\n    ssid: ADOS-{device_id}\n");
+    let shown = || {
+        let local = read_local(dir.path(), dir.path(), dir.path());
+        network_status(&config, &local, None, 8080, "58c27faf").hotspot_ssid
+    };
+    assert_eq!(shown(), "ADOS-GS-58C2");
+    let status = ados_net::managers::HotspotStatus {
+        ssid: "ADOS-GS-FIELD".into(),
+        ..Default::default()
+    };
+    let body = serde_json::to_vec(&status).unwrap();
+    std::fs::write(dir.path().join(AP_GUARD_JSON), body).unwrap();
+    assert_eq!(shown(), "ADOS-GS-FIELD");
 }

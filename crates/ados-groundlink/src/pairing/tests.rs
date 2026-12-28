@@ -20,10 +20,11 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UdpSocket, UnixStream};
 
 use super::client::request_join;
-use super::crypto::{decrypt_invite, generate_keypair};
+use super::crypto::decrypt_invite;
 use super::relay_rekey::{self, RelayRekeyReceiver, RelayRekeyState};
 use super::window::{new_invite_code, parse_join};
 use super::*;
+use ados_link_model::sealed::generate_keypair;
 
 const MS_KEYS: &[&str] = &[
     "opened_at_ms",

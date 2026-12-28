@@ -512,6 +512,11 @@ mod relay_authorization {
             ),
             Ok(None)
         );
+        // Asking for the key to seal it to, and once a secret is held not even
+        // that without a ticket.
+        let ask = request(RpcMethod::Get, BOOTSTRAP, b"", "");
+        assert_eq!(authorize(None, &ask, ME, NOW), Ok(None));
+        assert!(authorize(Some(SECRET), &ask, ME, NOW).is_err());
         assert_eq!(
             authorize(
                 None,
@@ -529,9 +534,9 @@ mod relay_authorization {
     }
 
     #[test]
-    fn the_carve_out_is_that_one_method_and_that_one_path() {
+    fn the_carve_out_is_those_two_methods_and_that_one_path() {
         for (method, path) in [
-            (RpcMethod::Get, BOOTSTRAP),
+            (RpcMethod::Patch, BOOTSTRAP),
             (RpcMethod::Put, BOOTSTRAP),
             (RpcMethod::Delete, BOOTSTRAP),
             (

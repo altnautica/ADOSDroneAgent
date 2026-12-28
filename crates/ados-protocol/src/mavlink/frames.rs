@@ -106,6 +106,36 @@ pub fn payload(frame: &[u8]) -> Option<&[u8]> {
     frame.get(at..at + len)
 }
 
+/// `MAV_TYPE_GCS`: a ground station's own HEARTBEAT, never a vehicle.
+const MAV_TYPE_GCS: u8 = 6;
+/// `MAV_AUTOPILOT_INVALID`: a component that is not a flight controller (a
+/// companion computer, a gimbal, the drone agent's own heartbeat).
+const MAV_AUTOPILOT_INVALID: u8 = 8;
+
+/// The sender's system id when `frame` is a flight controller's HEARTBEAT.
+///
+/// Only an autopilot's own HEARTBEAT names the vehicle. The drone's tee also
+/// carries frames the FC forwards from other components (a ground station on
+/// a telemetry radio, a companion computer), and counting those would give the
+/// drone a system id it does not have: commands for it would be refused, and two
+/// healthy drones that each carry a local ground station would read as sharing
+/// one.
+#[must_use]
+pub fn autopilot_heartbeat_system_id(frame: &[u8]) -> Option<u8> {
+    if msg_id(frame)? != 0 {
+        return None;
+    }
+    let payload = payload(frame)?;
+    // A v2 sender trims trailing zero bytes from the payload, so a field past
+    // the end reads as zero rather than as a runt.
+    let byte = |i: usize| payload.get(i).copied().unwrap_or(0);
+    // HEARTBEAT wire order: custom_mode u32, type u8, autopilot u8, ...
+    if byte(4) == MAV_TYPE_GCS || byte(5) == MAV_AUTOPILOT_INVALID {
+        return None;
+    }
+    sys_comp(frame).map(|(sys, _)| sys)
+}
+
 /// Whole frames from the head of a buffer of back-to-back frames, by header
 /// length, without allocating.
 ///

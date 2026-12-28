@@ -113,3 +113,42 @@ async fn a_host_that_is_not_this_node_is_a_421() {
         StatusCode::SWITCHING_PROTOCOLS
     );
 }
+
+/// The ground station's client against this proxy: it is told apart from one
+/// with another key, and the key is not needed on the handshake.
+#[tokio::test]
+async fn the_ground_station_and_the_drone_prove_the_key_to_each_other() {
+    use ados_fleet_link::{Dial, LinkError, Peer, Station};
+    let dir = tempfile::tempdir().unwrap();
+    let pairing = dir.path().join("pairing.json");
+    std::fs::write(&pairing, r#"{"paired": true, "api_key": "k"}"#).unwrap();
+    let fc = FcConnection::new(
+        crate::config::MavlinkConfig::default(),
+        Arc::new(tokio::sync::Mutex::new(
+            crate::state::VehicleState::default(),
+        )),
+        Arc::new(tokio::sync::Mutex::new(
+            crate::param_cache::ParamCache::new(dir.path().join("params.json")),
+        )),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap();
+    let auth = WsProxyAuth::new(true, pairing);
+    tokio::spawn(async move {
+        while let Ok((stream, peer)) = listener.accept().await {
+            tokio::spawn(handle_ws_client(fc.clone(), stream, peer, auth.clone()));
+        }
+    });
+    let own = format!("/?device={}", ados_protocol::identity::device_id(None));
+    let dial = Dial {
+        path: if own.ends_with('=') { "/" } else { &own },
+        max_message: 1024,
+        read_buffer: 1024,
+        prepare: |_| Ok(()),
+        timeout: Duration::from_secs(5),
+    };
+    let station = Station::default();
+    assert!(station.dial(&Peer::new(at, "k"), dial).await.is_ok());
+    let other = station.dial(&Peer::new(at, "another"), dial).await;
+    assert!(matches!(other, Err(LinkError::Stranger(401))));
+}

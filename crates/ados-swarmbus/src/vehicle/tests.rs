@@ -30,7 +30,7 @@ fn a_flying_snapshot_maps_every_field_into_the_beacon() {
     assert_eq!(b.vy_cms, -40);
     assert_eq!(b.vz_cms, -7);
     assert!(b.armed() && b.guided() && b.gps_ok());
-    assert!(!b.hero() && !b.emergency());
+    assert!(!b.full_video() && !b.emergency());
     // The precedence field has no source here and stays zero, so every reader
     // decodes `hold` until the autonomy layer sets it.
     assert_eq!(b.status & STATUS_PRECEDENCE_MASK, 0);
@@ -259,22 +259,24 @@ fn the_guided_bit_matches_the_mode_string_case_insensitively() {
     assert!(!fixed(Some(&json!({"mode": 4})), 1, 0).guided());
 }
 
-/// The hero bit is the video service's flag, and an absent key must read as
-/// thumbnail — the boot default that stops 24 drones each claiming the full
-/// video allocation.
+/// The full-video bit says the video tier is `main`, and an absent or null tier must
+/// not set it: that would have 24 drones each claiming the full video
+/// allocation.
 #[test]
-fn the_hero_bit_tracks_the_video_profile_extra_and_defaults_to_thumbnail() {
-    let profile = |p: Value| {
+fn the_full_video_bit_is_set_only_at_the_main_tier() {
+    let full = |tier: Value| {
         let mut s = flying();
-        s["video_profile"] = p;
-        fixed(Some(&s), 1, 0).hero()
+        s["video_tier"] = tier;
+        fixed(Some(&s), 1, 0).full_video()
     };
-    assert!(profile(json!("hero")));
-    assert!(!profile(json!("thumbnail")));
-    assert!(!profile(json!("HERO")), "the wire value is exactly `hero`");
-    assert!(!profile(json!(null)));
-    assert!(!profile(json!(true)));
-    assert!(!fixed(Some(&flying()), 1, 0).hero(), "absent key");
+    assert!(full(json!("main")));
+    for below in ["grid", "low", "thumb"] {
+        assert!(!full(json!(below)), "{below}");
+    }
+    assert!(!full(json!("MAIN")), "the wire value is exactly `main`");
+    assert!(!full(json!(null)));
+    assert!(!full(json!(true)));
+    assert!(!fixed(Some(&flying()), 1, 0).full_video(), "absent key");
 }
 
 /// An out-of-range reading must clamp, never wrap: a wrapped velocity turns a
@@ -333,19 +335,19 @@ fn a_filled_beacon_round_trips_through_the_wire() {
 
 /// A dead fix under a live producer zeroes what receivers dead-reckon and
 /// clears GPS_OK, but keeps every bit that says what the aircraft is doing.
-/// Zeroing those too broadcast an armed, guided hero in hard separation as a
-/// disarmed `hold` drone, and let a second hero be promoted.
+/// Zeroing those too broadcast an armed, guided drone in hard separation as a
+/// disarmed `hold` drone.
 #[test]
 fn an_untrusted_fix_keeps_the_condition_bits_and_precedence() {
     let mut s = flying();
-    s["video_profile"] = json!("hero");
+    s["video_tier"] = json!("main");
     s["swarm_emergency"] = json!(true);
     s["swarm_precedence"] = json!("hard-separation");
     let b = beacon_from_state(Some(&s), false, 3, 77);
     assert_eq!((b.lat, b.lon, b.alt_msl_dm), (0, 0, 0));
     assert_eq!((b.vx_cms, b.vy_cms, b.vz_cms), (0, 0, 0));
     assert!(!b.gps_ok(), "a dead fix must not claim GPS_OK");
-    assert!(b.armed() && b.guided() && b.hero() && b.emergency());
+    assert!(b.armed() && b.guided() && b.full_video() && b.emergency());
     assert_eq!(b.precedence(), ModePrecedence::HardSeparation);
     assert_eq!((b.slot, b.seq_ms), (3, 77));
 }

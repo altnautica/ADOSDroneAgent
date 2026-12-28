@@ -53,14 +53,14 @@ pub async fn forget_all_networks(runner: &dyn CmdRunner) -> Result<usize, String
 }
 
 impl WifiClientManager {
-    /// Scan for nearby networks on the station interface. When hostapd holds
-    /// the radio the scan runs in `ap-force` mode so the AP stays up.
+    /// Scan for nearby networks on the station interface. When the
+    /// hotspot runs on it the scan runs in `ap-force` mode so the AP stays up.
     pub async fn scan(&self) -> Result<Vec<Value>, String> {
         let Some(iface) = self.interface() else {
             return Err("no station radio".to_string());
         };
-        let ap_active = self.is_hostapd_active().await;
-        crate::iw_scan::scan(self.runner.as_ref(), &iface, ap_active).await
+        let hosting = self.is_hosting(&iface).await;
+        crate::iw_scan::scan(self.runner.as_ref(), &iface, hosting).await
     }
 
     /// Delete a saved NetworkManager connection profile by name. Removes the

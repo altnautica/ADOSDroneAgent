@@ -169,3 +169,21 @@ pub fn apply_offered_secret(
     }
     install_secret(path, offered)
 }
+
+/// Make `secret` the held one, whatever is held now. Only for a secret that came
+/// sealed by the ground station this node's radio is on: the rule of
+/// [`decide_accept`] is for offers nobody can vouch for. Blocking file IO.
+pub fn replace_secret(path: &std::path::Path, secret: &str) -> std::io::Result<()> {
+    let _guard = RELAY_SECRET_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    match decide_accept(load_secret_at(path).as_deref(), secret) {
+        AcceptDecision::AlreadyHeld => Ok(()),
+        AcceptDecision::RefusedMalformed => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "not a relay secret",
+        )),
+        AcceptDecision::Accept | AcceptDecision::RefusedWouldOverwrite => {
+            prepare_secret_dir(path)?;
+            crate::sidecar::write_atomic(path, secret.as_bytes(), 0o600)
+        }
+    }
+}

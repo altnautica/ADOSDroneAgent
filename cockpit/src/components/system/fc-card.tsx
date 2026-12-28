@@ -79,5 +79,14 @@ export function FcCard({
     );
   }
 
-  return <SystemCard title={t("panels.fc.title")}>{body}</SystemCard>;
+  return (
+    <SystemCard title={t("panels.fc.title")}>
+      {fc?.system_id_note ? (
+        <p role="status" className="pb-2 text-xs text-warn">
+          {fc.system_id_note}
+        </p>
+      ) : null}
+      {body}
+    </SystemCard>
+  );
 }

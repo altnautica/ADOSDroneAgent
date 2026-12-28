@@ -1,0 +1,32 @@
+[package]
+name = "ados-fleet-link"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "How a ground station and a drone on its hotspot prove to each other that they hold the drone's pairing key, without sending it: request tickets, signed answers, and the one client every station service dials a drone with."
+
+[dependencies]
+# The single-use nonce cache.
+ados-protocol = { workspace = true }
+bytes = { workspace = true }
+futures-util = { version = "0.3", default-features = false }
+hex = { workspace = true }
+hmac = { workspace = true }
+http = { workspace = true }
+http-body = "1"
+http-body-util = { workspace = true }
+# `client-legacy` is the pooling client: a poll every second keeps one
+# connection to each drone open instead of opening one per request.
+hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
+parking_lot = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = "0.29"
+tracing = { workspace = true }
+
+[dev-dependencies]
+hyper = { workspace = true }

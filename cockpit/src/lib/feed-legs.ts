@@ -17,11 +17,16 @@ export function resolveLegVideoUrls(
   };
 }
 
-/** The legs the tabs offer: the concurrent legs the status body advertises
+/** The role a dual-encode drone lists its second encode under. It is the
+ *  primary camera again at a lower rate, not another camera. */
+const SECOND_ENCODE_ROLE = "grid";
+
+/** The legs the tabs offer: the concurrent cameras the status body advertises
  *  when there is more than one, else the camera roster. */
 export function feedCameras(streams: StatusStream[] | undefined, roster: RosterCamera[]): RosterCamera[] {
-  if (streams && streams.length > 1) {
-    return streams.map((s) => ({
+  const cameras = streams?.filter((s) => s.role !== SECOND_ENCODE_ROLE) ?? [];
+  if (cameras.length > 1) {
+    return cameras.map((s) => ({
       id: s.id,
       role: s.role,
       live: s.live ?? undefined,

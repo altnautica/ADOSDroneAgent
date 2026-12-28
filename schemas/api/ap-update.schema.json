@@ -1,15 +1,74 @@
 {
+  "$defs": {
+    "HotspotRadio": {
+      "description": "One radio of the hotspot. Every radio broadcasts the same name and takes the\nsame passphrase, so a client moves between them on its own.",
+      "properties": {
+        "channel": {
+          "description": "1-13, 36-48 or 149-165.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "1-8 lowercase letters and digits, unique in the list. Names the radio's\nunit and is how every surface refers to it.",
+          "type": "string"
+        },
+        "match": {
+          "default": "",
+          "description": "Which adapter: its MAC address or the USB port it is plugged into\n(`1-1.2`). Empty takes the next adapter no other entry names.",
+          "type": "string"
+        },
+        "max_stations": {
+          "default": 15,
+          "description": "The most clients it accepts; the next one is turned away and joins\nanother radio.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "standard": {
+          "$ref": "#/$defs/WifiStandard",
+          "default": "ac"
+        },
+        "width_mhz": {
+          "default": 80,
+          "description": "20, 40 or 80. Narrowed to what the channel and the adapter allow.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "channel"
+      ],
+      "type": "object"
+    },
+    "WifiStandard": {
+      "description": "The Wi-Fi generation a hotspot radio runs.",
+      "oneOf": [
+        {
+          "const": "n",
+          "description": "802.11n, the only one a 2.4 GHz channel uses here.",
+          "type": "string"
+        },
+        {
+          "const": "ac",
+          "description": "802.11ac.",
+          "type": "string"
+        },
+        {
+          "const": "ax",
+          "description": "802.11ax.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The `PUT .../network/ap` request body.",
   "properties": {
-    "channel": {
-      "default": null,
-      "format": "int64",
-      "type": [
-        "integer",
-        "null"
-      ]
-    },
     "enabled": {
       "default": null,
       "type": [
@@ -22,6 +81,17 @@
       "description": "Write-only: no read returns it. An empty string means \"unchanged\".",
       "type": [
         "string",
+        "null"
+      ]
+    },
+    "radios": {
+      "default": null,
+      "description": "Replaces the whole list; an empty one goes back to choosing the adapters\nautomatically.",
+      "items": {
+        "$ref": "#/$defs/HotspotRadio"
+      },
+      "type": [
+        "array",
         "null"
       ]
     },

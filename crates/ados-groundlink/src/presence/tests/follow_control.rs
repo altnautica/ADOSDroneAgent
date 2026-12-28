@@ -1,6 +1,7 @@
 //! A follow judged by the drone's control frames, with no video on the air.
 
 use super::*;
+use ados_link_model::hop::build_presence_beacon;
 use ados_link_model::hop::{build_hop_announce, HopTrigger};
 
 /// A control port whose acks go nowhere, on an adapter that may tune anything.

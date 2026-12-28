@@ -10,7 +10,7 @@ The engine reaches it over a Unix domain socket with the same framing every
 other ADOS IPC socket uses: a 4-byte big-endian unsigned length prefix followed
 by a msgpack body (see the ``frame`` contract in the ``ados-protocol`` crate).
 
-Five request operations cross the wire:
+Six request operations cross the wire:
 
 * ``load_model`` — open a model file and keep it resident, addressed by id.
   Loading an id that is already resident replaces it and releases the
@@ -20,6 +20,8 @@ Five request operations cross the wire:
   per-pixel map (``width``, ``height``, ``data`` as little-endian float32).
 * ``embed`` — run a resident re-id model against one crop, returning a vector.
 * ``unload`` — release a resident model's runtime and forget the id.
+* ``health`` — say whether the vendor runtime loads and finds its device. The
+  process can be up and serving on a host where neither is true.
 
 Detection responses use the exact field names of the ``Detection`` and
 ``BoundingBox`` shapes the Rust client deserializes (``bbox`` with
@@ -50,6 +52,7 @@ OP_INFER = "infer"
 OP_DENSE = "dense"
 OP_EMBED = "embed"
 OP_UNLOAD = "unload"
+OP_HEALTH = "health"
 
 # Response statuses.
 STATUS_OK = "ok"
@@ -215,9 +218,20 @@ class UnloadRequest:
         return cls(model_id=str(raw["model_id"]))
 
 
+@dataclass
+class HealthRequest:
+    """Ask the sidecar whether it can run inference: an ``ok`` reply, or an
+    ``error`` reply naming what is missing."""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": OP_HEALTH}
+
+
 def parse_request(
     raw: dict[str, Any],
-) -> LoadModelRequest | InferRequest | DenseRequest | EmbedRequest | UnloadRequest:
+) -> (
+    LoadModelRequest | InferRequest | DenseRequest | EmbedRequest | UnloadRequest | HealthRequest
+):
     """Dispatch a decoded request mapping to its typed form by ``op``."""
     op = raw.get("op")
     if op == OP_LOAD_MODEL:
@@ -237,6 +251,8 @@ def parse_request(
         return EmbedRequest.from_dict(raw)
     if op == OP_UNLOAD:
         return UnloadRequest.from_dict(raw)
+    if op == OP_HEALTH:
+        return HealthRequest()
     raise ProtocolError(f"unknown request op: {op!r}")
 
 
@@ -348,7 +364,7 @@ def encode_message(payload: dict[str, Any]) -> bytes:
     wire, which is what the Rust ``rmp_serde`` decoder expects for the raw
     ``frame`` field.
     """
-    body = msgpack.packb(payload, use_bin_type=True)
+    body: bytes = msgpack.packb(payload, use_bin_type=True)
     if len(body) > MAX_FRAME_BYTES:
         raise ProtocolError(
             f"message body {len(body)} bytes exceeds cap {MAX_FRAME_BYTES}"

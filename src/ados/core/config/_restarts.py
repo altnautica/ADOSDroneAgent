@@ -67,6 +67,19 @@ RESTARTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
             "video.wfb.sei_latency",
         ),
     ),
+    # The vision engine captures a ribbon camera at the picture set here.
+    (
+        ("ados-video", "ados-vision"),
+        (
+            "video.camera.fps",
+            "video.camera.height",
+            "video.camera.hflip",
+            "video.camera.rotation",
+            "video.camera.source",
+            "video.camera.vflip",
+            "video.camera.width",
+        ),
+    ),
     # The video service writes the frame tap and the vision engine reads it.
     (("ados-video", "ados-vision"), ("video.vision",)),
     # `WfbConfig::load_from`, once in the radio service's start. The fleet
@@ -109,6 +122,7 @@ RESTARTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
             "video.wfb.width_mhz",
             # The adapter plan is made when the radio comes up.
             "radio.adapters",
+            "radio.groups",
             # `Posture::load`, once in the radio service's start.
             "network.regulatory.mode",
             "network.regulatory.region",
@@ -127,17 +141,6 @@ RESTARTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
             "video.wfb.aux_tx_port",
             "video.wfb.aux_rx_port",
             "network.regulatory.tx_pwr_by_rate",
-        ),
-    ),
-    # The uplink daemon renders the access point from these at its start. The
-    # on/off switch is applied by the config write.
-    (
-        ("ados-uplink-router",),
-        (
-            "network.hotspot.ssid",
-            "network.hotspot.password",
-            "network.hotspot.channel",
-            "network.hotspot.interface",
         ),
     ),
     # `VisionConfig::load_from`, once in the vision engine's start. The

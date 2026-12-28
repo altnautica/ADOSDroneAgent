@@ -2,11 +2,12 @@
 //!
 //! ## The gap this closes
 //!
-//! A slot is issued in exactly one place today: the pair route
-//! (`gs_wfb_pair`), which calls [`FleetRegistry::allocate`] and persists. That
-//! route is what an operator drives from the ground station's own surface.
+//! A slot is issued to a drone that names itself: by the pair route
+//! (`gs_wfb_pair`), which an operator drives, and by the join route
+//! (`gs_fleet_join`), which a drone on this station's hotspot asks. Both call
+//! [`FleetRegistry::allocate`] and persist.
 //!
-//! It is not how the rigs in the field are paired. The supervisor's auto-bind
+//! Neither covers a drone paired by radio alone. The supervisor's auto-bind
 //! runs unattended on first boot and calls `start_local_bind(role, None, ...)`
 //! — no peer device id, because there is nobody to name one and the bind is a
 //! two-party radio rendezvous rather than an addressed request. `allocate` is
@@ -97,6 +98,9 @@ const DRONE_ROLE: &str = "drone";
 /// two different aircraft: a short registered id like `drone-1` swallowing
 /// `drone-10` and every later id that begins with it.
 ///
+/// A removed drone that has not confirmed goes on beaconing. It is not a member
+/// again for that: only a join or a pairing brings it back.
+///
 /// A beacon id that could not name a registry entry (see
 /// [`ados_groundlink::is_valid_device_id`]) is never enrolled.
 pub fn decide_enrollments(peers: &[(String, String)], registry: &FleetRegistry) -> Vec<String> {
@@ -106,6 +110,7 @@ pub fn decide_enrollments(peers: &[(String, String)], registry: &FleetRegistry) 
         .map(|(device_id, _)| device_id)
         .filter(|device_id| is_valid_device_id(device_id))
         .filter(|device_id| registry.slot_of(device_id).is_none())
+        .filter(|device_id| !registry.is_reserved(device_id))
         .cloned()
         .collect()
 }
@@ -117,7 +122,7 @@ pub fn decide_enrollments(peers: &[(String, String)], registry: &FleetRegistry) 
 /// leave one complete generation on disk, not three.
 ///
 /// A full fleet is not an error here. `allocate` returns `None` when all
-/// [`FLEET_MAX_SLOTS`] are taken, and the honest response is to say so and
+/// [`FLEET_MAX_SLOTS`] are taken or reserved, and the honest response is to say so and
 /// leave the registered drones alone — evicting one to make room would retune a
 /// transmitter that may be airborne.
 pub fn enrol_into(registry_path: &Path, peers: &[(String, String)]) -> Vec<(String, u8)> {
@@ -132,7 +137,8 @@ pub fn enrol_into(registry_path: &Path, peers: &[(String, String)]) -> Vec<(Stri
         return Vec::new();
     }
 
-    let mut registry = FleetRegistry::load(registry_path);
+    let before = FleetRegistry::load(registry_path);
+    let mut registry = before.clone();
     let mut issued = Vec::new();
     for device_id in pending {
         match registry.allocate(&device_id) {
@@ -149,6 +155,7 @@ pub fn enrol_into(registry_path: &Path, peers: &[(String, String)]) -> Vec<(Stri
     if issued.is_empty() {
         return Vec::new();
     }
+    crate::routes::gs_fleet_select::keep_only_drone(registry_path, &before, &registry);
     if let Err(e) = registry.persist(registry_path) {
         // The slots are lost, not half-written — `persist` is atomic, so a
         // failure leaves the previous complete generation. Reported rather than
@@ -161,7 +168,7 @@ pub fn enrol_into(registry_path: &Path, peers: &[(String, String)]) -> Vec<(Stri
 }
 
 /// Run the enrolment reconciler until the process exits. Ground-station profile
-/// only; spawned once at startup beside the slot and hero reconcilers.
+/// only; spawned once at startup beside the slot reconciler.
 pub async fn run_enroll_reconciler() {
     let sidecar = run_dir().join("linked-peers.json");
     let registry_path = Path::new(FLEET_REGISTRY_PATH).to_path_buf();
@@ -169,6 +176,7 @@ pub async fn run_enroll_reconciler() {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
+        crate::routes::gs_fleet_join::guard_hotspot().await;
         let peers: Vec<(String, String)> = fresh_linked_peer_rows_in(&sidecar, now_unix_secs())
             .into_iter()
             .map(|p| (p.device_id, p.role))
@@ -211,6 +219,14 @@ mod tests {
         // aircraft that may be flying.
         let mut registry = FleetRegistry::default();
         registry.allocate("drone-aa");
+        assert!(decide_enrollments(&[peer("drone-aa", "drone")], &registry).is_empty());
+    }
+
+    #[test]
+    fn a_removed_drone_that_still_beacons_is_not_enrolled_again() {
+        let mut registry = FleetRegistry::default();
+        registry.allocate("drone-aa");
+        registry.reserve("drone-aa", "off", None);
         assert!(decide_enrollments(&[peer("drone-aa", "drone")], &registry).is_empty());
     }
 

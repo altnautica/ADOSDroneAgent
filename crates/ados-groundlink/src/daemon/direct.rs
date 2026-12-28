@@ -1,13 +1,15 @@
 //! The standalone (`direct`) receive plane: service-wide presence, hop and aux
-//! consumers around the per-generation receive loop.
+//! consumers around the receive loops, one per radio group.
 
-use super::receive::receive_loop;
+use super::groups::{while_one_group, AdapterDesk, GroupsSetup};
+#[cfg(unix)]
+use super::lanes::unix_lanes;
 use super::*;
 
 use ados_protocol::mavlink_ingest::MavlinkIngest;
 
 /// The application lane sink, its socket task and the pilot sink.
-type Lanes = (
+pub(super) type Lanes = (
     Option<Arc<dyn crate::aux_consumer::AppStreamSink>>,
     Option<tokio::task::JoinHandle<()>>,
     Option<Arc<dyn crate::aux_consumer::PilotStateSink>>,
@@ -67,13 +69,16 @@ pub(super) async fn run_direct(
     // a fatal socket error and surfaces a restart counter on a GS sidecar, so a
     // listener fault never permanently freezes the watchdog's presence input.
     let presence_cache = GsPresenceCache::new();
-    // Shared radio-group cell, written by the backend's bring-up once the
-    // receive loop resolves the WFB adapters (transmit adapter first). Created
-    // here (before the listener spawn) so the hop follower can retune every
-    // adapter on a drone hop; the backend's shutdown below also restores each
-    // one to managed mode.
+    // The first radio group's adapter cell, written by its backend's bring-up
+    // once its receive loop resolves the adapters (transmit adapter first).
+    // Created here (before the listener spawn) so the hop follower can retune
+    // every adapter on a drone hop; the backend's shutdown also restores each
+    // one to managed mode. Further groups get a cell and a backend of their own
+    // when they start: hopping is off beside them.
     let radio_group: wfb_rx::RadioGroup = Arc::new(Mutex::new(Vec::new()));
-    let mut backend = wfb_rx::select_ground_backend(&config, radio_group.clone());
+    let kind = wfb_rx::select_ground_kind(&config);
+    let backend = wfb_rx::ground_backend(&config, kind, radio_group.clone());
+    let board = crate::groups::board();
     // The hop follower retunes the GS receive radios to a drone-announced
     // channel when its countdown expires, so a coordinated hop is a brief
     // retune rather than a blackout the valid-packet watchdog has to sweep out
@@ -98,17 +103,47 @@ pub(super) async fn run_direct(
     {
         // The beacon's channel is a hint; the configured channel is a safe
         // service-wide source (the live channel the watchdog locks is surfaced
-        // on the sidecar, not the beacon).
+        // on the sidecar, not the beacon). Each of several radio groups names
+        // its own, the one it never leaves.
         let beacon_channel = config.channel;
-        tokio::spawn(presence::emit_loop(move || beacon_channel));
+        tokio::spawn(presence::emit_loop(
+            move || {
+                // Beside others a group stays where it is, and the drones are
+                // told not to look for another channel.
+                let hopping_off = board.several();
+                let targets = if hopping_off {
+                    board.beacons()
+                } else {
+                    vec![(presence::PRESENCE_EMIT_PORT, beacon_channel)]
+                };
+                presence::Beacons {
+                    targets,
+                    hopping_off,
+                }
+            },
+            presence::PRESENCE_CADENCE,
+        ));
     }
     // The RadioCaps loop: advertise this station's radio and follow the
     // drone's data-plane width (userspace radio path; silent otherwise).
-    tokio::spawn(presence::caps_follow_loop(
-        presence_cache.clone(),
-        backend.manager().radio().clone(),
-        config.data_width_mhz(),
-    ));
+    // One radio group only: a group is 20 MHz wide, and a drone that hears no
+    // advert keeps to that.
+    {
+        let (cache, radio) = (presence_cache.clone(), backend.manager().radio().clone());
+        let width = config.data_width_mhz();
+        let base = ados_link_model::hop::caps::BASELINE_WIDTH_MHZ.min(width);
+        let narrowed = radio.clone();
+        tokio::spawn(while_one_group(
+            board,
+            move || presence::caps_follow_loop(cache.clone(), radio.clone(), width),
+            move || {
+                let radio = narrowed.clone();
+                async move {
+                    radio.set_data_width(base).await;
+                }
+            },
+        ));
+    }
     // The survey adapter, when one is configured, measures channel activity.
     #[cfg(feature = "userspace-usb")]
     ados_radio::backend::userspace::survey::spawn_configured(
@@ -116,14 +151,29 @@ pub(super) async fn run_direct(
     );
     // Keyed hopping: follow the drone's slot schedule while both ends run it.
     if config.keyed_hop() {
-        tokio::spawn(presence::keyed_follow_loop(
-            presence_cache.clone(),
-            backend.manager().radio().clone(),
-            backend.channel_setter(),
-            radio_group.clone(),
-            config.hop_set.clone(),
-            config.hop_slot_ms,
-            config.rendezvous_channel.unwrap_or(config.channel),
+        let (cache, radio) = (presence_cache.clone(), backend.manager().radio().clone());
+        let (setter, cell) = (backend.channel_setter(), radio_group.clone());
+        let (hop_set, slot_ms) = (config.hop_set.clone(), config.hop_slot_ms);
+        let home = config.rendezvous_channel();
+        let stopped = presence_cache.clone();
+        tokio::spawn(while_one_group(
+            board,
+            move || {
+                presence::keyed_follow_loop(
+                    cache.clone(),
+                    radio.clone(),
+                    setter.clone(),
+                    cell.clone(),
+                    hop_set.clone(),
+                    slot_ms,
+                    home,
+                )
+            },
+            move || {
+                // The groups' own generations put the radios on their channels.
+                stopped.caps().set_keyed_active(false);
+                std::future::ready(())
+            },
         ));
     }
     // Export the GS-side hop-supervisor snapshot (band + hop-follow history) to
@@ -204,12 +254,18 @@ pub(super) async fn run_direct(
     let local_plugins: Arc<std::collections::HashMap<String, u16>> = Arc::default();
     #[cfg(unix)]
     let (app_stream, app_lane_task, pilot) =
-        unix_lanes(&config, &aux_counters, &aux_shutdown).await;
+        unix_lanes(&config, &aux_counters, &aux_peers, &aux_shutdown).await;
     // The plugin application lane and the pilot socket are Unix-socket
     // services; a host without them decodes the lane for MAVLink, status and
     // identity only.
     #[cfg(not(unix))]
     let (app_stream, app_lane_task, pilot): Lanes = (None, None, None);
+    // The boxes of drones that reach this ground only over the radio.
+    #[cfg(unix)]
+    let detections: Option<Arc<dyn crate::aux_consumer::DetectionsSink>> =
+        Some(crate::fleet_detections::start(aux_shutdown.clone()));
+    #[cfg(not(unix))]
+    let detections: Option<Arc<dyn crate::aux_consumer::DetectionsSink>> = None;
     let spawn_aux_consumer = {
         let aux_counters = aux_counters.clone();
         let aux_peers = aux_peers.clone();
@@ -224,6 +280,7 @@ pub(super) async fn run_direct(
             config_tunnel: Some(config_tunnel_ingest.clone()),
             app_stream,
             pilot,
+            detections,
             local_plugins: Some(local_plugins.clone()),
         };
         move |lane: crate::AuxLane| -> tokio::task::JoinHandle<()> {
@@ -304,27 +361,30 @@ pub(super) async fn run_direct(
         aux_shutdown.clone(),
     ));
 
-    // The adapters are auto-detected inside the receive loop (config's
-    // interface is often empty). The backend's bring-up records them in the
-    // shared `radio_group` cell; on a shutdown signal the backend restores
-    // each to managed mode, the mirror of the drone-side teardown, so the
-    // kernel/NetworkManager can re-enumerate the RTLs instead of finding them
-    // stranded in monitor mode after the unit stops.
+    // The adapters are auto-detected inside the receive loops (config's
+    // interface is often empty). Each group's backend records its own; on a
+    // shutdown signal it restores each to managed mode, the mirror of the
+    // drone-side teardown, so the kernel/NetworkManager can re-enumerate the
+    // RTLs instead of finding them stranded in monitor mode after the unit
+    // stops.
 
-    // Run the receive loop until a shutdown signal arrives.
-    tokio::select! {
-        _ = receive_loop(
-            &config,
-            &mut backend,
-            presence_cache,
-            hop_follower,
-            aux_counters,
-            progress,
-        ) => {}
-        signal = stop.recv() => {
-            tracing::info!(signal, "stop signal received");
-        }
+    // Run the receive loops until a shutdown signal arrives.
+    let desk = Arc::new(AdapterDesk::new(
+        board.clone(),
+        ados_protocol::paths::config_path(),
+        groups::channels::GROUP_CHANNELS_PATH.into(),
+        config.rendezvous_channel(),
+    ));
+    GroupsSetup {
+        config,
+        kind,
+        desk,
+        presence: presence_cache,
+        hop_follower,
+        aux_counters,
     }
+    .run(board.clone(), backend, progress, stop)
+    .await;
 
     // The consumers self-stop on the shared signal; the aborts are no-ops for
     // any that already returned, and reap the ones on the path where no signal
@@ -346,67 +406,7 @@ pub(super) async fn run_direct(
     if let Some(t) = app_lane_task {
         t.abort();
     }
-
-    // Restore the resolved WFB adapters to managed mode on the way out.
-    if let Err(e) = backend.shut_down().await {
-        tracing::warn!(error = %e, "ground_backend_shut_down_failed");
-    }
     Ok(())
-}
-
-/// The plugin application lane (`radio-aux.sock`, the same socket and
-/// protocol the drone's radio service serves) and the drone pilot's socket.
-/// The aux consumers hand the lane every decoded AppStream datagram
-/// in-process (they already own the decoded ports; nothing binds them twice),
-/// and its `send` goes out on the uplink ingress the receive chain's aux
-/// transmitter reads. Operator pilot traffic goes up the aux uplink; the
-/// pilot's state comes down through the consumers.
-#[cfg(unix)]
-async fn unix_lanes(
-    config: &WfbConfig,
-    aux_counters: &crate::AuxCounters,
-    aux_shutdown: &Shutdown,
-) -> Lanes {
-    let (app_fanout, _) = tokio::sync::broadcast::channel(crate::app_lane::APP_FANOUT_DEPTH);
-    let app_lane = match ados_radio::aux_cmd::AuxCmdState::ground(
-        config.aux_tx_port,
-        config.aux_enable,
-        app_fanout,
-    )
-    .await
-    {
-        Ok(state) => Some(state),
-        Err(e) => {
-            tracing::warn!(error = %e, "ground_app_lane_unavailable");
-            None
-        }
-    };
-    let app_lane_task = app_lane.clone().map(|state| {
-        let shutdown = aux_shutdown.clone();
-        tokio::spawn(async move {
-            let path = crate::app_lane::socket_path();
-            ados_radio::aux_cmd::serve(state, &path, shutdown).await
-        })
-    });
-    let pilot_relay = crate::pilot_relay::PilotRelay::new(
-        ados_protocol::aux_egress::AuxEgress::connected_to_udp(config.aux_tx_port)
-            .await
-            .map_err(|e| tracing::warn!(error = %e, "pilot_relay_uplink_unavailable"))
-            .ok(),
-        aux_counters.clone(),
-    );
-    {
-        let relay = pilot_relay.clone();
-        let shutdown = aux_shutdown.clone();
-        tokio::spawn(async move {
-            crate::pilot_relay::serve(relay, &crate::pilot_relay::socket_path(), shutdown).await
-        });
-    }
-    (
-        app_lane.map(|state| Arc::new(state) as Arc<dyn crate::aux_consumer::AppStreamSink>),
-        app_lane_task,
-        Some(pilot_relay as Arc<dyn crate::aux_consumer::PilotStateSink>),
-    )
 }
 
 /// The registered slots that have no auxiliary consumer yet.

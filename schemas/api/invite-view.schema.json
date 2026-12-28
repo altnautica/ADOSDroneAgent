@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "JoinedView": {
+      "description": "One drone that used the invite.",
+      "properties": {
+        "at_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "slot": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at_ms",
+        "device_id",
+        "name",
+        "slot"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/ground-station/fleet/invite`: the live invite without its\nsecrets.",
+  "properties": {
+    "active": {
+      "description": "Whether it still admits a new drone.",
+      "type": "boolean"
+    },
+    "expires_at": {
+      "description": "Unix seconds; `null` without an invite.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "joined": {
+      "description": "The drones that used it, oldest first.",
+      "items": {
+        "$ref": "#/$defs/JoinedView"
+      },
+      "type": "array"
+    },
+    "max_uses": {
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "uses": {
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "active",
+    "expires_at",
+    "joined",
+    "max_uses",
+    "uses"
+  ],
+  "title": "InviteView",
+  "type": "object"
+}

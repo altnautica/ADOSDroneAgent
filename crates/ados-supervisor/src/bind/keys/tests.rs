@@ -43,6 +43,7 @@ async fn apply_keypair_rejects_a_bad_blob_before_touching_any_unit() {
         BindRole::Drone,
         None,
         None,
+        None,
     )
     .await
     .expect_err("a 10-byte blob must be rejected");
@@ -108,6 +109,7 @@ fn apply_fields_drone_sets_then_clears() {
             fleet_id: 4,
             fleet_slot: 7,
         }),
+        None,
     );
     let wfb = root
         .get("video")
@@ -130,7 +132,15 @@ fn apply_fields_drone_sets_then_clears() {
     assert!(root.get("ground_station").is_none());
 
     // Clearing (unpair shape): peer None + paired_at None → keys removed.
-    apply_pair_fields(&mut root, BindRole::Drone, None, None, Some(true), None);
+    apply_pair_fields(
+        &mut root,
+        BindRole::Drone,
+        None,
+        None,
+        Some(true),
+        None,
+        None,
+    );
     let wfb = root
         .get("video")
         .and_then(Value::as_mapping)
@@ -160,6 +170,7 @@ fn a_bind_with_no_assignment_leaves_an_existing_slot_intact() {
             fleet_id: 2,
             fleet_slot: 5,
         }),
+        None,
     );
     apply_pair_fields(
         &mut root,
@@ -167,6 +178,7 @@ fn a_bind_with_no_assignment_leaves_an_existing_slot_intact() {
         Some("dev-1"),
         Some("ts-2"),
         Some(false),
+        None,
         None,
     );
     let wfb = root
@@ -196,6 +208,7 @@ fn a_reassignment_overwrites_the_previous_slot() {
                 fleet_id: 2,
                 fleet_slot: slot,
             }),
+            None,
         );
     }
     let wfb = root
@@ -243,6 +256,7 @@ fn an_auto_paired_drone_takes_the_first_slot_instead_of_parking() {
         Some("2026-11-20T00:00:00+00:00"),
         Some(false),
         None,
+        None,
     );
     assert_eq!(wfb_u64(&root, "fleet_id"), Some(1));
     assert_eq!(
@@ -265,6 +279,7 @@ fn an_auto_paired_drone_waits_where_a_ground_on_any_fleet_listens() {
         None,
         Some("2026-11-20T00:00:00+00:00"),
         Some(false),
+        None,
         None,
     );
     let taken = link_id(
@@ -304,6 +319,7 @@ fn only_the_unusable_half_of_an_identity_is_replaced() {
             Some("ts"),
             Some(false),
             None,
+            None,
         );
         assert_eq!(
             (wfb_u64(&root, "fleet_id"), wfb_u64(&root, "fleet_slot")),
@@ -327,6 +343,7 @@ fn a_drone_with_a_usable_slot_or_an_assignment_takes_no_provisional_one() {
         Some("ts"),
         Some(false),
         None,
+        None,
     );
     assert_eq!(wfb_u64(&root, "fleet_id"), Some(5));
     assert_eq!(wfb_u64(&root, "fleet_slot"), Some(6));
@@ -342,6 +359,7 @@ fn a_drone_with_a_usable_slot_or_an_assignment_takes_no_provisional_one() {
             fleet_id: 9,
             fleet_slot: 12,
         }),
+        None,
     );
     assert_eq!(wfb_u64(&root, "fleet_slot"), Some(12));
 }
@@ -357,11 +375,20 @@ fn neither_a_ground_nor_an_unpair_takes_a_provisional_slot() {
         Some("ts"),
         Some(false),
         None,
+        None,
     );
     assert_eq!(wfb_u64(&root, "fleet_slot"), None);
     // Clearing the pair records no pair, so it addresses nothing.
     let mut root = Mapping::new();
-    apply_pair_fields(&mut root, BindRole::Drone, None, None, Some(true), None);
+    apply_pair_fields(
+        &mut root,
+        BindRole::Drone,
+        None,
+        None,
+        Some(true),
+        None,
+        None,
+    );
     assert_eq!(wfb_u64(&root, "fleet_slot"), None);
 }
 
@@ -378,6 +405,7 @@ fn apply_fields_gs_mirrors_ground_station() {
             fleet_id: 1,
             fleet_slot: 0,
         }),
+        None,
     );
     let gs = root
         .get("ground_station")
@@ -417,6 +445,7 @@ fn persist_pair_state_merges_into_the_config() {
             fleet_id: 3,
             fleet_slot: 11,
         }),
+        None,
     );
     assert!(ok);
     let reloaded = load_config(&cfg);
@@ -718,4 +747,30 @@ fn a_plugin_may_declare_the_primary_when_the_operator_has_none() {
     )
     .unwrap();
     assert_eq!(camera_source(&root), Some("rtsp://pod/zoom"));
+}
+
+/// A ground station puts a drone on one of its channels with the key; a radio
+/// bind names none, and the pair meets on the drone's own home channel again.
+#[test]
+fn a_radio_bind_takes_the_drone_off_the_channel_a_station_put_it_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    std::fs::write(&cfg, "video:\n  wfb:\n    channel: 157\n").unwrap();
+    let paired_on = |channel| {
+        let (peer, at) = (Some("ground-0001"), Some("ts-1"));
+        let role = BindRole::Drone;
+        assert!(persist_pair_state(
+            &cfg,
+            role,
+            peer,
+            at,
+            Some(false),
+            None,
+            channel
+        ));
+        let pair = recorded_pair(&cfg);
+        (pair.fleet_channel, pair.home_channel)
+    };
+    assert_eq!(paired_on(Some(153)), (Some(153), 153));
+    assert_eq!(paired_on(None), (None, 157));
 }

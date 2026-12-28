@@ -41,7 +41,10 @@ impl<R: HopRadio> Hopper<R> {
         let label = trigger.label();
         let from = {
             let mut s = self.state.lock().await;
-            s.begin_hop();
+            if !s.begin_hop() {
+                tracing::info!(channel = target, trigger = label, "hop_refused_moving");
+                return;
+            }
             s.channel
         };
         // The flip is scheduled on this side's monotonic clock; each announce

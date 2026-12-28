@@ -45,6 +45,7 @@ pub enum PageKeys {
     Secret,
     System,
     Ground,
+    Fleet,
     /// The Vehicle tab while a fresh mission stall shows.
     Stall,
     /// The Vehicle tab while a fresh blocked return shows (Land here only).
@@ -151,6 +152,15 @@ pub enum Command {
     Approve,
     Reject,
     TakeBack,
+    // the fleet
+    VideoTier,
+    MoveDrone,
+    RestartVideo,
+    Rebalance,
+    ReleaseSlot,
+    ControlsHere,
+    ControlsOff,
+    JoinFile,
     // a mission stall
     StallSkip,
     StallReturn,
@@ -337,6 +347,19 @@ pub const BINDINGS: &[Binding] = &[
     b(Page(P::Ground), ch('x'), C::Reject, "x", None, "Reject the invite"),
     b(Page(P::Ground), ch('T'), C::TakeBack, "T", Some("take back"), "Take the radio uplink back from a phone"),
     b(Page(P::Ground), kp(K::Enter), C::Activate, "Enter", Some("select"), "Set primary / pair"),
+    // --- fleet -------------------------------------------------------------
+    b(Page(P::Fleet), ch('f'), C::Activate, "f", Some("focus"), "Focus the drone (full quality), or let it go"),
+    b(Page(P::Fleet), kp(K::Enter), C::Activate, "Enter", None, "Focus the drone, or let it go"),
+    b(Page(P::Fleet), ch('c'), C::ControlsHere, "c", Some("controls here"), "Put station controls here (cockpit, controller, screen)"),
+    b(Page(P::Fleet), ch('C'), C::ControlsOff, "C", None, "Take station controls off every drone"),
+    b(Page(P::Fleet), ch('t'), C::VideoTier, "t", Some("tier"), "Fix the drone's video tier, or make it automatic"),
+    b(Page(P::Fleet), ch('m'), C::MoveDrone, "m", Some("move"), "Move the drone to another hotspot or radio group"),
+    b(Page(P::Fleet), ch('v'), C::RestartVideo, "v", Some("restart video"), "Restart the drone's video"),
+    b(Page(P::Fleet), ch('e'), C::Edit, "e", Some("rename"), "Rename the drone"),
+    b(Page(P::Fleet), ch('x'), C::Delete, "x", Some("remove"), "Remove the drone from the fleet"),
+    b(Page(P::Fleet), ch('i'), C::JoinFile, "i", Some("join file"), "Make a join file for new drones"),
+    b(Page(P::Fleet), ch('B'), C::Rebalance, "B", Some("rebalance"), "Spread the drones over the hotspots again"),
+    b(Page(P::Fleet), ch('S'), C::ReleaseSlot, "S", None, "Free the slot of a removed drone that did not confirm"),
     // --- mission stall (Vehicle tab, while a fresh stall shows) ----------
     b(Page(P::Stall), ch('s'), C::StallSkip, "s", Some("skip wp"), "Skip the stalled waypoint"),
     b(Page(P::Stall), ch('r'), C::StallReturn, "r", Some("return"), "Return along the flown path"),
@@ -372,6 +395,7 @@ pub const BINDINGS: &[Binding] = &[
     b(Global, ch('7'), C::Tab(TabId::Logs), "7", None, "Go to tab 7"),
     b(Global, ch('8'), C::Tab(TabId::System), "8", None, "Go to tab 8"),
     b(Global, ch('9'), C::Tab(TabId::Settings), "9", None, "Go to tab 9"),
+    b(Global, ch('0'), C::Tab(TabId::Fleet), "0", None, "Go to Fleet (ground station)"),
     b(Global, ch('['), C::PrevTab, "[", None, "Previous tab"),
     b(Global, ch(']'), C::NextTab, "]", None, "Next tab"),
     b(Global, ch('/'), C::Search, "/", Some("search"), "Search"),
@@ -450,7 +474,7 @@ pub fn help(stack: &[Ctx]) -> Vec<(&'static str, &'static str)> {
             // Digit rows 2-9 collapse into the single "1-9" row, and chords
             // that terminals report differently (Ctrl-/ arrives as Ctrl-7 or
             // Ctrl-_) share one row.
-            if matches!(bind.cmd, Command::Tab(t) if t != TabId::Overview)
+            if matches!(bind.cmd, Command::Tab(t) if !matches!(t, TabId::Overview | TabId::Fleet))
                 || out.contains(&(bind.label, bind.help))
             {
                 continue;

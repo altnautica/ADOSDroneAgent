@@ -72,7 +72,7 @@ fn published() -> Value {
             "guided": true,
             "emergency": false,
             "gps_ok": true,
-            "hero": false,
+            "full_video": false,
             "mode_precedence": "hold",
             "behaviour": "hold",
             "table_hash": null,

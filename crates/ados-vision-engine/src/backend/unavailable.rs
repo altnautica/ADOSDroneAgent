@@ -42,8 +42,8 @@ impl VisionBackend for UnavailableBackend {
     fn state(&self) -> BackendState {
         BackendState::Unavailable
     }
-    fn unavailable_reason(&self) -> Option<&str> {
-        Some(&self.reason)
+    fn unavailable_reason(&self) -> Option<String> {
+        Some(self.reason.clone())
     }
     fn runtime_missing(&self) -> bool {
         true

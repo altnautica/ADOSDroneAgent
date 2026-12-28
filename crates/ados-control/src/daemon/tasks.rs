@@ -168,13 +168,15 @@ where
     let hid_native = hid_daemons_run_on(&profile);
 
     // The Wi-Fi client routes talk to the Wi-Fi command socket on every profile.
-    // Where the ados-net uplink daemon runs (ground station, visor) it owns the
+    // Where the ados-net uplink daemon runs (ground station and visor; on a
+    // personal computer only for its hotspot) it owns the
     // socket; every other node has no uplink daemon, so this process serves the
     // socket itself with the same Wi-Fi-client manager (the owner of the
     // station's advisory radio lock). The unit table decides which is which.
     if !ados_protocol::units::net_daemon_owns_wifi(
         &profile,
         ados_protocol::host_kind::read_host_kind(),
+        ados_protocol::host_kind::hotspot_allowed(),
     ) {
         let sock = ados_control_core::network_write::wifi_cmd_sock();
         let runner: Arc<dyn ados_net::cmd::CmdRunner> = Arc::new(ados_net::cmd::TokioCmdRunner);
@@ -228,7 +230,8 @@ where
         //
         // Resolved from config rather than hardcoded: the port is
         // operator-settable, and a literal here silently stopped matching the
-        // radio the moment anyone changed it.
+        // radio the moment anyone changed it. With several radio groups each
+        // has an ingress of its own, and a call goes to its drone's group.
         //
         // Built without an eager open: the egress opens on its first send and
         // re-opens after any failed one, so a transmitter that is not up yet at
@@ -239,7 +242,13 @@ where
                 ados_config::aux_ports::AuxPorts::default()
             })
             .tx;
-        let aux_egress = ados_protocol::aux_egress::AuxEgress::direct(aux_tx);
+        let aux_egress = ados_protocol::aux_egress::AuxEgress::uplink(
+            ados_protocol::radio_groups::UplinkPorts::from_run_dir(
+                &ados_protocol::paths::run_dir(),
+                ados_protocol::radio_groups::BASE_CONTROL_PORT,
+                aux_tx,
+            ),
+        );
         let proxy = Arc::new(ados_protocol::aux_rpc_proxy::AuxRpcProxy::new(aux_egress));
         // The listener spawns its own task, so wrapping the call in
         // another `tokio::spawn` only moved the cancel handle into a
@@ -254,16 +263,15 @@ where
         );
         let listener =
             ados_control_core::state::AuxResponseListener::new(reader_cancel, reader_task);
-        // The fleet hero, slot and enrolment reconcilers ride this proxy (and
+        // The fleet slot and enrolment reconcilers ride this proxy (and
         // its provisional twin, whose replies the listener above also answers).
-        ados_control_gs::tasks::spawn_fleet_reconcilers(
-            &proxy,
-            state.swarm.clone(),
-            paths.config_path.clone(),
-        );
-        state
+        ados_control_gs::tasks::spawn_fleet_reconcilers(&proxy, paths.config_path.clone());
+        let state = state
             .with_aux_rpc_proxy(proxy)
-            .with_aux_response_listener(listener)
+            .with_aux_response_listener(listener);
+        // The fleet document, the video tiers and the detections fan-in.
+        ados_control_gs::tasks::spawn_fleet_view(&state);
+        state
     } else {
         state
     };
@@ -278,6 +286,14 @@ where
         paths.config_path.clone(),
         is_ground_station,
     ));
+
+    // The channel a ground station moved this drone's radio to, saved so the
+    // drone comes back up on it.
+    if !is_ground_station {
+        tokio::spawn(crate::routes::wfb_move::run_radio_home_keeper(
+            paths.config_path.clone(),
+        ));
+    }
 
     // Link-quality history: sample the radio's status sidecar into the ring
     // `GET /api/wfb/history` serves when the store has no link metrics.

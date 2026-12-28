@@ -24,11 +24,11 @@ use super::bringup::GroupCtx;
 use super::heartbeat::spawn_heartbeat;
 use super::hop_supervisor::{
     emit_presence_beacons, keyed_hopper, keyed_schedule, proof_only_listener, run_caps_leader,
-    run_hop_supervisor, write_hop_key_unavailable, BackendRadio,
+    run_channel_moves, run_hop_supervisor, write_hop_key_unavailable, BackendRadio, MoveContext,
 };
 use super::service::Service;
 
-/// The 13 worker handles of one radio group, plus the per-bring-up cancel and
+/// The worker handles of one radio group, plus the per-bring-up cancel and
 /// the data-plane stats handle a re-armed TX watchdog needs. The run loop
 /// `&mut`-selects the respawn triggers; [`GroupTasks::abort_all`] is the one
 /// teardown list for respawn and shutdown alike.
@@ -47,6 +47,7 @@ pub(super) struct GroupTasks {
     pub(super) aux_cmd_server: JoinHandle<()>,
     pub(super) hop: JoinHandle<()>,
     pub(super) beacon: JoinHandle<()>,
+    channel_moves: Option<JoinHandle<()>>,
     cancel: Shutdown,
     data_stats: Arc<TxPlaneCounters>,
 }
@@ -213,8 +214,10 @@ impl GroupTasks {
         // `unavailable` for hop requests rather than hanging.
         let (manual_hop_tx, manual_hop_rx) =
             tokio::sync::mpsc::channel::<crate::radio_cmd::ManualHopRequest>(8);
+        let (move_tx, move_rx) = tokio::sync::mpsc::channel::<crate::radio_cmd::MoveRequest>(1);
         let radio_cmd_state = crate::radio_cmd::CmdState {
             hop_tx: manual_hop_tx,
+            move_tx,
             operating_channel: svc.operating_channel.clone(),
         };
         let radio_cmd_cancel = cancel.clone();
@@ -333,6 +336,27 @@ impl GroupTasks {
             }
         });
 
+        // The ground station's request to go to another of its channels, with
+        // hopping on or off. Without a readable key nothing could be verified on
+        // the new channel, so the request is refused.
+        let channel_moves = g.pair_key.map(|pair_key| {
+            let (iface, cfg) = (g.iface.clone(), svc.cfg.clone());
+            let (backend, region) = (svc.backend.clone(), svc.posture.clone());
+            let ctx = MoveContext {
+                pair_key,
+                pairing_channel: svc.cfg.pairing_channel(),
+                device_id: device_id.clone(),
+                enabled_channels: g.enabled_channels.clone(),
+                operating_channel: svc.operating_channel.clone(),
+                state: svc.hop_state.clone(),
+                caps: caps_exchange.clone(),
+            };
+            let cancel = cancel.clone();
+            tokio::spawn(async move {
+                run_channel_moves(&iface, &cfg, backend, region, ctx, move_rx, cancel).await;
+            })
+        });
+
         // Hop supervisor (enabled only when configured). When hop is disabled the
         // else branch still runs an always-on control-plane proof listener so the
         // drone's received-side proof (`channel_locked` / `rf_unverified`) works
@@ -394,6 +418,7 @@ impl GroupTasks {
                     &device_id,
                     hop_proof,
                     hop_proof_reference,
+                    hop_shared_state,
                     caps_exchange,
                     hop_cancel,
                 )
@@ -416,6 +441,7 @@ impl GroupTasks {
             aux_cmd_server,
             hop,
             beacon,
+            channel_moves,
             cancel,
             data_stats,
         }
@@ -448,5 +474,8 @@ impl GroupTasks {
         self.aux_cmd_server.abort();
         self.hop.abort();
         self.beacon.abort();
+        if let Some(moves) = &self.channel_moves {
+            moves.abort();
+        }
     }
 }

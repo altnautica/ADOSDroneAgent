@@ -23,6 +23,11 @@ ados-service = { workspace = true }
 ados-link-model = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
+# The node's pairing document, written when a ground station registers this
+# drone over its hotspot.
+ados-control-core = { path = "../ados-control-core" }
+# The saved Wi-Fi networks of the hotspot a drone joins.
+ados-net = { path = "../ados-net" }
 # The installed plugin contract versions the aux identity frame states. The
 # lifecycle library only: none of the running host's services are linked.
 ados-plugin-host = { path = "../ados-plugin-host", default-features = false }
@@ -53,6 +58,8 @@ nix = { workspace = true, features = ["time", "dir"] }
 [dev-dependencies]
 tempfile = "3"
 parking_lot = { workspace = true }
+# Real keypairs for the simulated bind.
+x25519-dalek = { version = "2", default-features = false }
 # Paused-clock harness for the watchdog-coupling tests, which must not spend a
 # real 75 s stall budget. Dev-only: resolver 2 keeps test-util out of the
 # shipped binary's features.

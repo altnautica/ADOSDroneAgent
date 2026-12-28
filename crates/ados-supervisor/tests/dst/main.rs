@@ -15,13 +15,16 @@
 //! a clean bind, a lossy link with outages and failing units, a drone with no
 //! peer, a paired ground station binding while its drone never opens a
 //! window, a supervisor killed mid-bind, an operator cancel, a second bind
-//! racing the first, a slow service manager and a drone paired with no fleet
-//! slot issued ([`unissued`]). The invariants live in [`check`].
+//! racing the first, a slow service manager, a drone paired with no fleet slot
+//! issued ([`unissued`]), a new fleet key asked for and the held key handed out
+//! under faults. The invariants live in [`check`]. [`fleet`] binds several
+//! drones to one station in turn.
 //!
 //! Every test name starts `dst_`: `cargo test -p ados-supervisor --test dst`
 //! runs them.
 
 mod check;
+mod fleet;
 mod host;
 mod reconcile;
 mod rng;
@@ -172,6 +175,16 @@ fn dst_ground_rebinds_alone() {
 #[test]
 fn dst_unissued_drone() {
     matrix("unissued_drone");
+}
+
+#[test]
+fn dst_rekey() {
+    matrix("rekey");
+}
+
+#[test]
+fn dst_kept_key() {
+    matrix("kept_key");
 }
 
 /// One seed replays byte for byte.

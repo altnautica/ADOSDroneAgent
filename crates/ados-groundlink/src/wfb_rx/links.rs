@@ -1,10 +1,11 @@
 //! The measured downlink of every fleet slot whose video this station decodes,
 //! and which of them is the served one.
 //!
-//! The served slot is the drone whose picture is on screen: the operator's
-//! hero, or the generation's primary while no hero is chosen. Everything that
-//! describes "the link" (the sidecar, the telemetry series, the plane stats)
-//! reads that slot, so the numbers always belong to the picture beside them.
+//! The served slot is the drone a radio group reports its link by: the drone
+//! the station shows, or the generation's primary in a group that does not hold
+//! that drone. Everything that describes "the link" (the sidecar, the telemetry
+//! series, the plane stats) reads that slot, so the numbers always belong to
+//! one drone.
 //! Link feedback goes to each measured drone about its own downlink.
 
 use std::collections::BTreeMap;
@@ -18,12 +19,15 @@ use ados_link_model::link_quality::LinkStats;
 /// nothing about now.
 pub const LINK_FRESH: Duration = Duration::from_secs(3);
 
-/// The drone whose video is served.
+/// The drone a radio group reports its link by.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServedDrone {
     pub slot: u8,
     /// `None` for a slot no registered drone holds.
     pub device_id: Option<String>,
+    /// It is the one drone whose link the station publishes. A group that does
+    /// not hold that drone reports by its own first one.
+    pub shown: bool,
 }
 
 #[derive(Debug, Default)]
@@ -65,6 +69,11 @@ impl SlotLinks {
         (links.served.slot == slot).then(|| links.served.clone())
     }
 
+    /// Whether the served drone is the one the station publishes.
+    pub fn publishes(&self) -> bool {
+        self.lock().served.shown
+    }
+
     /// The served drone's current interval; the no-measurement default while
     /// its receiver reports none.
     pub fn served(&self, now: Instant) -> LinkStats {
@@ -103,11 +112,12 @@ mod tests {
         ServedDrone {
             slot,
             device_id: Some(format!("drone-{slot}")),
+            shown: true,
         }
     }
 
     #[test]
-    fn the_link_is_the_served_slot_s_and_follows_the_hero() {
+    fn the_link_is_the_served_slot_s_and_follows_it() {
         let now = Instant::now();
         let links = SlotLinks::new(drone(1));
         assert_eq!(links.record(1, stats(100), now), Some(drone(1)));

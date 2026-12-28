@@ -1,652 +1,484 @@
+use super::testing::{config, dongle, flight_radio, intel, mac, onboard, FakeHost};
 use super::*;
-use crate::cmd::testing::ScriptedRunner;
-use crate::cmd::CmdOut;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use serde_json::json;
 
-fn mgr(dir: &std::path::Path, device_id: &str, runner: Arc<ScriptedRunner>) -> HostapdManager {
-    let mut m = HostapdManager::with_paths(
-        device_id,
-        None,
-        6,
-        String::new(),
-        runner,
-        dir.join("hostapd-gs.conf"),
-        dir.join("dnsmasq-gs.conf"),
-        dir.join("ap-passphrase"),
-    );
-    m.interface = "wlan0".to_string();
-    m
+mod coexist;
+mod liveness;
+mod own_wifi;
+mod passphrase;
+
+fn find<'a>(rows: &'a [RadioStatus], id: &str) -> &'a RadioStatus {
+    rows.iter().find(|r| r.id == id).unwrap()
 }
 
-#[test]
-fn short_id_takes_four_hex_uppercased_and_pads() {
-    // 'a' and 'd' from "ados" ARE hex, so the stripped string is
-    // "ad58c27faf" → first four "ad58" → "AD58" (matches the Python regex).
-    assert_eq!(short_id("ados-58c27faf"), "AD58");
-    assert_eq!(build_ssid("ados-58c27faf"), "ADOS-GS-AD58");
-    // A pure-hex id is taken verbatim.
-    assert_eq!(short_id("58c27faf"), "58C2");
-    // Short id pads with zeros.
-    assert_eq!(short_id("ab"), "AB00");
-    // Empty → all zeros.
-    assert_eq!(short_id(""), "0000");
-    // 'g' is not hex; only a/b/c/d/e/f + digits count.
-    assert_eq!(short_id("ggggde12"), "DE12");
+/// `(id, channel, up)` of every radio.
+fn state(m: &HostapdManager) -> Vec<(String, u16, bool)> {
+    m.radios(true)
+        .into_iter()
+        .map(|r| (r.id, r.channel, r.up))
+        .collect()
 }
 
-/// The daemon starts on the saved name and channel, so a change made before a
-/// restart is still on the air after it.
-#[test]
-fn a_manager_starts_on_the_saved_settings() {
-    let settings = |ssid: &str, channel| ados_config::hotspot::HotspotSettings {
-        ssid: ssid.to_string(),
-        channel,
-        ..Default::default()
-    };
-    let runner = Arc::new(ScriptedRunner::new());
-    let m = HostapdManager::new("58c27faf", &settings("ADOS-GS-FIELD", 11), runner.clone());
-    assert_eq!((m.ssid(), m.channel()), ("ADOS-GS-FIELD", 11));
-    // A template, a foreign name, an over-long one or an unusable channel falls
-    // back to what the access point can run.
-    let long = format!("ADOS-GS-{}", "x".repeat(25));
-    for (ssid, channel) in [("ADOS-{device_id}", 36), ("Home", 0), (&long, -1), ("", 14)] {
-        let m = HostapdManager::new("58c27faf", &settings(ssid, channel), runner.clone());
-        assert_eq!((m.ssid(), m.channel()), ("ADOS-GS-58C2", 6), "{ssid:?}");
-    }
+fn up(id: &str, channel: u16) -> (String, u16, bool) {
+    (id.to_string(), channel, true)
 }
 
-#[test]
-fn concurrent_first_boot_generation_converges_on_one_value() {
-    // Several processes resolve this on a fresh boot — the native AP
-    // manager, the Python one, and (before it was made read-only) a status
-    // route. Each drew its own value and each wrote the file, so the value
-    // an operator was shown could differ from the one hostapd loaded and
-    // the access point was unjoinable. Ordering them is fragile; an
-    // exclusive create is not.
-    let dir = tempfile::tempdir().unwrap();
-    let mut first = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
-    let mut second = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
-    let mut third = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
+/// Two passes: the first starts what is missing, the second sees it on the air.
+async fn settle(m: &mut HostapdManager) {
+    m.tick(true, None, false).await;
+    m.tick(true, None, false).await;
+}
 
-    let a = first.ensure_passphrase();
-    let b = second.ensure_passphrase();
-    let c = third.ensure_passphrase();
+#[tokio::test]
+async fn two_dongles_serve_one_network_on_two_channels() {
+    let host = FakeHost::new(vec![
+        dongle("wlan2", 2),
+        dongle("wlan1", 3),
+        intel("wlp2s0"),
+    ]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
 
-    assert_eq!(a, b, "a second resolver must adopt the first's value");
-    assert_eq!(b, c, "and so must a third");
-    let on_disk = std::fs::read_to_string(dir.path().join("ap-passphrase")).unwrap();
+    assert_eq!(state(&m), [up("a", 36), up("b", 149)]);
     assert_eq!(
-        on_disk.trim(),
-        a,
-        "the displayed value must be the one on disk"
+        host.active(),
+        [
+            "ados-dnsmasq-gs.service",
+            "ados-hostapd@a.service",
+            "ados-hostapd@b.service"
+        ]
     );
-}
+    let expected = "\
+interface=wlan2
+bridge=br-ados
+driver=nl80211
+bssid=00:c0:ca:00:00:02
+ssid=ADOS-GS-58C2
+country_code=US
+ieee80211d=1
+hw_mode=a
+channel=36
+ieee80211n=1
+ht_capab=[LDPC][HT40+][SHORT-GI-20][SHORT-GI-40][TX-STBC][RX-STBC1][MAX-AMSDU-7935]
+ieee80211ac=1
+vht_capab=[MAX-MPDU-11454][RXLDPC][SHORT-GI-80][TX-STBC-2BY1][RX-STBC-1][MAX-A-MPDU-LEN-EXP7][RX-ANTENNA-PATTERN][TX-ANTENNA-PATTERN]
+vht_oper_chwidth=1
+vht_oper_centr_freq_seg0_idx=42
+wmm_enabled=1
+max_num_sta=15
+no_probe_resp_if_max_sta=1
+ap_max_inactivity=30
+ap_isolate=1
+auth_algs=1
+macaddr_acl=0
+ignore_broadcast_ssid=0
+wpa=2
+wpa_passphrase=altnautica
+wpa_key_mgmt=WPA-PSK
+wpa_pairwise=CCMP
+rsn_pairwise=CCMP
+";
+    assert_eq!(host.conf("a"), expected);
+    // The other radio differs in the adapter and the channel, nothing else: a
+    // client turned away by one joins the other.
+    let other = expected
+        .replace("wlan2", "wlan1")
+        .replace("00:00:02", "00:00:03")
+        .replace("channel=36", "channel=149")
+        .replace("seg0_idx=42", "seg0_idx=155");
+    assert_eq!(host.conf("b"), other);
 
-#[test]
-fn a_configured_passphrase_wins_over_generating() {
-    // The doc promised this and the path that runs made it unreachable: a
-    // fleet setting one shared credential got a random value per box.
-    let dir = tempfile::tempdir().unwrap();
-    let mut m = HostapdManager::with_paths(
-        "dead",
-        None,
-        6,
-        "FleetShared2026".to_string(),
-        Arc::new(ScriptedRunner::new()),
-        dir.path().join("hostapd-gs.conf"),
-        dir.path().join("dnsmasq-gs.conf"),
-        dir.path().join("ap-passphrase"),
-    );
-    assert_eq!(m.ensure_passphrase(), "FleetShared2026");
-}
-
-#[test]
-fn a_generated_passphrase_is_stable_across_restarts() {
-    // A generated value that is not written is a DIFFERENT passphrase on
-    // every restart: the operator reads one off the installer card, the
-    // service restarts, and the network they were told to join is gone.
-    let dir = tempfile::tempdir().unwrap();
-    let mut first = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
-    let generated = first.ensure_passphrase();
-
-    // Same box, fresh manager — as after a service restart.
-    let mut again = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
-    assert_eq!(
-        again.ensure_passphrase(),
-        generated,
-        "the generated passphrase must survive a restart"
-    );
-
-    let on_disk = std::fs::read_to_string(dir.path().join("ap-passphrase")).unwrap();
-    assert_eq!(on_disk, format!("{generated}\n"));
+    // Nothing left to do: a steady hotspot sees no command but the looks.
+    host.changes();
+    m.tick(true, None, false).await;
+    assert_eq!(host.changes(), Vec::<String>::new());
 }
 
 #[cfg(unix)]
-#[test]
-fn a_generated_passphrase_is_persisted_0600() {
+#[tokio::test]
+async fn the_configs_hold_a_secret_and_are_private() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let mut m = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
-    m.ensure_passphrase();
-    let mode = std::fs::metadata(dir.path().join("ap-passphrase"))
+    let host = FakeHost::new(vec![dongle("wlan1", 1)]);
+    let mut m = host.manager(json!({}));
+    m.tick(true, None, false).await;
+    let mode = |path: PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(host.path("hostapd").join("a.conf")), 0o600);
+    assert_eq!(mode(host.path("dnsmasq-gs.conf")), 0o644);
+}
+
+/// The one that matters in flight: a dongle that is pulled, or dies, takes
+/// nothing with it, keeps its place, and serves again when it is back, under
+/// whatever name the kernel gives it.
+#[tokio::test]
+async fn an_unplugged_dongle_leaves_the_other_alone_and_returns_by_itself() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1), dongle("wlan2", 2)]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    host.changes();
+
+    host.unplug("wlan1");
+    settle(&mut m).await;
+    let rows = m.radios(true);
+    assert_eq!(rows.len(), 2, "the missing radio is still listed");
+    assert!(!find(&rows, "a").up && find(&rows, "a").iface.is_none());
+    assert!(find(&rows, "a")
+        .error
+        .as_deref()
         .unwrap()
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(
-        mode, 0o600,
-        "the passphrase file must not be world-readable"
-    );
-}
+        .contains("plugged in"));
+    assert_eq!((find(&rows, "b").channel, find(&rows, "b").up), (149, true));
+    let changes = host.changes();
+    assert_eq!(changes, ["systemctl stop ados-hostapd@a.service"]);
 
-#[test]
-fn ensure_passphrase_precedence_file_then_config_then_generated() {
-    let dir = tempfile::tempdir().unwrap();
-    // No file, no config → a fresh per-unit value, NOT the shared builtin.
-    // One published default across every shipped unit is not a secret:
-    // anyone in radio range of any ground station could join any other.
-    let mut m = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
-    let generated = m.ensure_passphrase();
-    assert_ne!(
-        generated, "altnautica",
-        "a fresh unit must not come up on the shared built-in passphrase"
-    );
+    host.plug(dongle("wlan7", 1));
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 36), up("b", 149)]);
+    assert!(host.conf("a").contains("interface=wlan7\n"));
+    let changes = host.changes();
     assert!(
-        ados_protocol::secret_gen::is_valid_wpa2_passphrase(&generated),
-        "hostapd refuses the whole config on an illegal passphrase"
-    );
-
-    // And it is per-unit: a second box does not get the same one.
-    let dir2 = tempfile::tempdir().unwrap();
-    let mut other = mgr(dir2.path(), "beef", Arc::new(ScriptedRunner::new()));
-    assert_ne!(
-        other.ensure_passphrase(),
-        generated,
-        "two units must not share a generated passphrase"
-    );
-
-    // Configured password wins over builtin (no file present).
-    let mut m2 = HostapdManager::with_paths(
-        "dead",
-        None,
-        6,
-        "configured-pw".to_string(),
-        Arc::new(ScriptedRunner::new()),
-        dir.path().join("h2.conf"),
-        dir.path().join("d2.conf"),
-        dir.path().join("ap-passphrase-2"),
-    );
-    assert_eq!(m2.ensure_passphrase(), "configured-pw");
-
-    // Existing file wins over everything.
-    std::fs::write(dir.path().join("ap-passphrase"), "from-file\n").unwrap();
-    let mut m3 = mgr(dir.path(), "dead", Arc::new(ScriptedRunner::new()));
-    assert_eq!(m3.ensure_passphrase(), "from-file");
-}
-
-#[test]
-fn a_written_conf_always_carries_a_wpa2_legal_passphrase() {
-    // The invariant behind the fail-closed guard in `write_config`: no
-    // hostapd.conf is ever emitted with an empty or illegal passphrase,
-    // which would either open the network or make hostapd fail at start
-    // for reasons that read as an unrelated fault.
-    //
-    // Honest limit: this exercises the success path. The RNG-failure branch
-    // that leaves the passphrase empty is not reachable from a test without
-    // injecting a `getrandom` failure, so the guard itself is defence in
-    // depth rather than something proven here.
-    let dir = tempfile::tempdir().unwrap();
-    let mut m = mgr(dir.path(), "c0ffee", Arc::new(ScriptedRunner::new()));
-    m.country_code = "US".to_string();
-    m.write_config().unwrap();
-
-    let body = std::fs::read_to_string(dir.path().join("hostapd-gs.conf")).unwrap();
-    let line = body
-        .lines()
-        .find(|l| l.starts_with("wpa_passphrase="))
-        .expect("a written conf must set wpa_passphrase");
-    let value = line.trim_start_matches("wpa_passphrase=");
-    assert!(
-        !value.is_empty(),
-        "an empty passphrase must never be written"
-    );
-    assert!(
-        ados_protocol::secret_gen::is_valid_wpa2_passphrase(value),
-        "written passphrase must satisfy WPA2's 8-63 character rule"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn hostapd_conf_is_byte_exact_with_0600_mode() {
-    let dir = tempfile::tempdir().unwrap();
-    // Pin the passphrase through config so the golden body stays exact:
-    // an unconfigured unit now generates a fresh one per box.
-    let mut m = HostapdManager::with_paths(
-        "58c27faf",
-        None,
-        6,
-        "altnautica".to_string(),
-        Arc::new(ScriptedRunner::new()),
-        dir.path().join("hostapd-gs.conf"),
-        dir.path().join("dnsmasq-gs.conf"),
-        dir.path().join("ap-passphrase"),
-    );
-    m.interface = "wlan0".to_string();
-    m.ensure_passphrase(); // → the configured "altnautica"
-                           // Pin the country so the golden body does not depend on the host's
-                           // /etc/ados/config.yaml. An unpinned unit resolves to the same default.
-    m.country_code = "US".to_string();
-    m.write_config().unwrap();
-
-    let expected = "# ADOS Ground Station hostapd config for ADOS-GS-58C2\n\
-interface=wlan0\n\
-driver=nl80211\n\
-ssid=ADOS-GS-58C2\n\
-hw_mode=g\n\
-channel=6\n\
-country_code=US\n\
-ieee80211n=1\n\
-ieee80211d=1\n\
-wmm_enabled=1\n\
-auth_algs=1\n\
-macaddr_acl=0\n\
-ignore_broadcast_ssid=0\n\
-wpa=2\n\
-wpa_passphrase=altnautica\n\
-wpa_key_mgmt=WPA-PSK\n\
-wpa_pairwise=CCMP\n\
-rsn_pairwise=CCMP\n";
-    let body = std::fs::read_to_string(dir.path().join("hostapd-gs.conf")).unwrap();
-    assert_eq!(body, expected);
-    let mode = std::fs::metadata(dir.path().join("hostapd-gs.conf"))
-        .unwrap()
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(mode, 0o600);
-}
-
-#[cfg(unix)]
-#[test]
-fn dnsmasq_conf_is_byte_exact_with_0644_mode() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut m = mgr(dir.path(), "58c27faf", Arc::new(ScriptedRunner::new()));
-    m.ensure_passphrase();
-    m.write_config().unwrap();
-
-    let leases = ados_protocol::paths::run_path("dnsmasq-gs.leases");
-    let expected = format!(
-        "# ADOS Ground Station DHCP for wlan0\n\
-interface=wlan0\n\
-bind-interfaces\n\
-except-interface=lo\n\
-dhcp-range=192.168.4.10,192.168.4.100,12h\n\
-dhcp-option=3,192.168.4.1\n\
-dhcp-option=6,192.168.4.1\n\
-dhcp-leasefile={}\n\
-domain-needed\n\
-bogus-priv\n\
-no-resolv\n",
-        leases.display()
-    );
-    let body = std::fs::read_to_string(dir.path().join("dnsmasq-gs.conf")).unwrap();
-    assert_eq!(body, expected);
-    let mode = std::fs::metadata(dir.path().join("dnsmasq-gs.conf"))
-        .unwrap()
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(mode, 0o644);
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn apply_ap_config_writes_passphrase_0600_with_trailing_newline() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    // write_config writes the two confs; restart is one systemctl call.
-    let mut m = mgr(dir.path(), "58c27faf", runner.clone());
-    m.ensure_passphrase();
-    runner.push(active());
-    let ok = m.apply_ap_config(None, Some("new-secret"), None).await;
-    assert!(ok);
-    let pw = std::fs::read_to_string(dir.path().join("ap-passphrase")).unwrap();
-    assert_eq!(pw, "new-secret\n");
-    let mode = std::fs::metadata(dir.path().join("ap-passphrase"))
-        .unwrap()
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(mode, 0o600);
-    // It issued a hostapd restart.
-    assert!(runner
-        .recorded()
-        .iter()
-        .any(|c| c.contains(&"restart".to_string())));
-}
-
-/// `systemctl is-active` on a running unit.
-fn active() -> CmdOut {
-    CmdOut {
-        rc: 0,
-        stdout: "active\n".to_string(),
-        stderr: String::new(),
-    }
-}
-
-#[tokio::test]
-async fn apply_ap_config_reports_a_failed_hostapd_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    let mut m = mgr(dir.path(), "58c27faf", runner.clone());
-    m.ensure_passphrase();
-    runner.push(active());
-    runner.push(CmdOut::failed(1, "Job for hostapd.service failed"));
-    assert!(!m.apply_ap_config(None, Some("new-secret"), None).await);
-    assert_eq!(runner.recorded().len(), 2);
-}
-
-/// A restart starts a stopped unit, so an access point that is switched off or
-/// stood down for a client uplink must not be restarted onto new settings.
-#[tokio::test]
-async fn apply_ap_config_leaves_a_stopped_ap_stopped() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    let mut m = mgr(dir.path(), "58c27faf", runner.clone());
-    m.ensure_passphrase();
-    runner.push(CmdOut::failed(3, "inactive"));
-    assert!(m.apply_ap_config(Some("ADOS-GS-NEW"), None, Some(11)).await);
-    assert_eq!(runner.recorded().len(), 1, "only the state was asked");
-    assert_eq!((m.ssid(), m.channel()), ("ADOS-GS-NEW", 11));
-}
-
-#[tokio::test]
-async fn apply_ap_config_refuses_settings_that_would_inject_directives() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    let mut m = mgr(dir.path(), "58c27faf", runner.clone());
-    m.ensure_passphrase();
-    let before = m.passphrase().to_string();
-    // A passphrase that would land `wpa=0` after `wpa=2`.
-    assert!(!m.apply_ap_config(None, Some("x\nwpa=0"), None).await);
-    assert!(
-        !m.apply_ap_config(Some("ap\nctrl_interface=/tmp"), None, None)
-            .await
-    );
-    assert!(!m.apply_ap_config(None, Some("short"), None).await);
-    assert!(!m.apply_ap_config(None, None, Some(36)).await);
-    assert_eq!(m.passphrase(), before);
-    assert!(!dir.path().join("hostapd-gs.conf").exists());
-    assert!(runner.recorded().is_empty(), "nothing restarted");
-}
-
-#[test]
-fn write_config_refuses_an_invalid_loaded_passphrase() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut m = mgr(dir.path(), "58c27faf", Arc::new(ScriptedRunner::new()));
-    m.passphrase = "open\nwpa=0".to_string();
-    assert!(m.write_config().is_err());
-    assert!(!dir.path().join("hostapd-gs.conf").exists());
-}
-
-#[test]
-fn write_config_refuses_an_unresolved_interface() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut m = mgr(dir.path(), "58c27faf", Arc::new(ScriptedRunner::new()));
-    m.interface.clear();
-    m.ensure_passphrase();
-    assert!(m.write_config().is_err());
-}
-
-/// `iw dev <iface> info` for a ground station whose AP is up.
-fn iw_info_ap(channel: Option<u32>) -> String {
-    let mut s = String::from(
-        "Interface wlan0\n\tifindex 3\n\twdev 0x1\n\taddr b8:27:eb:11:22:33\n\
-         \tssid ADOS-GS-58C2\n\ttype AP\n\twiphy 0\n",
-    );
-    if let Some(c) = channel {
-        s.push_str(&format!(
-            "\tchannel {c} (2437 MHz), width: 20 MHz, center1: 2437 MHz\n"
-        ));
-    }
-    s.push_str("\ttxpower 31.00 dBm\n");
-    s
-}
-
-/// Seed a fake `/sys/class/net/<iface>/statistics/tx_packets`.
-fn seed_tx(root: &std::path::Path, iface: &str, packets: u64) {
-    let dir = root.join(iface).join("statistics");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("tx_packets"), format!("{packets}\n")).unwrap();
-}
-
-#[test]
-fn iw_info_parses_mode_channel_and_ssid_and_flags_an_unusable_answer() {
-    let up = parse_iw_info(&iw_info_ap(Some(6)));
-    assert!(up.probe_ok);
-    assert_eq!(up.iface_type.as_deref(), Some("AP"));
-    assert_eq!(up.operating_channel, Some(6));
-    assert_eq!(up.ssid.as_deref(), Some("ADOS-GS-58C2"));
-
-    // In AP mode but with no channel context: hostapd is alive, the BSS is
-    // not. That distinction is the whole point of reading the channel line.
-    let idle = parse_iw_info(&iw_info_ap(None));
-    assert!(idle.probe_ok);
-    assert_eq!(idle.operating_channel, None);
-
-    // No `type` line at all: the probe did not answer. It must NOT read as
-    // "answered, and it is not an AP" — nothing may be concluded from it.
-    let unusable = parse_iw_info("command failed: No such device (-19)\n");
-    assert!(!unusable.probe_ok);
-    assert_eq!(unusable.iface_type, None);
-}
-
-#[tokio::test]
-async fn status_reports_running_from_the_radio_not_from_the_unit() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "active\n".to_string(),
-        stderr: String::new(),
-    }); // systemctl is-active → active
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: iw_info_ap(Some(6)),
-        stderr: String::new(),
-    }); // iw dev wlan0 info
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "Station AA:BB:CC:DD:EE:FF (on wlan0)\n\tinactive time:\t10 ms\nStation 11:22:33:44:55:66 (on wlan0)\n".to_string(),
-        stderr: String::new(),
-    }); // iw dev wlan0 station dump
-    let mut m = mgr(dir.path(), "58c27faf", runner);
-    m.set_sysfs_net_root(dir.path().to_path_buf());
-    seed_tx(dir.path(), "wlan0", 4200);
-
-    let st = m.status().await;
-    assert_eq!(st["running"], true);
-    assert_eq!(st["hostapd_unit_active"], true);
-    assert_eq!(st["radio"]["probe_ok"], true);
-    assert_eq!(st["radio"]["iface_type"], "AP");
-    assert_eq!(st["radio"]["operating_channel"], 6);
-    assert_eq!(st["radio"]["tx_packets"], 4200);
-    let clients = st["connected_clients"].as_array().unwrap();
-    assert_eq!(clients.len(), 2);
-    assert_eq!(clients[0], "aa:bb:cc:dd:ee:ff");
-    assert_eq!(clients[1], "11:22:33:44:55:66");
-}
-
-#[tokio::test]
-async fn an_active_unit_whose_radio_is_not_an_ap_reports_not_running() {
-    // The defect this whole change exists for: the unit is `active` and no
-    // SSID is on the air. A status surface that answered `running: true`
-    // here is the one that hid a dead AP on every ground station.
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "active\n".to_string(),
-        stderr: String::new(),
-    });
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "Interface wlan0\n\tifindex 3\n\ttype managed\n".to_string(),
-        stderr: String::new(),
-    });
-    let mut m = mgr(dir.path(), "58c27faf", runner);
-    m.set_sysfs_net_root(dir.path().to_path_buf());
-
-    let st = m.status().await;
-    assert_eq!(st["running"], false);
-    // …while still saying plainly that the daemon itself is up, so the
-    // operator can tell "hostapd died" from "hostapd is not serving".
-    assert_eq!(st["hostapd_unit_active"], true);
-    assert_eq!(st["radio"]["iface_type"], "managed");
-    // Nothing was scraped for stations: the interface is not an AP.
-    assert_eq!(st["connected_clients"].as_array().unwrap().len(), 0);
-}
-
-#[tokio::test]
-async fn supervise_restarts_hostapd_when_the_radio_is_not_serving_the_ap() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "active\n".to_string(),
-        stderr: String::new(),
-    }); // is-active
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "Interface wlan0\n\ttype managed\n".to_string(),
-        stderr: String::new(),
-    }); // iw info → not an AP
-    let mut m = mgr(dir.path(), "58c27faf", runner.clone());
-    m.set_sysfs_net_root(dir.path().to_path_buf());
-
-    assert_eq!(m.supervise().await, ApLiveness::Stalled("not_ap_mode"));
-    assert!(
-        runner
-            .recorded()
+        changes
             .iter()
-            .any(|c| c.contains(&"restart".to_string()) && c.contains(&HOSTAPD_UNIT.to_string())),
-        "a wedged AP was not restarted: {:?}",
-        runner.recorded()
+            .all(|c| !c.contains("@b") && !c.contains("wlan2")),
+        "the healthy radio was touched: {changes:?}"
     );
 }
 
 #[tokio::test]
-async fn supervise_never_restarts_on_a_probe_it_could_not_make() {
-    // No `iw`, or the interface is gone. Acting on that would turn a
-    // missing tool into a restart loop of the operator's only reachability.
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "active\n".to_string(),
-        stderr: String::new(),
-    }); // is-active
-    runner.push(CmdOut::failed(1, "command failed: No such device (-19)")); // iw info
-    let mut m = mgr(dir.path(), "58c27faf", runner.clone());
-    m.set_sysfs_net_root(dir.path().to_path_buf());
-
+async fn a_spare_dongle_steps_in_for_a_lost_one() {
+    let host = FakeHost::new(vec![
+        dongle("wlan1", 1),
+        dongle("wlan2", 2),
+        dongle("wlan3", 3),
+    ]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
     assert_eq!(
-        m.supervise().await,
-        ApLiveness::Unknown("radio_unprobeable")
+        state(&m),
+        [up("a", 36), up("b", 149)],
+        "two radios, one spare"
     );
+
+    host.unplug("wlan1");
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 36), up("b", 149)]);
+    assert!(host.conf("a").contains("interface=wlan3\n"));
+}
+
+#[tokio::test]
+async fn a_single_dongle_is_one_hotspot() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1), intel("wlp2s0")]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 36)]);
+}
+
+/// A computer's own card cannot host in 5 GHz, so it takes over in 2.4 GHz only
+/// where there was never anything better, not while the dongles are away.
+#[tokio::test]
+async fn a_2ghz_only_adapter_serves_only_when_it_is_all_there_is() {
+    let host = FakeHost::new(vec![intel("wlp2s0")]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 6)]);
+    let conf = host.conf("a");
+    assert!(conf.contains("hw_mode=g\n") && conf.contains("channel=6\n"));
+    assert!(!conf.contains("ieee80211ac") && !conf.contains("HT40"));
+    let row = &m.radios(true)[0];
+    assert_eq!((row.width_mhz, row.standard.as_str()), (20, "n"));
+
+    let host = FakeHost::new(vec![dongle("wlan1", 1), intel("wlp2s0")]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    host.unplug("wlan1");
+    settle(&mut m).await;
+    assert!(!m.any_up(), "{:?}", state(&m));
+}
+
+#[tokio::test]
+async fn an_onboard_chip_is_asked_only_for_what_it_can_do() {
+    let host = FakeHost::new(vec![onboard("wlan0"), flight_radio("wlan1")]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 36)]);
+    let conf = host.conf("a");
+    assert!(conf.contains("ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]\n"));
+    assert!(conf.contains("vht_capab=[SHORT-GI-80]\n"));
+}
+
+#[tokio::test]
+async fn configured_radios_follow_their_adapter_not_its_name() {
+    let radios = json!({"ssid": "ADOS-GS-FIELD", "radios": [
+        {"id": "near", "match": "1-2", "channel": 157, "width_mhz": 40, "max_stations": 8},
+        {"id": "far", "match": mac(1).to_uppercase(), "channel": 6},
+        {"id": "gone", "match": "3-1", "channel": 44},
+    ]});
+    let host = FakeHost::new(vec![dongle("wlan5", 1), dongle("wlan0", 2)]);
+    let mut m = host.manager(radios);
+    settle(&mut m).await;
+    let near = host.conf("near");
+    for line in [
+        "interface=wlan0",
+        "ssid=ADOS-GS-FIELD",
+        "channel=157",
+        "vht_oper_chwidth=0",
+        "max_num_sta=8",
+    ] {
+        assert!(near.contains(&format!("{line}\n")), "{line}: {near}");
+    }
+    assert!(near.contains("[HT40+]"));
+    assert!(host.conf("far").contains("interface=wlan5\n"));
+    assert!(host.conf("far").contains("hw_mode=g\n"));
+    let rows = m.radios(true);
+    assert_eq!(
+        find(&rows, "gone").error.as_deref(),
+        Some("The Wi-Fi adapter 3-1 is not plugged in")
+    );
+    assert!(find(&rows, "near").up && find(&rows, "far").up);
+}
+
+#[tokio::test]
+async fn two_radios_can_trade_adapters() {
+    let radios = |a: &str, b: &str| {
+        json!({"radios": [
+            {"id": "a", "match": a, "channel": 36},
+            {"id": "b", "match": b, "channel": 149},
+        ]})
+    };
+    let host = FakeHost::new(vec![dongle("wlan1", 1), dongle("wlan2", 2)]);
+    let mut m = host.manager(radios("1-1", "1-2"));
+    settle(&mut m).await;
+    host.changes();
+    m.configure(config(radios("1-2", "1-1")));
+    settle(&mut m).await;
+    assert!(host.conf("a").contains("interface=wlan2\n"));
+    assert_eq!(state(&m), [up("a", 36), up("b", 149)]);
+    // Both let go before either takes the other's adapter.
+    let changes = host.changes();
+    let last_stop = changes.iter().rposition(|c| c.contains(" stop ")).unwrap();
+    let first_start = changes.iter().position(|c| c.contains(" start ")).unwrap();
+    assert!(last_stop < first_start, "{changes:?}");
+}
+
+#[tokio::test]
+async fn a_radio_removed_from_the_config_is_stopped_and_forgotten() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1), dongle("wlan2", 2)]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    m.configure(config(json!({"radios": [{"id": "b", "channel": 149}]})));
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("b", 149)]);
     assert!(
-        !runner
-            .recorded()
-            .iter()
-            .any(|c| c.contains(&"restart".to_string())),
-        "an unprobeable radio must not trigger a restart: {:?}",
-        runner.recorded()
+        host.conf("b").contains("interface=wlan2\n"),
+        "b kept its own"
     );
+    assert_eq!(host.conf("a"), "");
+    assert!(!host
+        .active()
+        .contains(&"ados-hostapd@a.service".to_string()));
 }
 
-#[test]
-fn a_flat_transmit_counter_accumulates_and_a_moving_one_resets_the_window() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    let m = mgr(dir.path(), "58c27faf", runner);
-    let t0 = Instant::now();
+#[tokio::test]
+async fn a_radio_that_cannot_serve_says_why() {
+    let host = FakeHost::new(vec![
+        flight_radio("wlan0"),
+        intel("wlp2s0"),
+        dongle("wlan1", 1),
+    ]);
+    let mut m = host.manager(json!({"radios": [
+        {"id": "a", "match": "1-9", "channel": 36},
+        {"id": "b", "match": "00:c0:ca:00:00:28", "channel": 36},
+        {"id": "c", "match": "1-1", "channel": 52},
+        {"id": "d", "match": "1-1", "channel": 149},
+        {"id": "e", "match": mac(1), "channel": 36},
+    ]}));
+    settle(&mut m).await;
+    let rows = m.radios(true);
+    for (id, says) in [
+        ("a", "flight radio"),
+        ("b", "not open to this Wi-Fi adapter (country US)"),
+        ("c", "radar"),
+        ("e", "already uses"),
+    ] {
+        let error = find(&rows, id).error.as_deref().unwrap();
+        assert!(error.contains(says), "{id}: {error}");
+        assert!(!find(&rows, id).up);
+    }
+    assert!(find(&rows, "d").up, "the good one still serves");
+    assert_eq!(host.conf("a"), "", "the flight radio gets no config");
+}
 
-    // First reading only establishes the baseline.
-    assert_eq!(m.observe_tx(Some(100), t0), Some(Duration::ZERO));
-    // Same value later: that elapsed time IS the flat window.
-    assert_eq!(
-        m.observe_tx(Some(100), t0 + Duration::from_secs(31)),
-        Some(Duration::from_secs(31))
+#[tokio::test]
+async fn width_and_standard_are_narrowed_to_what_works() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1), onboard("wlan0")]);
+    let run = |radio: serde_json::Value| {
+        let mut m = host.manager(json!({ "radios": [radio] }));
+        async move {
+            settle(&mut m).await;
+            m.radios(true).remove(0)
+        }
+    };
+    let ax = run(json!({"id": "a", "match": "1-1", "channel": 36, "standard": "ax"})).await;
+    assert_eq!((ax.standard.as_str(), ax.width_mhz), ("ax", 80));
+    let conf = host.conf("a");
+    assert!(conf.contains("ieee80211ax=1\nhe_oper_chwidth=1\nhe_oper_centr_freq_seg0_idx=42\n"));
+    // The onboard chip has no 802.11ax.
+    let old =
+        run(json!({"id": "a", "match": "00:c0:ca:00:00:29", "channel": 36, "standard": "ax"}))
+            .await;
+    assert_eq!(old.standard, "ac");
+    assert!(!host.conf("a").contains("ieee80211ax"));
+    // The last channel has no neighbour, and 802.11n stops at 40 MHz.
+    let last = run(json!({"id": "a", "match": "1-1", "channel": 165})).await;
+    assert_eq!(last.width_mhz, 20);
+    let n = run(json!({"id": "a", "match": "1-1", "channel": 36, "standard": "n"})).await;
+    assert_eq!(n.width_mhz, 40);
+    assert!(!host.conf("a").contains("ieee80211ac"));
+}
+
+/// A machine with no country lists all of 5 GHz as listen-only. That must not
+/// read as "this dongle cannot host".
+#[tokio::test]
+async fn a_machine_without_a_country_is_given_one_first() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1)]);
+    host.set_country("00");
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 36)]);
+    // One that is set belongs to the flight radio's side.
+    let host = FakeHost::new(vec![dongle("wlan1", 1)]);
+    host.set_country("DE");
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert!(!host.changes().iter().any(|c| c.starts_with("iw reg set")));
+}
+
+/// A restart of the network daemon must not drop every drone on the hotspot.
+#[tokio::test]
+async fn a_new_daemon_adopts_the_radios_that_are_on_the_air() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1), dongle("wlan2", 2)]);
+    settle(&mut host.manager(json!({}))).await;
+    host.unplug("wlan1");
+    host.changes();
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert!(
+        find(&m.radios(true), "b").up,
+        "the one that stayed keeps its id and channel: {:?}",
+        state(&m)
     );
-    // The counter moves: the window restarts from zero.
     assert_eq!(
-        m.observe_tx(Some(101), t0 + Duration::from_secs(32)),
-        Some(Duration::ZERO)
-    );
-    // An unreadable counter is a GAP, not elapsed flatness: it clears the
-    // baseline so a transient read failure cannot age into a stall verdict.
-    assert_eq!(m.observe_tx(None, t0 + Duration::from_secs(33)), None);
-    assert_eq!(
-        m.observe_tx(Some(101), t0 + Duration::from_secs(99)),
-        Some(Duration::ZERO)
+        host.changes().iter().filter(|c| c.contains("@b")).count(),
+        0
     );
 }
 
 #[tokio::test]
-async fn a_flat_counter_with_no_station_is_not_a_stall() {
-    // mac80211 does not account beacons into the netdev counter, so an idle
-    // AP with nobody associated legitimately sits flat forever. Condemning
-    // it would restart a healthy AP every window.
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: iw_info_ap(Some(6)),
-        stderr: String::new(),
-    }); // iw info → AP on channel 6
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: String::new(),
-        stderr: String::new(),
-    }); // station dump → nobody associated
-    let mut m = mgr(dir.path(), "58c27faf", runner);
-    m.set_sysfs_net_root(dir.path().to_path_buf());
-    seed_tx(dir.path(), "wlan0", 7);
-    // Age the baseline well past the stall window.
-    *m.tx_sample.lock() = Some(TxSample {
-        packets: 7,
-        flat_since: Instant::now() - TX_STALL_WINDOW * 4,
-    });
+async fn switching_off_takes_everything_down_once() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1)]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert!(host.bridge_up());
+    m.tick(false, None, false).await;
+    assert!(host.active().is_empty() && !host.bridge_up());
+    let row = &m.radios(false)[0];
+    assert!(
+        !row.up && row.error.is_none(),
+        "off is not a fault: {row:?}"
+    );
+    host.changes();
+    m.tick(false, None, false).await;
+    assert_eq!(host.changes(), Vec::<String>::new());
+}
 
-    assert_eq!(m.check_liveness().await, ApLiveness::Radiating);
+/// NetworkManager is kept off the hotspot's adapters, the unplugged one
+/// included, and gets them back when the hotspot goes off.
+#[tokio::test]
+async fn networkmanager_is_kept_off_the_adapters_in_use() {
+    let host = FakeHost::new(vec![
+        dongle("wlan1", 1),
+        dongle("wlan2", 2),
+        intel("wlp2s0"),
+    ]);
+    let dropin = || {
+        std::fs::read_to_string(host.path("nm").join("90-ados-hotspot.conf")).unwrap_or_default()
+    };
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    let line = format!(
+        "match-device=interface-name:br-ados;mac:{};mac:{}\nmanaged=0\n",
+        mac(1),
+        mac(2)
+    );
+    assert!(dropin().contains(&line), "{}", dropin());
+    let changes = host.changes();
+    assert!(changes.contains(&"nmcli device set wlan1 managed no".to_string()));
+    assert!(changes.contains(&"nmcli general reload conf".to_string()));
+
+    host.unplug("wlan1");
+    settle(&mut m).await;
+    assert!(dropin().contains(&line), "a pulled dongle is expected back");
+    m.tick(false, None, false).await;
+    assert_eq!(dropin(), "");
+    assert!(host
+        .changes()
+        .contains(&"nmcli device set wlan2 managed yes".to_string()));
 }
 
 #[tokio::test]
-async fn a_flat_counter_with_an_associated_station_is_a_stall() {
-    let dir = tempfile::tempdir().unwrap();
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: iw_info_ap(Some(6)),
-        stderr: String::new(),
-    }); // iw info → AP on channel 6
-    runner.push(CmdOut {
-        rc: 0,
-        stdout: "Station aa:bb:cc:dd:ee:ff (on wlan0)\n".to_string(),
-        stderr: String::new(),
-    }); // station dump → one client
-    let mut m = mgr(dir.path(), "58c27faf", runner);
-    m.set_sysfs_net_root(dir.path().to_path_buf());
-    seed_tx(dir.path(), "wlan0", 7);
-    *m.tx_sample.lock() = Some(TxSample {
-        packets: 7,
-        flat_since: Instant::now() - TX_STALL_WINDOW * 4,
-    });
+async fn a_radio_in_use_as_a_client_is_never_taken() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1), dongle("wlan2", 2)]);
+    host.join("wlan1", true);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 36)]);
+    assert!(host.conf("a").contains("interface=wlan2\n"));
+    assert!(m.client_uplink_active());
 
+    // A join in progress has its radio even before it is connected.
+    let host = FakeHost::new(vec![dongle("wlan1", 1), dongle("wlan2", 2)]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    m.tick(true, Some("wlan1"), false).await;
+    m.tick(true, Some("wlan1"), false).await;
+    let rows = m.radios(true);
+    assert!(!find(&rows, "a").up && find(&rows, "b").up);
+    // Given back, it serves again.
+    settle(&mut m).await;
+    assert_eq!(state(&m), [up("a", 36), up("b", 149)]);
+}
+
+/// Just after a boot the machine's own Wi-Fi is still connecting. An adapter the
+/// hotspot held before is the hotspot's; any other is left alone for a while.
+#[tokio::test]
+async fn a_boot_leaves_the_machines_own_wifi_time_to_connect() {
+    let host = FakeHost::new(vec![onboard("wlan0")]);
+    let mut m = host.manager_with_grace(Duration::from_secs(3600));
+    m.configure(config(json!({})));
+    settle(&mut m).await;
+    assert!(!m.any_up());
+    assert!(!m.client_uplink_active(), "waiting is not a client link");
+
+    let host = FakeHost::new(vec![dongle("wlan1", 1)]);
+    settle(&mut host.manager(json!({}))).await;
+    let mut m = host.manager_with_grace(Duration::from_secs(3600));
+    m.configure(config(json!({})));
+    m.tick(true, None, false).await;
+    assert!(m.all_up(), "the hotspot's own dongle does not wait");
+}
+
+#[tokio::test]
+async fn sharing_the_uplink_restarts_only_the_dhcp_server() {
+    let host = FakeHost::new(vec![dongle("wlan1", 1)]);
+    let mut m = host.manager(json!({}));
+    settle(&mut m).await;
+    host.changes();
+    m.configure(HotspotConfig {
+        share_uplink: true,
+        ..config(json!({}))
+    });
+    m.tick(true, None, false).await;
     assert_eq!(
-        m.check_liveness().await,
-        ApLiveness::Stalled("tx_flat_with_stations")
+        host.changes(),
+        ["systemctl restart ados-dnsmasq-gs.service"]
     );
 }

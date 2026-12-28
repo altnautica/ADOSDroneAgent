@@ -237,13 +237,18 @@ fn auto_pair_lines(auto_pair_enabled: Option<bool>) -> (&'static str, &'static s
     }
 }
 
-/// Paint the unpaired body: NOT PAIRED banner + the WFB auto-pair state.
+/// Paint the unpaired body: the banner (a ground station whose radio is ready
+/// says so) + the WFB auto-pair state.
 fn render_unpaired(canvas: &mut Canvas, palette: &Palette, ctx: &PageContext) {
     let msg_font = LoadedFont::new(FontFace::SansBold, 13);
     text(
         canvas,
         &msg_font,
-        "NOT PAIRED",
+        if ctx.paired_drone.awaiting_drone {
+            "READY, NO DRONE YET"
+        } else {
+            "NOT PAIRED"
+        },
         16,
         HEADER_H + 8,
         palette.text_secondary,

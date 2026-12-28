@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "VideoTier": {
+      "description": "How much video a drone sends, from least to most.",
+      "oneOf": [
+        {
+          "const": "thumb",
+          "description": "Proof of life over the long-range radio: 320x180, 1 fps, 50 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "A congested or long-range link: 640x360, 10 fps, 600 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "grid",
+          "description": "The video wall: 848x480, 15 fps, 800 kbps.",
+          "type": "string"
+        },
+        {
+          "const": "main",
+          "description": "In focus: 1280x720, 30 fps, 4000 kbps.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /fleet/focus` answer. Fields in sorted wire order.",
+  "properties": {
+    "device_id": {
+      "type": "string"
+    },
+    "granted": {
+      "type": "boolean"
+    },
+    "reason": {
+      "description": "Why it was refused, in words for the operator.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "released": {
+      "description": "The drones that lost focus to make room.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tier": {
+      "$ref": "#/$defs/VideoTier",
+      "description": "What the drone streams now."
+    }
+  },
+  "required": [
+    "device_id",
+    "granted",
+    "reason",
+    "released",
+    "tier"
+  ],
+  "title": "FocusResult",
+  "type": "object"
+}

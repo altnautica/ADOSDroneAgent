@@ -41,27 +41,33 @@ const REPLY_GRACE: Duration = Duration::from_secs(1);
 
 /// Run the switch for `profile` (underscore form) through an injected
 /// `systemctl` runner. `deployed` answers whether a unit file is present: a
-/// unit this node does not ship is not enabled. Returns whether the
-/// supervisor started.
+/// unit this node does not ship is not enabled. `hotspot` is whether a personal
+/// computer was asked to host one. Returns whether the supervisor started.
 pub fn switch_units(
     profile: &str,
     host: units::HostKind,
+    hotspot: bool,
     deployed: &dyn Fn(&str) -> bool,
     systemctl: &mut dyn FnMut(&[&str]) -> bool,
 ) -> bool {
     systemctl(&["stop", units::AGENT_TARGET]);
-    for unit in units::other_profile_units(profile, host) {
+    for unit in units::other_profile_units(profile, host, hotspot) {
+        // A template runs as its instances and has no enable link.
+        if let Some(instances) = units::instances(unit) {
+            systemctl(&["stop", &instances]);
+            continue;
+        }
         systemctl(&["stop", unit]);
         systemctl(&["disable", unit]);
     }
-    for unit in units::profile_enable_units(profile, host) {
+    for unit in units::profile_enable_units(profile, host, hotspot) {
         if deployed(unit) {
             systemctl(&["enable", unit]);
         }
     }
     // This pulls the target back in with it.
     let started = systemctl(&["start", SUPERVISOR]);
-    for unit in units::start_units(profile, host) {
+    for unit in units::start_units(profile, host, hotspot) {
         systemctl(&["start", "--no-block", unit]);
     }
     started
@@ -145,7 +151,9 @@ pub fn run() -> ExitCode {
         }
         out.success()
     };
-    if switch_units(&profile, units::read_host_kind(), &deployed, &mut systemctl) {
+    let host = units::read_host_kind();
+    let hotspot = ados_protocol::host_kind::hotspot_allowed();
+    if switch_units(&profile, host, hotspot, &deployed, &mut systemctl) {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -165,7 +173,7 @@ mod tests {
 
     fn calls_for(profile: &str) -> Vec<String> {
         let mut calls = Vec::new();
-        assert!(switch_units(profile, HOST, &|_| true, &mut |args| {
+        assert!(switch_units(profile, HOST, false, &|_| true, &mut |args| {
             calls.push(args.join(" "));
             true
         }));
@@ -185,7 +193,13 @@ mod tests {
             let start_sup = pos("start ados-supervisor.service").unwrap();
             assert_eq!(stop_all, 0, "{profile}");
             assert!(calls.iter().all(|c| !c.starts_with("restart")), "{profile}");
-            for unit in units::other_profile_units(profile, HOST) {
+            for unit in units::other_profile_units(profile, HOST, false) {
+                if let Some(instances) = units::instances(unit) {
+                    let stop = pos(&format!("stop {instances}")).unwrap();
+                    assert!(stop_all < stop && stop < start_sup, "{unit}");
+                    assert_eq!(pos(&format!("disable {unit}")), None, "{unit}");
+                    continue;
+                }
                 let stop = pos(&format!("stop {unit}")).unwrap();
                 let disable = pos(&format!("disable {unit}")).unwrap();
                 assert!(
@@ -193,13 +207,13 @@ mod tests {
                     "{unit}"
                 );
             }
-            for unit in units::profile_enable_units(profile, HOST) {
+            for unit in units::profile_enable_units(profile, HOST, false) {
                 assert!(
                     pos(&format!("enable {unit}")).unwrap() < start_sup,
                     "{unit}"
                 );
             }
-            for unit in units::start_units(profile, HOST) {
+            for unit in units::start_units(profile, HOST, false) {
                 assert!(
                     pos(&format!("start --no-block {unit}")).unwrap() > start_sup,
                     "{unit}"
@@ -208,6 +222,7 @@ mod tests {
         }
         let drone = calls_for("drone");
         assert!(drone.contains(&"disable ados-mediamtx-gs.service".to_string()));
+        assert!(drone.contains(&"stop ados-hostapd@*.service".to_string()));
         let gs = calls_for("ground_station");
         assert!(gs.contains(&"disable ados-video.service".to_string()));
         assert!(gs.contains(&"enable ados-mesh-pairing.service".to_string()));
@@ -221,6 +236,7 @@ mod tests {
         let started = switch_units(
             "ground_station",
             HOST,
+            false,
             &|u| u != "ados-kiosk.service",
             &mut |args| {
                 calls.push(args.join(" "));

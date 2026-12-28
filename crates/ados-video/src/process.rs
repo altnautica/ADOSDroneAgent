@@ -240,7 +240,7 @@ async fn pgrep(expression: &str) -> Option<String> {
 /// all *consume* it, so all four carry the identical URI on their command
 /// line. A `pgrep -f <uri>` sweep before an encoder respawn therefore
 /// SIGKILLed the three consumers as well — which turned a routine
-/// adaptive-bitrate step or attention switch into a radio, vision and
+/// adaptive-bitrate step or tier change into a radio, vision and
 /// latency-probe outage, against the documented contract that a respawn costs
 /// a sub-second encoder gap and nothing else.
 ///

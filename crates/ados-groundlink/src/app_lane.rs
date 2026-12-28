@@ -87,9 +87,9 @@ mod tests {
         // Stand-in for the receive chain's aux uplink `wfb_tx` ingress.
         let uplink = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let (fanout, _) = tokio::sync::broadcast::channel(APP_FANOUT_DEPTH);
-        let state = AuxCmdState::ground(uplink.local_addr().unwrap().port(), true, fanout)
-            .await
-            .unwrap();
+        let port = uplink.local_addr().unwrap().port();
+        let egress = ados_protocol::aux_egress::AuxEgress::direct(port);
+        let state = AuxCmdState::ground(egress, port, true, fanout);
         let shutdown = Shutdown::new();
         let server = tokio::spawn({
             let (state, sock, shutdown) = (state.clone(), sock.clone(), shutdown.clone());
@@ -108,6 +108,7 @@ mod tests {
                 config_tunnel: None,
                 app_stream: Some(Arc::new(state)),
                 pilot: None,
+                detections: None,
                 local_plugins: None,
             },
             AuxCounters::new(),

@@ -2,7 +2,7 @@
 
 use crate::front::FrontState;
 use crate::routes::{
-    radio_adapter_role, radio_adapters, wfb, wfb_local_bind, wfb_pair_write, wfb_write,
+    radio_adapter_role, radio_adapters, wfb, wfb_local_bind, wfb_move, wfb_pair_write, wfb_write,
 };
 use ados_control_core::routes::table::Routes;
 
@@ -22,6 +22,11 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
         .post_typed("/api/wfb/pair/unpair", wfb_local_bind::post_unpair)
         // The coordinated channel hop and the runtime TX power (set + persist).
         .post_typed("/api/wfb/channel", wfb_write::set_wfb_channel)
+        // The ground station's request to go to another of its radio channels.
+        .post_typed(
+            ados_protocol::radio_groups::DRONE_MOVE_PATH,
+            wfb_move::post_wfb_move,
+        )
         .put_typed("/api/wfb/tx-power", wfb_write::set_wfb_tx_power)
         // The auto-pair arm flag (a surgical config merge; a re-arm on a paired
         // rig is refused without a persist).

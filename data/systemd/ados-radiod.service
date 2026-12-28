@@ -37,7 +37,9 @@ PrivateTmp=yes
 # RuntimeDirectory= writable under ProtectSystem=strict.
 CapabilityBoundingSet=
 
-MemoryMax=64M
+# Up to eight adapters, each with its own USB transfer buffers. An estimate, to
+# be measured with all eight.
+MemoryMax=128M
 # A weight, not a quota: a quota stops USB service for the rest of the period
 # once it is used up, and the frames due in that time are lost.
 CPUWeight=400

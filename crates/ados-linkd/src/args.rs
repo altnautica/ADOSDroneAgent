@@ -9,15 +9,20 @@ pub const DEFAULT_MAVLINK: &str = "127.0.0.1:14550";
 pub enum Command {
     /// The link service.
     Link { mavlink: SocketAddr },
-    /// Bind a drone over the radio, as the ground.
-    Bind,
+    /// Bind a drone over the radio, as the ground. `rekey` replaces the fleet
+    /// key, which cuts off every drone bound before.
+    Bind { rekey: bool },
     /// Run `program` inside a kill-on-close job.
     WinJob { program: String, args: Vec<String> },
 }
 
 pub fn parse(argv: &[String]) -> Result<Command, String> {
     match argv.split_first() {
-        Some((cmd, rest)) if cmd == "bind" && rest.is_empty() => Ok(Command::Bind),
+        Some((cmd, rest)) if cmd == "bind" => match rest {
+            [] => Ok(Command::Bind { rekey: false }),
+            [flag] if flag == "--rekey" => Ok(Command::Bind { rekey: true }),
+            _ => Err("usage: ados-linkd bind [--rekey]".into()),
+        },
         Some((cmd, rest)) if cmd == "win-job" => match rest.split_first() {
             Some((program, args)) => Ok(Command::WinJob {
                 program: program.clone(),
@@ -93,7 +98,14 @@ mod tests {
             }
         );
         assert!(parse(&v(&["win-job"])).is_err());
-        assert_eq!(parse(&v(&["bind"])).unwrap(), Command::Bind);
+        assert_eq!(
+            parse(&v(&["bind"])).unwrap(),
+            Command::Bind { rekey: false }
+        );
+        assert_eq!(
+            parse(&v(&["bind", "--rekey"])).unwrap(),
+            Command::Bind { rekey: true }
+        );
         assert!(parse(&v(&["bind", "x"])).is_err());
     }
 

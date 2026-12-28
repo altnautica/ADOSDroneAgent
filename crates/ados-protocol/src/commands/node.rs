@@ -18,6 +18,9 @@ command_set! {
             /// The fleet the bind joins, with its slot or not at all.
             fleet_id: u16,
             fleet_slot: u8,
+            /// Ground station only: replace the fleet's radio key, which cuts off
+            /// every drone paired before. Left out, the key it holds is kept.
+            rekey: bool,
         },
         /// The latest bind session.
         "bind_status" => BindStatus {},
@@ -44,18 +47,25 @@ command_set! {
 }
 
 command_set! {
-    /// `video-encoder.sock`: the encoder's attention profile.
+    /// `video-encoder.sock`: the encoder's tier.
     EncoderCommand, tag = "op" {
         /// The applied state.
         "video.encoder.get" => Get {},
-        /// Select the base profile.
-        "video.encoder.profile.set" => ProfileSet {
-            /// `hero` or `thumbnail`.
-            profile: String,
+        /// Select the base tier.
+        "video.encoder.tier.set" => TierSet {
+            /// `thumb`, `low`, `grid` or `main`.
+            tier: String,
         },
-        /// Create or renew a hero lease.
-        "video.encoder.lease.set" => LeaseSet { holder: String, lease_s: u64 },
-        /// Release a hero lease.
+        /// Create or renew a holder's lease on a tier.
+        "video.encoder.lease.set" => LeaseSet {
+            holder: String,
+            /// `thumb`, `low`, `grid` or `main`.
+            tier: String,
+            ttl_s: u64,
+            /// The claim is on what the long-range radio carries.
+            radio: bool,
+        },
+        /// Release a lease.
         "video.encoder.lease.release" => LeaseRelease { holder: String },
         /// Clamp the bitrate; without a value the clamp is cleared.
         "video.encoder.ceiling.set" => CeilingSet { bitrate_kbps: u32 },
@@ -82,13 +92,9 @@ command_set! {
         "wifi_scan" => WifiScan {},
         /// Whether a saved profile joins on its own.
         "wifi_autoconnect" => WifiAutoconnect { name: String, enabled: bool },
-        /// Reconfigure the access point; fields left out keep their value.
-        "ap_config" => ApConfig {
-            ssid: String,
-            passphrase: String,
-            channel: u32,
-            enabled: bool,
-        },
+        /// Apply the saved access point settings now and wait for the result; a
+        /// passphrase replaces the current one.
+        "ap_config" => ApConfig { passphrase: String },
         /// Reconfigure the Ethernet IPv4 profile.
         "eth_config" => EthConfig {
             /// `static` or `dhcp`; `static` needs the addresses.

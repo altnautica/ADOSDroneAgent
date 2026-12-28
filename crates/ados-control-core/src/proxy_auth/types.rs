@@ -49,6 +49,13 @@ pub enum BodyField {
     Error,
 }
 
+/// Whether `body` is the 401 a node with request signing on gives an unsigned
+/// write.
+pub fn is_unsigned_write_refusal(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|v| v["error"] == messages::MISSING_SECURITY_HEADERS)
+}
+
 /// The fixed message strings. They are wire contract: a GCS surfaces the body
 /// text, so the strings must not drift.
 pub(super) mod messages {

@@ -144,19 +144,20 @@ fn each_status_bit_reads_independently() {
     assert!(flag(STATUS_GUIDED).guided());
     assert!(flag(STATUS_EMERGENCY).emergency());
     assert!(flag(STATUS_GPS_OK).gps_ok());
-    assert!(flag(STATUS_HERO).hero());
+    assert!(flag(STATUS_FULL_VIDEO).full_video());
     // Every bit set in isolation leaves the other four clear — no blending.
     let armed = flag(STATUS_ARMED);
-    assert!(!armed.guided() && !armed.emergency() && !armed.gps_ok() && !armed.hero());
-    let hero = flag(STATUS_HERO);
-    assert!(!hero.armed() && !hero.guided() && !hero.emergency() && !hero.gps_ok());
+    assert!(!armed.guided() && !armed.emergency() && !armed.gps_ok() && !armed.full_video());
+    let full = flag(STATUS_FULL_VIDEO);
+    assert!(!full.armed() && !full.guided() && !full.emergency() && !full.gps_ok());
 }
 
 /// The five condition bits and the three precedence bits must not overlap: an
 /// overlap would make setting a precedence level silently arm a drone.
 #[test]
 fn condition_bits_and_the_precedence_field_are_disjoint() {
-    let conditions = STATUS_ARMED | STATUS_GUIDED | STATUS_EMERGENCY | STATUS_GPS_OK | STATUS_HERO;
+    let conditions =
+        STATUS_ARMED | STATUS_GUIDED | STATUS_EMERGENCY | STATUS_GPS_OK | STATUS_FULL_VIDEO;
     assert_eq!(conditions & STATUS_PRECEDENCE_MASK, 0);
     assert_eq!(conditions | STATUS_PRECEDENCE_MASK, 0xFF, "no wasted bit");
     assert_eq!(STATUS_PRECEDENCE_MASK >> STATUS_PRECEDENCE_SHIFT, 0b111);
@@ -178,19 +179,19 @@ fn a_beacon_with_no_precedence_source_reads_hold_with_the_field_zeroed() {
 #[test]
 fn set_precedence_replaces_the_field_and_preserves_the_conditions() {
     let mut b = SwarmBeacon {
-        status: STATUS_ARMED | STATUS_HERO,
+        status: STATUS_ARMED | STATUS_FULL_VIDEO,
         ..SwarmBeacon::default()
     };
     b.set_precedence(ModePrecedence::Formation);
     assert_eq!(b.precedence(), ModePrecedence::Formation);
     assert!(
-        b.armed() && b.hero(),
+        b.armed() && b.full_video(),
         "conditions survive a precedence write"
     );
     // Overwriting is idempotent in the condition bits and total in the field.
     b.set_precedence(ModePrecedence::HardSeparation);
     assert_eq!(b.precedence(), ModePrecedence::HardSeparation);
-    assert!(b.armed() && b.hero());
+    assert!(b.armed() && b.full_video());
     // And it survives the wire.
     let wire = b.encode();
     assert_eq!(

@@ -10,8 +10,10 @@
 //! the `--help` text ([`usage`]) and the `flags` example that exports the
 //! table as JSON for the reference docs.
 
+mod checks;
 mod flags;
 
+pub use checks::fleet_flags_conflict;
 pub use flags::{find_flag, usage, FlagSpec, FLAGS};
 
 /// The environment variable that carries a Tailscale auth key, the way to pass
@@ -60,8 +62,8 @@ pub struct Args {
     /// `--force` — clear checkpoints and reinstall from scratch.
     pub force: bool,
     /// `--force-armed` — proceed with an upgrade even when the vehicle is (or
-    /// may be) armed. Without it an upgrade refuses while the vehicle state
-    /// says armed, is stale, or cannot be read.
+    /// may be) armed. Without it an upgrade of a node with a flight controller
+    /// refuses while the vehicle state says armed, is stale, or cannot be read.
     pub force_armed: bool,
     /// `--branch <v>` — install from a git branch (dev path).
     pub branch: Option<String>,
@@ -122,6 +124,20 @@ pub struct Args {
     /// `--wifi-backup-pass-file <path>` — a file holding the password for
     /// `--wifi-backup-ssid` (omit for an open network).
     pub wifi_backup_pass_file: Option<String>,
+    /// `--hotspot` / `--no-hotspot` — run (or stop running) the fleet hotspot on
+    /// a ground station. `None` keeps what `/etc/ados/host.conf` and the config
+    /// already say. The last of the two flags wins.
+    pub hotspot: Option<bool>,
+    /// `--hotspot-ssid <v>` — the hotspot's network name.
+    pub hotspot_ssid: Option<String>,
+    /// `--hotspot-pass-file <path>` — a file holding the hotspot passphrase, so
+    /// the secret never sits in this process's argv.
+    pub hotspot_pass_file: Option<String>,
+    /// `--country <CC>` — the operating region to pin, in upper case.
+    pub country: Option<String>,
+    /// `--join-file <path>` — the join file that puts this drone on a ground
+    /// station's hotspot and in its fleet.
+    pub join_file: Option<String>,
     /// `--tile-pack <url|path>` — a PMTiles field tile pack to place in the
     /// ground station's tiles directory (`/var/ados/tiles`), downloaded from a
     /// URL or copied from a local path. The ground station serves it to the
@@ -250,6 +266,7 @@ impl Args {
                 Some(_) => {}
             }
         }
+        args.check_fleet_flags()?;
 
         Ok(args)
     }

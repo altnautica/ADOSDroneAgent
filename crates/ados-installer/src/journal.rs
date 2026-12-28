@@ -23,7 +23,9 @@ pub fn init_logging() {
         }
     }
 
+    // Never stdout: `--json` puts the result document there.
     let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(tracing_subscriber::EnvFilter::new(&filter))
         .try_init();
 }

@@ -1,4 +1,5 @@
 use super::*;
+use ados_groundlink::FLEET_MAX_SLOTS;
 
 async fn body_json(resp: Response) -> Value {
     let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
@@ -98,52 +99,6 @@ fn gs_pair_status_reports_unpaired_without_a_key() {
 }
 
 #[test]
-fn releasing_one_slot_leaves_the_rest_of_the_fleet_registered() {
-    // The whole point of the per-device release: retiring one airframe must
-    // not disturb the others. The station-wide unpair is the tool that drops
-    // everyone, and reaching for it to remove a single drone is what made a
-    // bench edit the registry file by hand instead.
-    let mut registry = FleetRegistry::default();
-    registry.allocate("drone-a");
-    registry.allocate("drone-b");
-    registry.allocate("drone-c");
-
-    assert!(registry.release("drone-b"));
-
-    let left: Vec<String> = registry.slots().map(|s| s.device_id.clone()).collect();
-    assert_eq!(left, vec!["drone-a".to_string(), "drone-c".to_string()]);
-}
-
-#[test]
-fn a_released_slot_is_reissued_rather_than_running_the_fleet_out() {
-    // Releasing frees the slot NUMBER. Without that, a station that had
-    // cycled through drones would report itself full while holding
-    // registrations for airframes that no longer exist.
-    let mut registry = FleetRegistry::default();
-    let a = registry.allocate("drone-a").unwrap();
-    registry.allocate("drone-b");
-
-    assert!(registry.release("drone-a"));
-    assert_eq!(
-        registry.allocate("drone-d"),
-        Some(a),
-        "the freed slot number should be the next one issued"
-    );
-}
-
-#[test]
-fn releasing_a_device_that_holds_no_slot_reports_absent_rather_than_succeeding() {
-    // The caller's intent is "this drone should not hold a slot". Reporting
-    // success for a device that was never registered would make a typo look
-    // like a completed release, and the operator would stop looking.
-    let mut registry = FleetRegistry::default();
-    registry.allocate("drone-a");
-
-    assert!(!registry.release("never-paired"));
-    assert_eq!(registry.slots().count(), 1, "nothing else may be disturbed");
-}
-
-#[test]
 fn the_slot_table_never_carries_a_relay_secret() {
     // The roster IS returned to a caller holding the fleet key. The
     // per-pair relay secret must not ride along: it is the one thing that
@@ -224,6 +179,7 @@ fn the_slot_table_flags_two_slots_sharing_a_system_id() {
     let conflict = SlotSystemId {
         fc_system_id: 1,
         conflict: true,
+        age: Default::default(),
     };
     let ids = std::collections::BTreeMap::from([(1u8, conflict), (2u8, conflict)]);
     let table = slot_table_with(&registry, &ids, Some(2));
@@ -234,10 +190,11 @@ fn the_slot_table_flags_two_slots_sharing_a_system_id() {
     // and so cannot be in conflict.
     assert_eq!(table[2]["fc_system_id"], Value::Null);
     assert_eq!(table[2]["system_id_conflict"], false);
-    // Exactly one slot is the drone whose video the ground serves.
-    assert_eq!(table[0]["video_hero"], false);
-    assert_eq!(table[1]["video_hero"], true);
-    assert_eq!(table[2]["video_hero"], false);
+    // Exactly one slot is the drone on the station's screens.
+    assert_eq!(table[0]["shown"], false);
+    assert_eq!(table[0]["group"], "g1");
+    assert_eq!(table[1]["shown"], true);
+    assert_eq!(table[2]["shown"], false);
 }
 
 #[test]
@@ -421,4 +378,24 @@ fn a_station_wide_unpair_drops_the_roster_and_the_shared_key() {
 
     // Running it again on a station already clear is not an error.
     clear_fleet_trust_at(&registry, &shared).unwrap();
+}
+
+#[test]
+fn another_fleets_key_takes_the_place_of_one_no_drone_has() {
+    use ados_protocol::first_drone::{awaits_drone_in, AWAITS_DRONE_FILE};
+    let dir = tempfile::tempdir().unwrap();
+    let (radio, shared) = (dir.path().join("rx.key"), dir.path().join("drone.key"));
+    // What the station made: its key, the note about it, the drone half.
+    std::fs::write(&radio, [1u8; 64]).unwrap();
+    std::fs::write(
+        dir.path().join(AWAITS_DRONE_FILE),
+        key_fingerprint(&radio).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(&shared, [2u8; 64]).unwrap();
+    assert!(awaits_drone_in(dir.path()));
+
+    drop_own_key(&[3u8; 64], &radio, &shared).unwrap();
+    assert!(!awaits_drone_in(dir.path()));
+    assert!(!shared.exists(), "it signed for a key that is gone");
 }
