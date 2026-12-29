@@ -6,8 +6,10 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.129.2] - 2026-12-29
+
 ### Upgrading
-- **A ground station's hotspot settings moved.** `network.hotspot.radios` is a list with one entry per Wi-Fi adapter and replaces `network.hotspot.channel` and `network.hotspot.interface`. The upgrade carries the old values over. It is written with `PUT /api/v1/ground-station/network/ap`, not with `PUT /api/config`.
+- **A ground station's hotspot settings moved.** `network.hotspot.radios` is a list with one entry per Wi-Fi adapter and replaces `network.hotspot.channel` and `network.hotspot.interface`. The upgrade keeps the channel of a hotspot that is in use, and a channel or adapter you set. An unused hotspot on the old default, or a channel that is no longer allowed, changes to automatic. It is written with `PUT /api/v1/ground-station/network/ap`, not with `PUT /api/config`.
 - **Programs that set a drone's video quality use `POST /api/video/tier`.** `/api/video/profile`, `video.camera.thumbnail` and `POST /api/v1/ground-station/fleet/hero` are gone. The tiers are `main`, `grid`, `low` and `thumb`.
 - **Programs that send pilot commands through a ground station name the drone** (`target_device`, its device id). With more than one drone registered, a command without it is refused with `target_required`.
 - **Update a ground station, its drones and the Android app together.** Commands over the radio and calls over the hotspot are addressed and signed in a new way that older versions do not know.
@@ -15,7 +17,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 - **Update the Android app and Mission Control with the agent.** They have to match this version: an older one misreads the state of the radio link and does not show the new refusals.
 - **Give programs that read a node's video over the network the password.** RTSP on `:8554` now asks for one derived from the pairing key, and an unpaired node serves no other machine. See Security.
 - **Do not reach a node through a forwarded address.** A router's port forward, or a proxy or DNS name of your own, is answered with `421`. Use the node's own address or name, its tailnet name, or its Cloudflare tunnel.
-- **Update the extensions that need this version**: Follow-Me 0.9.0, Reconstruct 1.2.0, SIYI pod 0.8.0 and Gimbal 1.7.0. They do not install on an older agent.
+- **Update the extensions with the agent**: Follow-Me 0.9.0, Reconstruct 1.2.0, SIYI pod 0.8.0 and Gimbal 1.7.0 are made for this version and do not install on an older one. Do not fly Follow-Me 0.8.0 on this version: unless its own camera settings are set, it assumes a lens and a tilt, because the agent no longer sends them the way it reads them.
 - **Set `fov_deg` and `mount_pitch_deg`** on every camera that Follow-Me or the AR overlay uses. Without them the camera counts as not calibrated.
 - **Going back to an older version means pairing the radio again.** The other end refuses a session older than the newest it accepted.
 
@@ -63,7 +65,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 - The media server of a ground station may use up to 768 MB.
 - The installer needs no `--force-armed` to upgrade a ground station that has no flight controller. Its `--json` prints only the result on stdout.
 - **Route planning no longer holds up the pilot's control loop.** It runs beside the loop, and the drone keeps flying its last plan until the next one is ready. The obstacle brake works on every pass, whatever the planner does. A plan is checked against where the drone is and what it sees at that moment, and dropped if it no longer fits.
-- **A camera is calibrated only with both `fov_deg` and `mount_pitch_deg` set.** Without them nothing it sees is placed on the ground, Follow-Me refuses it, and the AR overlay stays off. The agent used to assume a lens and a level mount. `GET /api/video/roster` says `calibrated` per camera.
+- **A camera is calibrated only with both `fov_deg` and `mount_pitch_deg` set.** Without them nothing it sees is placed on the ground, Follow-Me 0.9.0 refuses it, and the AR overlay stays off. The agent used to assume a lens and a level mount. `GET /api/video/roster` says `calibrated` per camera.
 - The vision engine's frame tap keeps the camera's shape: `video.vision.width` sets the size and the height follows the source. `video.vision.height` is gone. A 16:9 picture used to be stretched to 4:3, which moved a person 23 m away to about 33 m.
 - `vision.detection` batches carry `camera_pose` in place of `hfov_deg` and `mount_pitch_deg`: where the camera pointed when the frame was exposed. The vision engine fills it in, also for batches a plugin publishes.
 - `vision.depth.v2` frames are published only for a camera fixed to the airframe.
@@ -71,7 +73,9 @@ the project follows [Semantic Versioning](https://semver.org/).
 - The dashboard and the cockpit ask before a swarm mode that moves the aircraft.
 - The swarm layer commands at most 2.5 m/s. Every aircraft works out its braking distance from this one speed, so it is the same for the whole fleet and has no setting.
 - The link stops hopping for the wrong reason. A drone changes channel only when it loses packets while the signal is strong, three reports in a row; loss at the edge of range no longer starts a scan and a hop. `video.wfb.hop_rssi_threshold_dbm` is now the weakest signal at which loss counts as interference.
-- The control and auxiliary radio lanes always run at one low, robust rate (MCS 1). They used to follow the video's rate up, so commands and link reports were lost first on a fading link. `video.wfb.aux_mcs_index` still sets another rate for the auxiliary lane.
+- The control and auxiliary radio lanes always run at one low, reliable rate (MCS 1). They used to follow the video's rate up, so commands and link reports were lost first on a fading link. `video.wfb.aux_mcs_index` still sets another rate for the auxiliary lane.
+- Each hotspot adapter takes 13 clients by default (`max_stations`).
+- `systemctl restart ados.target` restarts the whole agent. Restarting `ados-supervisor` alone no longer restarts the other services.
 - The video bitrate is held to 60 % of what the radio channel can carry after error correction, so a 5 or 10 MHz channel is no longer offered more than it fits.
 - While the automatic link tier is on it also owns the error-correction ratio. A preset sets the modulation then; pin a manual tier to fix the ratio.
 - **The pilot flies ArduPilot only.** On PX4 and any other firmware it refuses every flight action except disarm and kill with `firmware_unsupported`, and the flight controller flies. It used to send ArduPilot mode numbers, which PX4 reads as other modes.
@@ -111,7 +115,6 @@ the project follows [Semantic Versioning](https://semver.org/).
 - Nobody else on the network can claim a drone while it waits to join a ground station, or set its first dashboard PIN.
 - A drone keeps its Wi-Fi in the air. When the router or ground station went silent, two repair services could take the drone's Wi-Fi down and up while it flew. They now wait until it is disarmed.
 - A drone with a join file leaves another saved Wi-Fi for the ground station's network when that is in range, instead of staying where it is. The join status says what holds it up: out of range, armed, or a wrong Wi-Fi password.
-- A USB Wi-Fi dongle takes 13 drones, not 15: the default limit is now 13.
 - The ground station refuses risky actions because of an armed flight controller only while that controller is connected.
 - **Commands reached the wrong drone.** With several drones on one ground station, sticks, arming and flight actions went to whichever drone had reported last, or to all of them. Each command names its drone now, and nothing is sent when the drone is not certain.
 - A ground station hosts its hotspot on any Wi-Fi adapter that can, in 2.4 or 5 GHz. It used to accept only two chip families, in 2.4 GHz.
@@ -200,6 +203,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 - `POST /api/v1/ground-station/fleet/hero`, `/api/video/profile` and the `video.camera.thumbnail` settings. See Upgrading.
 - `GET /api/fleet/peers`. It always answered an empty list.
 - `pairing.state_path`. Nothing read it any more; the `ADOS_PAIRING_JSON` variable moves the pairing document.
+- `DELETE /api/v1/ground-station/wfb/pair/{device_id}`. Use `DELETE /api/v1/ground-station/fleet/members/{device_id}` or `ados fleet remove`.
 - The `ground-station` extra of the Python package and the `ados.peripherals` entry-point group. Peripheral manifests are read from `/etc/ados/peripherals`.
 
 ### Security
