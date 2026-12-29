@@ -70,7 +70,7 @@ fn a_reversed_motor_is_done_only_after_it_was_seen_turning_right() {
     s.until(|s| s.e.current_view().is_none(), 5_000);
     assert_eq!(s.step_state(G, "outputs"), StepState::Done);
     let r = s.result(G, "outputs");
-    assert_eq!(r["reversed_dshot"], json!([2]));
+    assert_eq!(r["reversed_dshot"], json!([4]));
     assert_eq!(r["tested"], json!(4));
     assert_eq!(s.sent_cmds(MavCmd::MAV_CMD_DO_MOTOR_TEST).len(), 5);
     assert_eq!(s.fc.reboots, 1);
@@ -152,5 +152,5 @@ fn swap_wires_asked(s: &mut Sim) {
     s.until(|s| s.state() == Some(StepState::Failed), 5_000);
     let v = s.e.current_view().unwrap();
     assert_eq!(v.blockers, ["setup.blocker.swap_motor_wires"]);
-    assert_eq!(s.result(G, "outputs")["swap_wires"], json!([2]));
+    assert_eq!(s.result(G, "outputs")["swap_wires"], json!([4]));
 }

@@ -334,22 +334,27 @@ export function setupNeeded(status: SetupStatus | null): boolean {
   return !ground || ground.state !== "done";
 }
 
-/** `step.live` keys that describe the outputs question, not a measured value. */
+/** `step.live` keys that describe the output under test, not a measured value. */
 const OUTPUT_KEYS: Record<string, true> = {
   output_kind: true,
   output_index: true,
   question_key: true,
 };
 
-/** The live values to show as a table (the outputs-question keys left out). */
+/** The live values to show as a table (the outputs-question keys left out).
+ *  The motor's number stays until the question names the motor itself. */
 export function liveRows(step: SetupStep): Array<[string, SetupValue]> {
-  return Object.entries(step.live).filter(([k]) => !OUTPUT_KEYS[k]);
+  const asked = outputQuestion(step) !== null;
+  return Object.entries(step.live).filter(([k]) => !OUTPUT_KEYS[k] && !(asked && k === "motor_number"));
 }
 
-/** The yes/no question the outputs step is asking about one motor or surface, or null. */
+/** The yes/no question the outputs step is asking about one motor or surface,
+ *  or null. A motor goes by `motor_number`, the number on the motor-order
+ *  picture: `output_index` is its place in the test order. */
 export function outputQuestion(step: SetupStep): OutputQuestion | null {
   const kind = oneOf(step.live.output_kind, ["motor", "surface"] as const);
-  const index = num(step.live.output_index);
+  const output = num(step.live.output_index);
+  const index = kind === "motor" ? (num(step.live.motor_number) ?? output) : output;
   const question_key = str(step.live.question_key);
   if (!kind || index === null || !question_key) return null;
   return { kind, index, question_key };

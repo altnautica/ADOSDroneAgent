@@ -73,7 +73,8 @@ pub struct Outputs {
     idx: usize,
     ask: Ask,
     last_manual: u64,
-    /// Motors spun in the wrong place (sequence letters).
+    /// Motors spun in the wrong place. This list, `swap` and `reversed_dshot`
+    /// name a motor by its number on the motor-order picture.
     wrong_position: Vec<u8>,
     /// Motors to fix by swapping wires.
     swap: Vec<u8>,
@@ -401,7 +402,7 @@ impl Step for Outputs {
             }
             ("answer_no", Ask::Position) => {
                 if let Some(Item::Motor { def, .. }) = self.items.get(self.idx) {
-                    self.wrong_position.push(def.seq);
+                    self.wrong_position.push(def.num);
                 }
                 self.next(cx);
                 Ok(())

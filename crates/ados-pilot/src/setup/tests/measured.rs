@@ -68,7 +68,7 @@ fn verify_without_a_first_hover_to_compare_with_is_no_verdict() {
     assert_eq!(s.step_state(A, "verify"), StepState::Done);
 }
 
-fn px4_quad() -> Sim {
+pub(super) fn px4_quad() -> Sim {
     let mut p = std::collections::BTreeMap::new();
     for (k, v) in [
         ("CA_ROTOR_COUNT", 4.0),

@@ -159,11 +159,11 @@ export type SetupFrame =
   | { kind: "keepalive"; ts_ms: number };
 
 /** The yes/no question the outputs step is asking now (`step.live` keys
- *  `output_kind`, `output_index`, `question_key`); answered with the step's
- *  `answer_yes` / `answer_no` actions. */
+ *  `output_kind`, `output_index`, `motor_number`, `question_key`); answered
+ *  with the step's `answer_yes` / `answer_no` actions. */
 export interface OutputQuestion {
   kind: "motor" | "surface";
-  /** 1-based motor or surface index. */
+  /** A motor's number on the motor-order picture, or a surface's output channel. */
   index: number;
   question_key: string;
 }

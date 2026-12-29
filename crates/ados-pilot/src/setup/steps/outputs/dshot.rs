@@ -65,8 +65,8 @@ impl Outputs {
             if let Some(ch) = channel_of(cx, 32 + def.num) {
                 flip_mask(cx, ch);
             }
-            self.reversed_dshot.retain(|s| *s != def.seq);
-            self.swap.push(def.seq);
+            self.reversed_dshot.retain(|s| *s != def.num);
+            self.swap.push(def.num);
             self.next(cx);
             return Ok(());
         }
@@ -79,7 +79,7 @@ impl Outputs {
                 {
                     cx.params.set("SERVO_BLH_AUTO", 1.0);
                 }
-                self.reversed_dshot.push(def.seq);
+                self.reversed_dshot.push(def.num);
                 self.recheck.extend(self.items.get(self.idx).cloned());
                 self.next(cx);
             }
@@ -94,7 +94,7 @@ impl Outputs {
                 ]);
             }
             Fix::SwapWires => {
-                self.swap.push(def.seq);
+                self.swap.push(def.num);
                 self.next(cx);
             }
         }

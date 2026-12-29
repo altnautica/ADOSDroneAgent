@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { fcSetupUrls } from "./client";
 import { revertText } from "./overview";
-import { needsFullStatus, parseAction, parseFrame, parseStatus, parseStep, setupNeeded } from "./parse";
+import { liveRows, needsFullStatus, outputQuestion, parseAction, parseFrame, parseStatus, parseStep, setupNeeded } from "./parse";
 import { formatValue, paramNote } from "./strings";
 
 const accel = {
@@ -24,6 +24,18 @@ const accel = {
 };
 
 describe("setup step parser ", () => {
+  it("asks about a motor by its number on the picture, not its place in the test order", () => {
+    // Quad X: the second motor tested is motor 4.
+    const live = { output_kind: "motor", output_index: 2, motor_number: 4, question_key: "setup.question.motor_position" };
+    const index = (l: Record<string, unknown>) => outputQuestion(parseStep({ ...accel, step: "outputs", live: l })!)?.index;
+    expect(index(live)).toBe(4);
+    expect(liveRows(parseStep({ ...accel, step: "outputs", live })!)).toEqual([]);
+    // Before the question the motor under test is still named.
+    expect(liveRows(parseStep({ ...accel, step: "outputs", live: { ...live, question_key: undefined } })!)).toEqual([["motor_number", 4]]);
+    expect(index({ ...live, motor_number: undefined })).toBe(2);
+    expect(index({ ...live, output_kind: "surface", output_index: 3 })).toBe(3);
+  });
+
   it("parses a step, clamps progress, drops malformed actions and blockers", () => {
     const s = parseStep(accel);
     expect(s).not.toBeNull();

@@ -166,7 +166,7 @@ const CASES = {
     over: {
       image: "motor_order_quad_x",
       progress: 1 / 4,
-      args: { n: 3 }, live: { output_kind: "motor", output_index: 2, question_key: "setup.question.motor_position" },
+      args: { n: 4 }, live: { output_kind: "motor", output_index: 2, motor_number: 4, question_key: "setup.question.motor_position" },
       actions: [
         { id: "spin", label_key: "setup.action.start", style: "primary", confirm: "hold_props_off" },
         { id: "answer_yes", label_key: "setup.action.yes", style: "primary", confirm: "none" },
