@@ -10,14 +10,15 @@ import {
   overviewPrimary,
   readinessFlags,
   resultRows,
+  rowChanges,
   runningStep,
   snapshotTime,
   wizardCards,
   wizardProgress,
 } from "./overview";
 import { parseInput, parseStatus, parseWizard } from "./parse";
-import { motorOrderSvg } from "./setup-images";
-import { motorOrderMarkup, motorOrderTile, setupLabel, setupRefusalText, setupText } from "./strings";
+import { drawnSvg } from "./setup-images";
+import { motorOrderMarkup, motorOrderTile, setupLabel, setupRefusalText, setupText, surfacesTile } from "./strings";
 import { pageSetupTransport } from "./transport";
 import type { SetupStep, StepState, Wizard, WizardState } from "./types";
 
@@ -147,8 +148,8 @@ describe("frame picture picker", () => {
     expect(out).toContain('<circle cx="30.0" cy="40.0" r="15" style="fill:hsl(var(--warn));stroke:hsl(var(--warn))"/>');
     expect(out).toContain('<circle cx="10.0" cy="20.0" r="13"/>');
     expect(motorOrderMarkup(svg, 9)).toBeNull();
-    expect(motorOrderMarkup(motorOrderSvg("accel_level"), 1)).toBeNull();
-    expect(motorOrderTile(motorOrderSvg("motor_order_quad_x"))).toContain('viewBox="66 12 188 188"');
+    expect(motorOrderMarkup(drawnSvg("accel_level"), 1)).toBeNull();
+    expect(motorOrderTile(drawnSvg("motor_order_quad_x"))).toContain('viewBox="66 12 188 188"');
     // Every shipped motor-order picture can mark each of its motors.
     const layouts: Array<[string, number]> = [
       ["motor_order_quad_x", 4], ["motor_order_quad_plus", 4], ["motor_order_quad_h", 4],
@@ -156,9 +157,28 @@ describe("frame picture picker", () => {
     ];
     for (const [key, motors] of layouts) {
       for (let n = 1; n <= motors; n += 1) {
-        expect(motorOrderMarkup(motorOrderSvg(key), n), `${key} motor ${n}`).toContain("hsl(var(--warn))");
+        expect(motorOrderMarkup(drawnSvg(key), n), `${key} motor ${n}`).toContain("hsl(var(--warn))");
       }
     }
+  });
+
+  it("draws each wing tile without the roll test's words", () => {
+    for (const key of ["surfaces_normal", "surfaces_elevon", "surfaces_vtail"]) {
+      const tile = surfacesTile(drawnSvg(key))!;
+      expect(tile, key).toContain('viewBox="0 0 320 200" width="100%" height="100%"');
+      expect(tile, key).toContain("<path");
+      expect(tile.replace(/<[^>]*>/g, "").trim(), key).toBe("");
+    }
+  });
+});
+
+describe("what a step changes", () => {
+  it("counts only a value the controller holds differently", () => {
+    expect(rowChanges({ name: "A", value: 3, have: 5 })).toBe(true);
+    expect(rowChanges({ name: "A", value: 1, have: 0 })).toBe(true);
+    expect(rowChanges({ name: "A", value: 0, have: 0 })).toBe(false);
+    // A parameter the controller lacks is never written.
+    expect(rowChanges({ name: "A", value: 1, have: null })).toBe(false);
   });
 });
 
@@ -217,7 +237,10 @@ describe("card states from the flight controller's truth", () => {
         ok: false,
         severity: "block",
         msg: "FC parameters differ: MAV_GCS_SYSID 255 (want 1)",
-        params: [{ name: "MAV_GCS_SYSID", have: 255, want: "1" }],
+        params: [
+          { name: "MAV_GCS_SYSID", have: 255, want: "1" },
+          { name: "FS_GCS_ENABLE", have: 0, want: "1" },
+        ],
         fix: { kind: "apply_profile" },
       },
       { id: "setup_needed", ok: false, severity: "block", msg: "Aircraft setup not completed", fix: { kind: "setup_step", step: "frame" } },
@@ -227,7 +250,7 @@ describe("card states from the flight controller's truth", () => {
     expect([...flags.keys()]).toEqual(["ados_profile", "frame"]);
     const byId = Object.fromEntries(wizardCards(wizard("done", ground), flags).map((c) => [c.id, c]));
     expect(byId.safety.state).toBe("attention");
-    expect(cardSummary(byId.safety)).toBe("MAV_GCS_SYSID 255 → 1");
+    expect(cardSummary(byId.safety)).toBe("2 settings to change");
     expect(byId.frame.state).toBe("attention");
     expect(cardSummary(byId.frame)).toBe("Aircraft setup not completed");
     expect(byId.battery.state).toBe("done");
@@ -298,6 +321,8 @@ describe("setup copy", () => {
     expect(rows.map(([k]) => k)).toEqual(["firmware", "firmware_version", "vehicle_class", "params"]);
     expect(rows[0][1]).toBe("ArduPilot");
     expect(setupLabel("result", "params")).toBe("Parameters read");
+    // A result that echoes an input reads by the input's own label.
+    expect(setupLabel("result", "frame_class")).toBe("Frame class");
     expect(resultRows(null)).toEqual([]);
   });
 

@@ -112,6 +112,20 @@ describe("Aircraft setup screen", () => {
     expect(html).not.toContain("Start setup");
   });
 
+  it("opens no step and counts no progress on a vehicle that is never supported", () => {
+    const steps = [step("frame", "pending"), step("battery", "pending")];
+    const html = render(
+      controller({ status: status({ available: false, blockers: ["setup.blocker.unsupported_firmware"], steps }) }),
+    );
+    expect(html).toContain("Setup cannot start");
+    expect(html).not.toContain("0 of 2 done");
+    expect(html.match(/<button[^>]*data-card="[^>]*>/g)?.map((b) => b.includes(' disabled=""'))).toEqual([true, true]);
+    // A blocker that clears keeps both.
+    const armed = render(controller({ status: status({ available: false, blockers: ["setup.blocker.armed"], steps }) }));
+    expect(armed).toContain("0 of 2 done");
+    expect(armed.match(/<button[^>]*data-card="[^>]*>/g)?.some((b) => b.includes(' disabled=""'))).toBe(false);
+  });
+
   it("offers Continue for a step run on its own, even with the wizard filed done and blockers", () => {
     // An abandoned "Apply recommended values" left ados_profile waiting.
     const s = status({
@@ -122,7 +136,7 @@ describe("Aircraft setup screen", () => {
     });
     const html = render(controller({ status: { ...s, running: { wizard: "ground", step: "ados_profile" } } }));
     expect(html).toContain("Continue setup");
-    expect(html).not.toContain("Setup cannot start yet");
+    expect(html).not.toContain("Setup cannot start");
     expect(html).toContain('data-card="safety" data-state="in_progress"');
     // The run can be aborted from the overview.
     expect(html).toContain("Abort");
@@ -166,7 +180,7 @@ describe("Aircraft setup screen", () => {
       },
     );
     expect(html).toContain('data-card="safety" data-state="attention"');
-    expect(html).toContain("MAV_GCS_SYSID 255 → 1");
+    expect(html).toContain("1 setting to change");
     expect(html).toContain('data-card="frame" data-state="done"');
     expect(html).toContain("2 of 2 done");
   });

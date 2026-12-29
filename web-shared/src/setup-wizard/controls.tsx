@@ -146,8 +146,9 @@ export function HoldButton({
   );
 }
 
-/** A progress ring: `value` 0..1, or a spinning arc when null. */
-export function ProgressRing({ value, size = "5em" }: { value: number | null; size?: string }) {
+/** A progress ring: `value` 0..1, or a spinning arc when null. `label` writes
+ *  the percentage inside; a ring too small for "100%" leaves it out. */
+export function ProgressRing({ value, size = "5em", label = true }: { value: number | null; size?: string; label?: boolean }) {
   const r = 42;
   const c = 2 * Math.PI * r;
   return (
@@ -166,7 +167,7 @@ export function ProgressRing({ value, size = "5em" }: { value: number | null; si
           strokeDashoffset={value === null ? c * 0.7 : c * (1 - value)}
         />
       </svg>
-      {value !== null ? (
+      {label && value !== null ? (
         <span className="absolute inset-0 flex items-center justify-center font-mono text-[1.05em] font-semibold tabular-nums text-foreground">
           {Math.round(value * 100)}%
         </span>

@@ -63,6 +63,14 @@ impl Step for AdosProfile {
     /// applying reboots the FC, decided as `apply` decides it.
     fn begin(&mut self, cx: &mut Cx) {
         self.core = StepCore::default();
+        // The profile's rows differ by firmware and wing; so does what they do.
+        self.core.body_variant = if cx.adapter.fw == Fw::Px4 {
+            Some("px4")
+        } else if cx.adapter.has_wing() {
+            Some("plane")
+        } else {
+            None
+        };
         self.writing = false;
         let class = vehicle_class(cx.adapter.class);
         self.needs_reboot = false;

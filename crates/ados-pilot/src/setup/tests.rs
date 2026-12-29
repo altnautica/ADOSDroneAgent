@@ -187,6 +187,11 @@ const A: WizardId = WizardId::Air;
 /// Accel through all six poses: the engine shows each pose the FC asks for
 /// and answers with the same pose.
 fn do_accel(s: &mut Sim) {
+    do_accel_shown_as(s, "accel_");
+}
+
+/// [`do_accel`], each pose shown by the picture `<prefix><pose>`.
+fn do_accel_shown_as(s: &mut Sim, prefix: &'static str) {
     s.wait_step("accel", StepState::WaitingUser);
     s.act(G, "accel", "start", json!({}));
     for pose in 1..=6u8 {
@@ -195,17 +200,10 @@ fn do_accel(s: &mut Sim) {
                 s.e.current_view().is_some_and(|v| {
                     v.state == StepState::WaitingUser
                         && v.live.get("pose").is_some()
-                        && v.image.as_deref()
+                        && v.image.as_deref().and_then(|i| i.strip_prefix(prefix))
                             == Some(
-                                [
-                                    "",
-                                    "accel_level",
-                                    "accel_left",
-                                    "accel_right",
-                                    "accel_nose_down",
-                                    "accel_nose_up",
-                                    "accel_back",
-                                ][pose as usize],
+                                ["", "level", "left", "right", "nose_down", "nose_up", "back"]
+                                    [pose as usize],
                             )
                 }) && s.fc_pose() == Some(pose)
             },
@@ -235,6 +233,49 @@ fn detect_counts_the_parameters_downloaded_not_every_name_seen() {
     assert_eq!(r["ok"], json!(true), "{r}");
     s.wait_step("frame", StepState::WaitingUser);
     assert_eq!(s.result(G, "detect")["params"], json!(s.fc.params.len()));
+}
+
+/// The calibration poses show the airframe on the bench: a plane for a plane
+/// and a VTOL, whose level pose is flat, not a plane's cruise attitude.
+#[test]
+fn calibration_pictures_show_the_vehicle() {
+    let mut vtol = ap_plane_params();
+    vtol.insert("Q_ENABLE".into(), 1.0);
+    for (mav_type, params, accel, level, compass) in [
+        (
+            MavType::MAV_TYPE_QUADROTOR,
+            ap_copter_params(),
+            "accel_",
+            "accel_level",
+            "compass_rotate",
+        ),
+        (
+            MavType::MAV_TYPE_FIXED_WING,
+            ap_plane_params(),
+            "accel_plane_",
+            "level_plane",
+            "compass_rotate_plane",
+        ),
+        (
+            MavType::MAV_TYPE_FIXED_WING,
+            vtol,
+            "accel_plane_",
+            "accel_plane_level",
+            "compass_rotate_plane",
+        ),
+    ] {
+        let mut s = Sim::new(mav_type, params);
+        for (step, image) in [("level", level), ("compass", compass)] {
+            let r = s.e.run_step(G, step, s.now);
+            assert_eq!(r["ok"], json!(true), "{step}: {r}");
+            assert_eq!(s.e.current_view().unwrap().image.as_deref(), Some(image));
+            s.act(G, step, "skip", json!({}));
+        }
+        let r = s.e.run_step(G, "accel", s.now);
+        assert_eq!(r["ok"], json!(true), "{r}");
+        do_accel_shown_as(&mut s, accel);
+        s.until(|s| s.step_state(G, "accel") == StepState::Done, 5_000);
+    }
 }
 
 #[test]
@@ -570,6 +611,40 @@ fn profile_waiting(differ: &[(&str, f32)], drop: &[&str]) -> Sim {
     s.e.run_step(G, "ados_profile", s.now);
     s.wait_step("ados_profile", StepState::WaitingUser);
     s
+}
+
+/// The profile's text says what the rows written for this vehicle do, and the
+/// restart text wins while the controller restarts.
+#[test]
+fn ados_profile_text_fits_the_vehicle() {
+    let mut vtol = ap_plane_params();
+    vtol.insert("Q_ENABLE".into(), 1.0);
+    for (mut s, body) in [
+        (Sim::copter(), "setup.ados_profile.body"),
+        (
+            Sim::new(MavType::MAV_TYPE_FIXED_WING, ap_plane_params()),
+            "setup.ados_profile.body.plane",
+        ),
+        (
+            Sim::new(MavType::MAV_TYPE_FIXED_WING, vtol),
+            "setup.ados_profile.body.plane",
+        ),
+        (measured::px4_quad(), "setup.ados_profile.body.px4"),
+    ] {
+        let r = s.e.run_step(G, "ados_profile", s.now);
+        assert_eq!(r["ok"], json!(true), "{body}: {r}");
+        assert_eq!(s.e.current_view().unwrap().body_key, body);
+        s.check_placeholders();
+    }
+    let core = super::step::StepCore {
+        body_variant: Some("plane"),
+        phase_key: Some("rebooting".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        core.view(G, "ados_profile").body_key,
+        "setup.ados_profile.body.rebooting"
+    );
 }
 
 /// The `params` row of the waiting `ados_profile` step named `name`.

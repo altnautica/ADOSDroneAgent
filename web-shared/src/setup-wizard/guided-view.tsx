@@ -179,7 +179,7 @@ function Stepper({
             >
               <StateIcon step={s} />
               <span className="min-w-0 flex-1 truncate">{setupText(s.title_key, s.args)}</span>
-              {s.state === "running" && s.progress !== null ? <ProgressRing value={s.progress} size="1.9em" /> : null}
+              {s.state === "running" && s.progress !== null ? <ProgressRing value={s.progress} size="1.9em" label={false} /> : null}
             </button>
           </li>
         );

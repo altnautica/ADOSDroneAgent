@@ -48,6 +48,11 @@ impl Adapter {
         matches!(self.class, Class::Multirotor | Class::Vtol)
     }
 
+    /// Whether the vehicle has a wing: a plane, or a VTOL.
+    pub fn has_wing(&self) -> bool {
+        matches!(self.class, Class::Fixedwing | Class::Vtol)
+    }
+
     /// The step ids of a wizard, in order.
     pub fn steps(&self, wizard: WizardId) -> &'static [&'static str] {
         match (self.fw, wizard) {
@@ -161,7 +166,7 @@ impl Adapter {
                 v.push(format!("{a}_{s}"));
             }
         }
-        if matches!(self.class, Class::Fixedwing | Class::Vtol) {
+        if self.has_wing() {
             for n in [
                 "RLL_RATE_P",
                 "RLL_RATE_I",

@@ -115,7 +115,12 @@ impl Step for SimpleCal {
                     let deg = if trim > 0.0 { trim } else { 3.0 };
                     self.core.args.insert("deg".into(), json!(deg));
                 } else {
-                    self.core.image = Some("accel_level".into());
+                    let image = if cx.adapter.has_wing() {
+                        "accel_plane_level"
+                    } else {
+                        "accel_level"
+                    };
+                    self.core.image = Some(image.into());
                 }
             }
             Kind::Airspeed => self.core.image = Some("airspeed_cover".into()),

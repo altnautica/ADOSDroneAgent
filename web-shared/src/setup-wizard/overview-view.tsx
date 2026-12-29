@@ -89,6 +89,8 @@ export function SetupOverview({ wizard, busy, running, flags, runElsewhere, onPr
   const primary = overviewPrimary(wizard.state, running);
   // Blockers stop a start, never the way into a run already going.
   const blocked = wizard.blockers.length > 0 && primary.kind !== "continue";
+  // The engine never sets this vehicle up: no step to open, no progress to count.
+  const unsupported = blocked && wizard.blockers.includes("setup.blocker.unsupported_firmware");
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   return (
@@ -125,37 +127,39 @@ export function SetupOverview({ wizard, busy, running, flags, runElsewhere, onPr
       ) : null}
 
       {/* One row: the primary button, then the progress. */}
-      <div className="flex flex-wrap items-center gap-x-[1.4em] gap-y-[0.6em]">
-        {blocked ? null : (
-          <WizardButton
-            style="primary"
-            disabled={busy || (!wizard.available && primary.kind !== "continue")}
-            onClick={onPrimary}
-            className="min-h-[4em] min-w-[13em] px-[2em] text-[1.2em]"
-          >
-            {setupText(primary.label_key)}
-          </WizardButton>
-        )}
-        <div className="flex min-w-[14em] flex-1 items-center gap-[0.8em]">
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={total}
-            aria-valuenow={done}
-            className="h-[0.6em] max-w-[24em] flex-1 overflow-hidden rounded-full bg-foreground/15"
-          >
-            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+      {unsupported ? null : (
+        <div className="flex flex-wrap items-center gap-x-[1.4em] gap-y-[0.6em]">
+          {blocked ? null : (
+            <WizardButton
+              style="primary"
+              disabled={busy || (!wizard.available && primary.kind !== "continue")}
+              onClick={onPrimary}
+              className="min-h-[4em] min-w-[13em] px-[2em] text-[1.2em]"
+            >
+              {setupText(primary.label_key)}
+            </WizardButton>
+          )}
+          <div className="flex min-w-[14em] flex-1 items-center gap-[0.8em]">
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={done}
+              className="h-[0.6em] max-w-[24em] flex-1 overflow-hidden rounded-full bg-foreground/15"
+            >
+              <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+            </div>
+            <span className="shrink-0 text-[0.95em] font-medium tabular-nums text-foreground">
+              {setupText("setup.overview.progress", { done, total })}
+            </span>
           </div>
-          <span className="shrink-0 text-[0.95em] font-medium tabular-nums text-foreground">
-            {setupText("setup.overview.progress", { done, total })}
-          </span>
         </div>
-      </div>
+      )}
 
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(13em,1fr))] gap-[0.6em]">
         {cards.map((card) => (
           <li key={card.id}>
-            <ComponentCard card={card} disabled={busy} onOpen={() => onCard(card)} />
+            <ComponentCard card={card} disabled={busy || unsupported} onOpen={() => onCard(card)} />
           </li>
         ))}
       </ul>
@@ -180,7 +184,7 @@ function ComponentCard({ card, disabled, onOpen }: { card: SetupCard; disabled: 
       data-card={card.id}
       data-state={card.state}
       title={card.flag ?? undefined}
-      className={`flex h-full min-h-[3.43em] w-full flex-col justify-center rounded-xl border bg-card px-[0.8em] py-[0.6em] text-left hover:bg-muted/40 disabled:opacity-60 ${CARD_BORDER[card.state]} ${FOCUS_RING}`}
+      className={`flex h-full min-h-[3.43em] w-full flex-col justify-center rounded-xl border bg-card px-[0.8em] py-[0.6em] text-left enabled:hover:bg-muted/40 disabled:opacity-60 ${CARD_BORDER[card.state]} ${FOCUS_RING}`}
     >
       <span className="flex items-center gap-[0.7em]">
         <span className="flex h-[2.4em] w-[2.4em] shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">

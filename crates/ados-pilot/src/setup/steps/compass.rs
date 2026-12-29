@@ -157,7 +157,12 @@ impl Step for Compass {
         if cx.adapter.fw == Fw::Px4 {
             self.core.body_variant = Some("px4");
         }
-        self.core.image = Some("compass_rotate".into());
+        let image = if cx.adapter.has_wing() {
+            "compass_rotate_plane"
+        } else {
+            "compass_rotate"
+        };
+        self.core.image = Some(image.into());
         let mut actions = vec![Action::primary("start")];
         if cx.adapter.fw == Fw::ArduPilot {
             let mut inputs = Map::new();

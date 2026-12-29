@@ -8,7 +8,10 @@
 use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavMessage, MavResult};
 use serde_json::{json, Map, Value};
 
-use crate::setup::adapters::px4::{parse_cal, CalEvent};
+use crate::setup::adapters::{
+    px4::{parse_cal, CalEvent},
+    Adapter,
+};
 use crate::setup::fcstate::Fw;
 use crate::setup::schema::{obj, Action};
 use crate::setup::step::{step_core, ActErr, Cx, Step, StepCore};
@@ -39,6 +42,12 @@ fn px4_side_key(side: &str) -> &'static str {
         "front" => "nose_down",
         _ => "nose_up",
     }
+}
+
+/// The picture of a pose, on a plane when the vehicle has a wing.
+fn pose_image(adapter: &Adapter, pose: &str) -> String {
+    let plane = if adapter.has_wing() { "plane_" } else { "" };
+    format!("accel_{plane}{pose}")
 }
 
 #[derive(Default)]
@@ -75,12 +84,12 @@ impl Step for Accel {
         if cx.adapter.fw == Fw::Px4 {
             self.core.body_variant = Some("px4");
         }
-        self.core.image = Some("accel_level".into());
+        self.core.image = Some(pose_image(&cx.adapter, "level"));
         self.core
             .wait_user(vec![Action::primary("start"), Action::secondary("skip")]);
     }
 
-    fn on_msg(&mut self, msg: &MavMessage, _cx: &mut Cx) {
+    fn on_msg(&mut self, msg: &MavMessage, cx: &mut Cx) {
         if self.started_ms.is_none() {
             return;
         }
@@ -98,7 +107,7 @@ impl Step for Accel {
                             self.poses_done += 1;
                         }
                         self.pose = Some(p);
-                        self.core.image = Some(format!("accel_{k}"));
+                        self.core.image = Some(pose_image(&cx.adapter, k));
                         self.core.set_live("pose", k);
                         self.core.progress = Some(self.poses_done as f32 / 6.0);
                         self.core.wait_user(vec![
@@ -141,12 +150,13 @@ impl Step for Accel {
                         self.core.set_live("pending", json!(sides));
                         self.core.progress = Some((6 - sides.len().min(6)) as f32 / 6.0);
                         if let Some(s) = sides.first() {
-                            self.core.image = Some(format!("accel_{}", px4_side_key(s)));
+                            self.core.image = Some(pose_image(&cx.adapter, px4_side_key(s)));
                         }
                     }
                     Some(CalEvent::Detected(side)) => {
-                        self.core.image = Some(format!("accel_{}", px4_side_key(&side)));
-                        self.core.set_live("pose", px4_side_key(&side));
+                        let pose = px4_side_key(&side);
+                        self.core.image = Some(pose_image(&cx.adapter, pose));
+                        self.core.set_live("pose", pose);
                     }
                     Some(CalEvent::Done) => self.finish(true),
                     Some(CalEvent::Failed(_)) => self.finish(false),

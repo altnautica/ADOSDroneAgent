@@ -6,7 +6,7 @@
 
 import type { ReadinessItem } from "../hud/cockpit-frames";
 import { formatValue, hasSetupText, optionText, setupText } from "./strings";
-import type { SetupRevert, SetupStatus, SetupStep, Wizard, WizardState } from "./types";
+import type { ParamRow, SetupRevert, SetupStatus, SetupStep, Wizard, WizardState } from "./types";
 
 /** Flight-controller firmware names as their projects write them. */
 const FIRMWARE_NAMES: Readonly<Record<string, string>> = {
@@ -102,8 +102,8 @@ export function filedSteps(wizard: Wizard): SetupStep[] {
 }
 
 /** The setup steps the flight controller's readiness says need fixing now,
- *  each with what is wrong: its parameter rows as `NAME have → want`, else
- *  the item's message. An `apply_profile` fix flags the ADOS profile step, a
+ *  each with what is wrong: how many settings it has to change (the step
+ *  lists them), else the item's message. An `apply_profile` fix flags the ADOS profile step, a
  *  `setup_step` fix its step. Passing items flag nothing. */
 export function readinessFlags(readiness: readonly ReadinessItem[] | null | undefined): Map<string, string> {
   const flags = new Map<string, string>();
@@ -111,10 +111,18 @@ export function readinessFlags(readiness: readonly ReadinessItem[] | null | unde
     if (r.ok || !r.fix) continue;
     const step = r.fix.kind === "apply_profile" ? "ados_profile" : r.fix.kind === "setup_step" ? r.fix.step : null;
     if (!step || flags.has(step)) continue;
-    const rows = (r.params ?? []).map((p) => `${p.name} ${formatValue(p.have)} → ${p.want}`);
-    flags.set(step, rows.length ? rows.join(" · ") : r.msg);
+    const n = r.params?.length ?? 0;
+    const count = n === 1 ? "setup.overview.setting_to_change" : "setup.overview.settings_to_change";
+    flags.set(step, n > 0 ? setupText(count, { n }) : r.msg);
   }
   return flags;
+}
+
+/** Whether a step's row changes the flight controller: it holds another value.
+ *  A parameter it does not have (`have` null) is not written, and the
+ *  readiness count leaves it out too. */
+export function rowChanges(row: ParamRow): boolean {
+  return row.have !== null && row.have !== row.value;
 }
 
 function makeCard(

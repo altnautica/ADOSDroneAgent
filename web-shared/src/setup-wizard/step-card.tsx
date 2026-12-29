@@ -12,11 +12,11 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, ChevronRight, Gamepad2, Navigation, ShieldCheck, TriangleAlert } from "lucide-react";
 
 import { FOCUS_RING, HoldButton, ProgressRing, StatePill, WizardButton } from "./controls";
-import { firmwareLabel, isCancelled, resultRows } from "./overview";
+import { firmwareLabel, isCancelled, resultRows, rowChanges } from "./overview";
 import { inputArgs, liveRows, outputQuestion } from "./parse";
-import { motorOrderSvg } from "./setup-images";
+import { drawnSvg } from "./setup-images";
 import { InputField } from "./step-inputs";
-import { formatValue, motorOrderMarkup, paramNote, setupImageUrl, setupLabel, setupText } from "./strings";
+import { formatValue, motorOrderMarkup, optionText, paramNote, setupImageUrl, setupLabel, setupText } from "./strings";
 import type { ParamRow, SetupAction, SetupStep, SetupValue, StepInput } from "./types";
 import { vehicleClassLabel } from "./vehicle-class";
 
@@ -67,7 +67,7 @@ export function StepCard({ step, busy, error, onAction }: StepCardProps) {
   // the picture picker is the visual, so the step's own picture is not drawn.
   const pickers = step.inputs.filter((i) => Object.keys(i.images).length > 0);
   const fields = step.inputs.filter((i) => Object.keys(i.images).length === 0);
-  const motorSvg = question?.kind === "motor" ? motorOrderMarkup(motorOrderSvg(step.image), question.index) : null;
+  const motorSvg = question?.kind === "motor" ? motorOrderMarkup(drawnSvg(step.image), question.index) : null;
   const image = motorSvg || pickers.length ? null : setupImageUrl(step.image);
   const live = liveRows(step);
   const showRing = step.progress !== null || step.state === "running";
@@ -114,19 +114,17 @@ export function StepCard({ step, busy, error, onAction }: StepCardProps) {
   // As many fields across as fit (prop, KV and cells on one row). A focused
   // field scrolls clear of the action bar when that bar is stuck below it.
   const fieldGrid = fields.length ? (
-    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(8.5em,1fr))] gap-[0.8em] [&_input]:scroll-mb-[7em] lg:flex-1">
+    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(8.5em,1fr))] items-end gap-[0.8em] [&_input]:scroll-mb-[7em]">
       {fields.map(input)}
     </div>
   ) : null;
   // The action bar sits in the flow after the fields. It sticks to the bottom
-  // of the scrolling screen only while its place is below it; beside the
-  // fields (the picker layout on a wide screen) it can only move within its
-  // own row, so it never covers an input.
+  // of the scrolling screen only while its place is below it.
   const actionBar = step.actions.length ? (
     <div
       className={`sticky bottom-0 z-10 flex flex-col gap-[0.6em] bg-card ${
         pickers.length
-          ? "pt-[0.4em] lg:shrink-0 lg:pt-0"
+          ? "pt-[0.4em]"
           : "-mx-[0.3em] border-t border-border px-[0.3em] pb-[0.4em] pt-[0.6em] shadow-[0_-0.6em_0.8em_-0.6em_rgb(0_0_0/0.45)]"
       }`}
       data-testid="setup-actions"
@@ -155,39 +153,37 @@ export function StepCard({ step, busy, error, onAction }: StepCardProps) {
       <summary className={`flex min-h-[3.43em] cursor-pointer list-none items-center gap-[0.5em] rounded-lg px-[0.9em] text-[0.95em] font-semibold ${FOCUS_RING}`}>
         <ChevronRight className="h-[1em] w-[1em] transition-transform group-open:rotate-90" aria-hidden />
         {setupText("setup.overview.changes")}
-        <span className="font-normal text-muted-foreground">({step.params.length})</span>
+        <span className="font-normal text-muted-foreground">({step.params.filter(rowChanges).length})</span>
       </summary>
       <ParamTable step={step.step} rows={step.params} />
     </details>
   ) : null;
 
   return (
-    <section className="flex flex-col gap-[0.7em] rounded-xl border border-border bg-card p-[0.9em] text-card-foreground">
+    // The card lays out by its own width: beside a sidebar and the stepper it is
+    // far narrower than the window.
+    <section className="flex flex-col gap-[0.7em] rounded-xl [container-type:inline-size] border border-border bg-card p-[0.9em] text-card-foreground">
       <header className="flex flex-wrap items-center justify-between gap-[0.6em]">
         <h2 className="text-[1.25em] font-semibold leading-tight tracking-tight">{title}</h2>
         <StatePill step={step} />
       </header>
 
       {pickers.length ? (
-        // A picture step (frame class and type, wing): the pickers side by
-        // side with what to do beside them, then the fields and the action
-        // in one row, so the whole step fits one kiosk screen. Narrow, it
-        // all stacks.
+        // A picture step (frame class and type, wing): the pickers with what
+        // to do, the fields and the action beside them. Narrow, it all stacks.
         <>
-          <div className="flex flex-col gap-[0.8em] lg:flex-row lg:items-start lg:gap-[1.2em]">
-            <div className="flex min-w-0 flex-col gap-[0.6em] lg:flex-row lg:gap-[1.2em]" data-testid="setup-pickers">
+          <div className="grid gap-[0.8em] [@container(min-width:640px)]:grid-cols-[minmax(0,26rem)_minmax(14rem,1fr)] [@container(min-width:640px)]:items-start [@container(min-width:640px)]:gap-[1.2em]">
+            <div className="flex min-w-0 flex-col gap-[0.6em]" data-testid="setup-pickers">
               {pickers.map(input)}
             </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-[0.6em]">
+            <div className="flex min-w-0 flex-col gap-[0.8em]">
               {body}
               {questionLine}
+              {fieldGrid}
               {blockers}
               {errorLine}
+              {actionBar}
             </div>
-          </div>
-          <div className="flex flex-col gap-[0.8em] lg:flex-row lg:items-end lg:gap-[1em]">
-            {fieldGrid}
-            {actionBar}
           </div>
           {changes}
         </>
@@ -197,7 +193,7 @@ export function StepCard({ step, busy, error, onAction }: StepCardProps) {
         <div
           className={
             hasVisual
-              ? "flex flex-col gap-[1em] lg:grid lg:grid-cols-[minmax(0,45fr)_minmax(0,55fr)] lg:items-start lg:gap-[1.4em]"
+              ? "grid gap-[1em] [@container(min-width:640px)]:grid-cols-[minmax(0,45fr)_minmax(0,55fr)] [@container(min-width:640px)]:items-start [@container(min-width:640px)]:gap-[1.4em]"
               : "flex flex-col gap-[1em]"
           }
         >
@@ -209,7 +205,7 @@ export function StepCard({ step, busy, error, onAction }: StepCardProps) {
                     <div
                       role="img"
                       aria-label={title}
-                      className="min-w-0 flex-1 rounded-lg bg-letterbox p-[0.4em] [&>svg]:mx-auto [&>svg]:h-auto [&>svg]:max-h-[35vh] [&>svg]:w-full lg:[&>svg]:max-h-[42vh]"
+                      className="min-w-0 flex-1 rounded-lg bg-letterbox p-[0.4em] [&>svg]:mx-auto [&>svg]:h-auto [&>svg]:max-h-[35vh] [&>svg]:w-full [@container(min-width:640px)]:[&>svg]:max-h-[42vh]"
                       // The spec's own motor-order picture, with one motor recoloured.
                       dangerouslySetInnerHTML={{ __html: motorSvg }}
                     />
@@ -219,7 +215,7 @@ export function StepCard({ step, busy, error, onAction }: StepCardProps) {
                     <img
                       src={image}
                       alt={title}
-                      className="max-h-[35vh] min-w-0 flex-1 rounded-lg bg-letterbox object-contain p-[0.4em] lg:max-h-[42vh]"
+                      className="aspect-[8/5] max-h-[35vh] min-w-0 flex-1 rounded-lg bg-letterbox object-contain p-[0.4em] [@container(min-width:640px)]:max-h-[42vh]"
                     />
                   ) : null}
                   {showRing ? <ProgressRing value={step.progress} size="6em" /> : null}
@@ -360,7 +356,10 @@ function ValueTable({
                 ? firmwareLabel(v)
                 : k === "vehicle_class" && typeof v === "string"
                   ? vehicleClassLabel(t, v)
-                  : formatValue(v)}
+                  : group === "result"
+                    ? // A result that echoes an input reads in its words ("Quad", not 1).
+                      optionText(`setup.input.${k}`, v as SetupValue, null)
+                    : formatValue(v)}
             </dd>
           </div>
         ))}

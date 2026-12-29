@@ -9,9 +9,9 @@ const IMAGE_URLS = import.meta.glob<string>("../cockpit-spec/setup-images/*.svg"
   import: "default",
 });
 
-/** The motor-order pictures as markup, so the outputs step can mark the motor
- *  under test and the frame picker can crop them. */
-const MOTOR_SVGS = import.meta.glob<string>("../cockpit-spec/setup-images/motor_order_*.svg", {
+/** The motor-order and control-surface pictures as markup, so the outputs step
+ *  can mark the motor under test and the frame picker can fit them to a tile. */
+const DRAWN_SVGS = import.meta.glob<string>("../cockpit-spec/setup-images/{motor_order,surfaces}_*.svg", {
   eager: true,
   query: "?raw",
   import: "default",
@@ -25,8 +25,8 @@ export function imageUrlFor(key: string): string | null {
   return IMAGE_URLS[`../cockpit-spec/setup-images/${key}.svg`] ?? null;
 }
 
-/** A motor-order picture's markup, or null when `key` is not one. */
-export function motorOrderSvg(key: string | null): string | null {
+/** A motor-order or control-surface picture's markup, or null when `key` is neither. */
+export function drawnSvg(key: string | null): string | null {
   if (!key) return null;
-  return MOTOR_SVGS[`../cockpit-spec/setup-images/${key}.svg`] ?? null;
+  return DRAWN_SVGS[`../cockpit-spec/setup-images/${key}.svg`] ?? null;
 }

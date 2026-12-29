@@ -1,0 +1,1 @@
+import{no as e,to as t}from"./index-BuP0mCvT.js";function n(){return e(`/api/v1/ground-station/network`)}function r(n){return e(`/api/v1/ground-station/network/priority`,{method:`PUT`,timeoutMs:t,body:{priority:n}})}function i(n){return e(`/api/v1/ground-station/network/share_uplink`,{method:`PUT`,timeoutMs:t,body:{enabled:n}})}export{i as n,r,n as t};

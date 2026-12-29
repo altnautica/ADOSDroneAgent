@@ -67,11 +67,14 @@ export function optionText(inputLabelKey: string, value: SetupValue, labelKey: s
 }
 
 /** A live-value or result key as a label: the spec's `setup.<group>.<key>`
- *  when it names one, else the key itself resolved as a text key (the engine
- *  may send a full key such as `setup.live.compass_progress`). */
+ *  when it names one; for a result, else the input it echoes
+ *  (`setup.input.<key>`); else the key itself resolved as a text key (the
+ *  engine may send a full key such as `setup.live.compass_progress`). */
 export function setupLabel(group: "live" | "result", key: string, args: Record<string, SetupValue> = {}): string {
   const named = `setup.${group}.${key}`;
-  return setupText(named in STRINGS ? named : key, args);
+  if (named in STRINGS) return setupText(named, args);
+  const input = `setup.input.${key}`;
+  return setupText(group === "result" && input in STRINGS ? input : key, args);
 }
 
 /** What a parameter a step writes is for (`setup.<step>.param.<NAME>`, e.g.
@@ -99,6 +102,16 @@ export function motorOrderTile(svg: string | null): string | null {
   return svg
     .replace(/viewBox="[^"]*"\s+width="[^"]*"\s+height="[^"]*"/, `viewBox="${MOTOR_TILE_VIEWBOX}" width="100%" height="100%"`)
     .replace(/font-size="13"( font-weight="600" text-anchor="middle")/g, 'font-size="18"$1');
+}
+
+/** A control-surface picture's markup (`svg`) as picker-tile markup: sized by
+ *  its container and without its words, which describe a roll test and are
+ *  too small to read on a tile. Null when there is no picture. */
+export function surfacesTile(svg: string | null): string | null {
+  if (!svg) return null;
+  return svg
+    .replace(/(viewBox="[^"]*")\s+width="[^"]*"\s+height="[^"]*"/, '$1 width="100%" height="100%"')
+    .replace(/<(text|title)\b[^>]*>[^<]*<\/\1>/g, "");
 }
 
 /** A motor-order picture's markup (`svg`) with motor `n` (the number drawn
