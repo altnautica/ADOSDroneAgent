@@ -6,6 +6,14 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.129.3] - 2026-12-29
+
+### Changed
+- The bundled extension catalog pins the releases made for this version: Follow-Me 0.9.0, SIYI pod 0.8.0, Gimbal 1.7.0, Navigation 1.2.0 and Reconstruct 1.2.0. Capture stays at 1.1.0. Update the extensions on every node after the agent.
+
+### Fixed
+- The Rust workspace builds on Windows again, for contributors.
+
 ## [0.129.2] - 2026-12-29
 
 ### Upgrading
