@@ -555,12 +555,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Eight `#[ignore]`d Rust tests. Adding an ignore used to be a free way to
+      # Eleven `#[ignore]`d Rust tests. Adding an ignore used to be a free way to
       # make a test stop mattering, so the count is pinned and the set is a
       # reviewed decision: removing an ignore is always fine, adding one
       # requires updating this number and saying why in the same change.
       #
-      # The eight, and why each is ignored:
+      # The eleven, and why each is ignored:
       #   - ados-vision-engine/tests/onnx_coco_infer.rs (two cases): need the
       #     COCO ONNX model sideloaded; deep-tests.yml runs them with --ignored.
       #   - ados-vision-engine/tests/onnx_depth_infer.rs: needs the Depth
@@ -590,6 +590,9 @@ jobs:
       #   - ados-config capture_storage::root_access_tests::capture_group_member_creates_a_session_and_an_outsider_cannot:
       #     needs root and a second identity (setpriv); rust.yml runs it under
       #     sudo after the default test run.
+      #   - ados-fleet-link/src/tests.rs `cost_of_polling_24_drones` and
+      #     src/socket_tests.rs `cost_per_message`: print what signing the
+      #     fleet's calls and messages costs; timings, with no bar to assert.
       #
       # This measures source text on purpose. The thing being asserted IS the
       # presence of an attribute, and reading it any other way would require
@@ -597,7 +600,7 @@ jobs:
       - name: Ignored-test count matches the reviewed inventory
         run: |
           set -uo pipefail
-          EXPECTED=9
+          EXPECTED=11
 
           # Attribute position only: a doc comment that mentions the attribute
           # is prose, not an ignored test.

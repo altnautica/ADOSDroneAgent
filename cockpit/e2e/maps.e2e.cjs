@@ -22,7 +22,7 @@ const BASE = process.env.BASE ?? "http://127.0.0.1:4273/cockpit/";
 const SHOTS = process.env.SHOTS ?? path.join(process.cwd(), "e2e-shots");
 fs.mkdirSync(SHOTS, { recursive: true });
 
-const FLYING = { owner: "pilot", control_mode: "ados", profile: "normal", avoid: "brake", armed: true, landed: false, vehicle_class: "multirotor", readiness: [], plan_ned: [], surface_ops: ["goto"] };
+const FLYING = { owner: "pilot", control_mode: "ados", profile: "normal", avoid: "brake", armed: true, landed: false, vehicle_class: "multirotor", readiness: [{ id: "firmware", ok: true, severity: "block", msg: "ArduPilot" }], plan_ned: [], surface_ops: ["goto"] };
 const GROUND = { ...FLYING, owner: "idle", armed: false, landed: true };
 
 function telemetry({ fix = 3, local = false } = {}) {

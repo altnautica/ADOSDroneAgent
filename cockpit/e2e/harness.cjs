@@ -113,6 +113,8 @@ async function mockAgent(page, { profile = "drone" } = {}) {
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (p === "/api/pairing/info") return json({ profile, name: "bench-drone", paired: true, device_id: "drone-1" });
     if (p === "/api/config") return json({ agent: { name: "bench-drone" } });
+    // The drone the cockpit flies: this node, or the one behind a ground station.
+    if (p === "/api/v1/pilot/target") return json({ ground_station: profile === "ground_station", device_id: profile === "ground_station" ? "bench-drone-1" : null, block: null });
     if (p === "/api/plugins") return json({ installs: Object.keys(PLUGINS).map((id) => ({ plugin_id: id, status: "running" })) });
     const m = /^\/api\/plugins\/([^/]+)$/.exec(p);
     if (m && PLUGINS[decodeURIComponent(m[1])]) return json({ granted_capabilities: [], ...PLUGINS[decodeURIComponent(m[1])] });
@@ -152,7 +154,7 @@ function hits(page, selector) {
  *  with Fly here offered. */
 const PILOT_GROUND = {
   owner: "idle", control_mode: "ados", profile: "normal", avoid: "brake", armed: false, landed: true, vehicle_class: "multirotor", plan_ned: [],
-  readiness: [{ id: "fc_profile", ok: true, severity: "block", msg: "FC failsafes set for ADOS" }],
+  readiness: [{ id: "firmware", ok: true, severity: "block", msg: "ArduPilot" }, { id: "fc_profile", ok: true, severity: "block", msg: "FC failsafes set for ADOS" }],
   surface_ops: ["goto"],
 };
 const PILOT_AIR = { ...PILOT_GROUND, owner: "pilot", armed: true, landed: false };

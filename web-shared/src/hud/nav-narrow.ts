@@ -36,3 +36,14 @@ export function pair(v: unknown): [number, number] | null {
   const b = num(v[1]);
   return a === null || b === null ? null : [a, b];
 }
+
+/** The well-formed points of a list, or null when it holds none. */
+export function pairs(v: unknown): Array<[number, number]> | null {
+  if (!Array.isArray(v)) return null;
+  const out: Array<[number, number]> = [];
+  for (const p of v) {
+    const q = pair(p);
+    if (q) out.push(q);
+  }
+  return out.length > 0 ? out : null;
+}

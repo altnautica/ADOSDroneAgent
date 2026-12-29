@@ -14,7 +14,7 @@
  * @license GPL-3.0-only
  */
 
-import { int, isRec, num, oneOf, pair, str } from "./nav-narrow";
+import { int, isRec, num, oneOf, pair, pairs, str } from "./nav-narrow";
 
 /** The follow phase. Once the lock is lost the follow is `predicting` (flying
  * toward the predicted standoff), `repositioning` (flying to a vantage point
@@ -262,16 +262,6 @@ export function isRecoveryPhase(phase: FollowPhase): boolean {
 
 const HEALTH: readonly NavHealth[] = ["good", "degraded", "lost"];
 const CUE_KINDS: readonly RangeCueKind[] = ["ground", "box_height", "lidar"];
-
-function pairs(v: unknown): Array<[number, number]> | null {
-  if (!Array.isArray(v)) return null;
-  const out: Array<[number, number]> = [];
-  for (const p of v) {
-    const q = pair(p);
-    if (q) out.push(q);
-  }
-  return out.length > 0 ? out : null;
-}
 
 function searchArea(v: unknown): SearchArea | null {
   if (!isRec(v)) return null;
