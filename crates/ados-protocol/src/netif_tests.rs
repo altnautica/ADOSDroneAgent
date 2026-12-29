@@ -377,6 +377,7 @@ fn usb0_gadget_excluded() {
     assert!(list_cellular_in(&root.join("net")).is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_flight_radio_without_a_network_interface_is_seen_on_usb() {
     let usb = tempfile::tempdir().unwrap();

@@ -246,6 +246,7 @@ mod tests {
     use super::*;
 
     /// A sysfs PCI bus holding `(address, vendor, device)` entries.
+    #[cfg(unix)]
     fn bus(devices: &[(&str, &str, &str)]) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         for (address, vendor, device) in devices {
@@ -257,6 +258,7 @@ mod tests {
         root
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_accelerator_is_found_by_its_pci_vendor() {
         let bridge = ("0001:00:00.0", "0x14e4", "0x2712");
@@ -329,7 +331,7 @@ mod tests {
         assert_eq!(vision["enabled"], Yaml::from(true));
         assert_eq!(vision["backend"], Yaml::from("hailo"));
         let detector = &vision["detector"];
-        let placed = dir.path().join("models/yolov8s_h8l.hef");
+        let placed = dir.path().join("models").join("yolov8s_h8l.hef");
         assert!(placed.is_file());
         assert_eq!(detector["model_path"].as_str(), placed.to_str());
         let labels = detector["class_labels"].as_sequence().unwrap();

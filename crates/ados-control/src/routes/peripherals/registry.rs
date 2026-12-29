@@ -220,6 +220,7 @@ mod tests {
         std::fs::write(path, body).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_path_pattern_matches_whole_names_only() {
         let (_dir, host) = host();
@@ -265,6 +266,7 @@ mod tests {
         assert!(!host.connected(&manifest("{vid: '0x1a2b', pid: '0x0002'}")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn last_seen_survives_the_device_going_away() {
         let (_dir, host) = host();

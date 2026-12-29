@@ -360,6 +360,7 @@ mod tests {
         std::fs::write(&key, "").unwrap();
         assert!(may_exist(&key));
         // Not a folder, so whether the key is there cannot be told.
+        #[cfg(unix)]
         assert!(may_exist(&key.join("inside")));
     }
 }

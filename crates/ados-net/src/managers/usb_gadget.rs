@@ -446,6 +446,7 @@ mod tests {
         assert!(!dnsmasq_needs_restart(false, false));
     }
 
+    #[cfg(unix)]
     #[test]
     fn dnsmasq_conf_is_byte_exact() {
         let conf = render_usb_dnsmasq_conf(Path::new("/run/ados"));
