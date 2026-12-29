@@ -66,7 +66,7 @@ pub async fn wifi_repair_may_run() -> bool {
     wifi_repair_may_run_on(&ados_config::node_profile(), &sock).await
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 async fn wifi_repair_may_run_on(profile: &str, sock: &Path) -> bool {
     if profile != "drone" {
         return true;

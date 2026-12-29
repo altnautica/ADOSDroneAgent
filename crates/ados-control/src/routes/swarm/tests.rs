@@ -295,6 +295,7 @@ async fn answer(path: &Path, reply: Value) -> tokio::task::JoinHandle<Value> {
     })
 }
 
+#[cfg(unix)]
 async fn body_of(response: Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), 4096).await;

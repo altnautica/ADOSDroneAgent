@@ -8,7 +8,6 @@ use super::gateway::{gateway_mode_for, gw_mode_args, pinned_gateway};
 use super::iface::published_mesh_adapter;
 #[cfg(unix)]
 use super::iface::{driver_mesh_iface, pick_mesh_iface};
-#[cfg(unix)]
 use super::secure_join::{
     bat_member, channel_freq_mhz, mesh_passphrase, parse_iw_info, wpa_supplicant_conf,
 };

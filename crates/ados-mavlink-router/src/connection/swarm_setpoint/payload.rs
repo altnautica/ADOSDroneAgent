@@ -8,18 +8,18 @@
 
 /// State-snapshot key carrying this node's active precedence level, as
 /// `ModePrecedence::as_wire`. Absent reads as `hold`.
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub const EXTRA_PRECEDENCE: &str = "swarm_precedence";
 
 /// State-snapshot key carrying this node's emergency condition (beacon status bit
 /// 2). Absent reads as false.
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub const EXTRA_EMERGENCY: &str = "swarm_emergency";
 
 /// State-snapshot key carrying what this node takes part in and how high it
 /// returns: `behaviour`, `table_hash`, `return_alt_m` (the autopilot's own return
 /// height) and `return_layer_m` (the one its slot gives it), heights above home.
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub const EXTRA_SWARM: &str = "swarm";
 
 /// The hardest the vehicle brakes when its autopilot follows a velocity setpoint,

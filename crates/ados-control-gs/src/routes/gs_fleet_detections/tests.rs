@@ -3,7 +3,9 @@ use super::*;
 use crate::routes::gs_fleet_members::lane::Lane;
 use crate::routes::gs_fleet_members::tests::{drone_at, signing_drone, slot, unreached, until};
 use crate::routes::gs_fleet_members::FleetControl;
+#[cfg(unix)]
 use crate::routes::gs_fleet_slot::test_drone;
+#[cfg(unix)]
 use ados_groundlink::FleetSlot;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -130,6 +132,7 @@ async fn two_drones_fan_in_unchanged_and_the_last_client_ends_it() {
     until("nobody heard", || control.detections.totals().is_empty()).await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_radio_drone_is_asked_over_the_relay_and_its_batches_join_in() {
     use ados_protocol::detections_radio::SlotBatch;

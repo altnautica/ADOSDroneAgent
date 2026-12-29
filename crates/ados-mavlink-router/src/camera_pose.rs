@@ -23,6 +23,7 @@
 //! The flight controller's frames come from the router's fan-out, a plugin's
 //! from the client writes ([`FcConnection::subscribe_client_writes`]).
 
+#[cfg(unix)]
 mod task;
 
 use ados_config::camera_optics::CameraOptics;
@@ -31,6 +32,7 @@ use ados_protocol::mavlink::ardupilotmega::MavMessage;
 
 use crate::state::{quat_pitch_yaw_deg, yaw_in_earth_frame};
 
+#[cfg(unix)]
 pub use task::spawn;
 
 /// The `NAMED_VALUE_FLOAT` a camera component reports its zoom factor in.

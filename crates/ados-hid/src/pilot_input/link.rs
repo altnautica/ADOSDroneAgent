@@ -9,8 +9,8 @@ use std::time::{Duration, Instant, SystemTime};
 use ados_link_model::control_mode::{ControlMode, ModeSource};
 use ados_link_model::pilot_target::{PilotTarget, TargetFollower};
 use ados_link_model::selection::SELECTION_FILE;
+use ados_protocol::local_socket::UnixStream;
 use serde_json::Value;
-use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 
 use super::feedback::PilotView;
@@ -172,7 +172,7 @@ pub async fn relay_link(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tokio::net::UnixListener;

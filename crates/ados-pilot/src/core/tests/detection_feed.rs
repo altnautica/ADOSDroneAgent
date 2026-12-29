@@ -21,7 +21,6 @@ use super::harness::World;
 #[cfg(unix)]
 use crate::events::run;
 use crate::events::TOPIC_DETECTION;
-#[cfg(unix)]
 use crate::geo;
 use crate::obstacles::Mover;
 

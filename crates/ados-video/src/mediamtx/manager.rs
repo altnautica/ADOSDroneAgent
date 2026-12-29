@@ -142,7 +142,7 @@ impl MediamtxManager {
     }
 
     /// Start `command` in place of mediamtx (tests only).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn with_command(mut self, command: &[&str]) -> Self {
         self.command = command.iter().map(|s| s.to_string()).collect();
         self

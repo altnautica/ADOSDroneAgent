@@ -32,6 +32,7 @@ fn may_read(config: &Value, ip: &str, login: Option<(&str, &str)>) -> bool {
         })
 }
 
+#[cfg(unix)]
 fn read_config(mgr: &MediamtxManager) -> Value {
     serde_norway::from_str(&std::fs::read_to_string(mgr.config_path()).unwrap()).unwrap()
 }

@@ -223,5 +223,5 @@ fn keep_home(file: &Path, config: &Path) -> Result<(), String> {
     std::fs::remove_file(file).map_err(|e| e.to_string())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

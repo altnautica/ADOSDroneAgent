@@ -88,6 +88,7 @@ fn set_mode(path: &Path) {
     }
 }
 
+#[cfg(unix)]
 impl Shared {
     /// Whether a frame for `target` is for this pilot's aircraft.
     fn is_ours(&self, target: Option<&str>) -> bool {

@@ -483,6 +483,7 @@ mod tests {
         sandbox_directives(Path::new(RUN), granted, guard, tcp_ports, udp_ports)
     }
 
+    #[cfg(unix)]
     fn root_bind(granted: &BTreeSet<String>, host_root: Option<&str>) -> Vec<String> {
         capture_root_bind(Path::new(RUN), granted, host_root)
     }

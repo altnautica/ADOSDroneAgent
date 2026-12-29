@@ -1,5 +1,6 @@
 use super::*;
 use ados_crsf_codec::channels::{CHANNEL_MAX, CHANNEL_MIN};
+#[cfg(unix)]
 use serde_json::json;
 
 // ── scaling ─────────────────────────────────────────────────────────────
