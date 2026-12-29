@@ -58,7 +58,7 @@ tracing = { workspace = true }
 hyper = { workspace = true, features = ["client"] }
 hyper-util = { workspace = true }
 # The connection to each fleet drone's own detection stream.
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 futures-util = { version = "0.3", default-features = false }
 axum = { workspace = true, features = ["ws"] }
 http = { workspace = true }
