@@ -73,7 +73,7 @@ impl MetricFit {
     /// infinity.
     pub fn depth(&self, x: f32) -> Option<f32> {
         let inv = self.s * x + self.t;
-        (inv > 1e-4).then(|| 1.0 / inv)
+        (inv > 1e-4).then_some(1.0 / inv)
     }
 }
 

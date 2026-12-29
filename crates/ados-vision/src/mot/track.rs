@@ -185,7 +185,7 @@ impl Track {
 
 fn unit(dx: f32, dy: f32) -> Option<(f32, f32)> {
     let n = (dx * dx + dy * dy).sqrt();
-    (n > 1.0).then(|| (dx / n, dy / n))
+    (n > 1.0).then_some((dx / n, dy / n))
 }
 
 /// Map a box through `map`: its centre moves, and its width and height follow

@@ -119,7 +119,7 @@ pub fn best_rssi(adapter: &RadioAdapterReport) -> Option<i32> {
 /// before any frame was counted.
 pub fn loss_pct(adapter: &RadioAdapterReport) -> Option<f64> {
     let total = adapter.packets + adapter.lost;
-    (total > 0).then(|| adapter.lost as f64 * 100.0 / total as f64)
+    (total > 0).then_some(adapter.lost as f64 * 100.0 / total as f64)
 }
 
 // ── LoRa ────────────────────────────────────────────────────────────

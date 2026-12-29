@@ -26,7 +26,7 @@ use super::video::VideoSampler;
 
 mod router;
 mod signing;
-pub(crate) use signing::signing_drone;
+pub(crate) use signing::{signing_drone, unreached};
 
 pub(crate) fn slot(slot: u8, device_id: &str) -> FleetSlot {
     FleetSlot {

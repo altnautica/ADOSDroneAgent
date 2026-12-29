@@ -130,15 +130,15 @@ impl Acc {
     }
 
     pub fn throttle_mean(&self) -> Option<f32> {
-        (self.throttle_n > 0).then(|| self.throttle_sum / self.throttle_n as f32)
+        (self.throttle_n > 0).then_some(self.throttle_sum / self.throttle_n as f32)
     }
 
     pub fn climb_mean(&self) -> Option<f32> {
-        (self.climb_n > 0).then(|| self.climb_sum / self.climb_n as f32)
+        (self.climb_n > 0).then_some(self.climb_sum / self.climb_n as f32)
     }
 
     pub fn airspeed_excess_mean(&self) -> Option<f32> {
-        (self.airspeed_err_n > 0).then(|| self.airspeed_err_sum / self.airspeed_err_n as f32)
+        (self.airspeed_err_n > 0).then_some(self.airspeed_err_sum / self.airspeed_err_n as f32)
     }
 }
 

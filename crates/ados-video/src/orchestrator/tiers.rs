@@ -9,7 +9,9 @@
 use ados_link_model::encoder::{EncoderSettings, EncoderState, VideoTier, GRID_PATH};
 
 use super::VideoOrchestrator;
-use crate::config::{CameraConfig, ResolvedLeg, VisionTapConfig};
+#[cfg(any(unix, test))]
+use crate::config::VisionTapConfig;
+use crate::config::{CameraConfig, ResolvedLeg};
 use crate::health::PipelineState;
 use crate::mediamtx::MAIN_PATH;
 use crate::tier::{boot_tier, has_radio, resolve, Desired, Hotspot};
@@ -70,6 +72,7 @@ pub fn ceiling_change_is_deferrable(live: EncoderSettings, target: EncoderSettin
 ///
 /// `rotation` turns the picture before it is encoded into the tier's frame and
 /// the tap's width is that of the turned picture.
+#[cfg(any(unix, test))]
 pub(crate) fn vision_tier(vision: &VisionTapConfig, rotation: u32) -> VideoTier {
     let serves = |tier: &VideoTier| {
         let s = tier.settings();

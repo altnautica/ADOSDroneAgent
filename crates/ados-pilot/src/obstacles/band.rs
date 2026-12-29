@@ -313,7 +313,7 @@ pub(super) fn sort_scan(
         // top when it rises faster than the band, into the ground band
         // when it falls.
         let over = (rise > 0.0).then(|| {
-            let rising = (rise > climb.slope).then(|| BAND_TOP_M / (rise - climb.slope));
+            let rising = (rise > climb.slope).then_some(BAND_TOP_M / (rise - climb.slope));
             match rising {
                 Some(x) if climb.slope * x <= climb.up_to_m => x,
                 _ => (BAND_TOP_M + climb.up_to_m) / rise,

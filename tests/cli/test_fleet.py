@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -61,7 +62,8 @@ def test_invite_writes_a_private_file_and_never_prints_its_secrets(station) -> N
         assert TOKEN not in result.output and "correct horse" not in result.output
     path = Path("ados-join.json")
     assert json.loads(path.read_text()) == JOIN_FILE
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert station.sent("POST", f"{FLEET}/invite")[0] == {"hours": 6, "max_uses": 8}
     assert json.loads(result.output) == {
         "path": "ados-join.json",

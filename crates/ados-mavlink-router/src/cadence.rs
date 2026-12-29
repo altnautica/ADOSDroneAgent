@@ -151,7 +151,7 @@ impl InboundCadence {
         CadenceSnapshot {
             arrivals: self.arrivals,
             samples: sorted.len(),
-            achieved_hz: (mean > Duration::ZERO).then(|| 1.0 / mean.as_secs_f64()),
+            achieved_hz: (mean > Duration::ZERO).then_some(1.0 / mean.as_secs_f64()),
             p50: Some(percentile(&sorted, 0.50)),
             p95: Some(percentile(&sorted, 0.95)),
             p99: Some(percentile(&sorted, 0.99)),

@@ -90,7 +90,7 @@ fn drift_cost(t: &Track, d: &DetView, cfg: &MotConfig) -> Option<f32> {
     let ((x, y), (px, py)) = (d.bbox.center(), t.pred.center());
     let near = (x - px).hypot(y - py) <= cfg.lost_max_dist_h * t.pred.height();
     let d2 = t.kf.center_distance2(x, y);
-    (similar && near && d2 <= cfg.lost_gate).then(|| 1.0 + 0.5 * d2 / cfg.lost_gate)
+    (similar && near && d2 <= cfg.lost_gate).then_some(1.0 + 0.5 * d2 / cfg.lost_gate)
 }
 
 fn iou_cost(a: &Box4, b: &Box4, min_iou: f32) -> Option<f32> {

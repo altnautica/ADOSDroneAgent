@@ -130,7 +130,7 @@ impl Grid {
     /// Clearance in metres at a cell (`None` far from every obstacle).
     pub fn clearance_cell(&self, i: usize, j: usize) -> Option<f32> {
         let v = self.dist[i * GRID_N + j];
-        (v < FAR).then(|| v as f32 / 3.0 * CELL_M)
+        (v < FAR).then_some(v as f32 / 3.0 * CELL_M)
     }
 
     /// Clearance at a point: `None` outside the grid; `Some(INFINITY)` when no

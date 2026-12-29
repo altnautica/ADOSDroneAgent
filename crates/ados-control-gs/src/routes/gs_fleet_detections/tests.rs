@@ -1,7 +1,7 @@
 use super::upstream::{listen, Drone};
 use super::*;
 use crate::routes::gs_fleet_members::lane::Lane;
-use crate::routes::gs_fleet_members::tests::{drone_at, signing_drone, slot, until};
+use crate::routes::gs_fleet_members::tests::{drone_at, signing_drone, slot, unreached, until};
 use crate::routes::gs_fleet_members::FleetControl;
 use crate::routes::gs_fleet_slot::test_drone;
 use ados_groundlink::FleetSlot;
@@ -212,10 +212,7 @@ async fn a_signing_drones_boxes_still_arrive() {
     });
     let app = Router::new()
         .route("/api/vision/detections/ws", stream)
-        .route(
-            "/api/vision/demand",
-            post(|| async { panic!("an unsigned write got through") }),
-        );
+        .route("/api/vision/demand", post(unreached));
     let (peer, writes, _dir) = signing_drone("drone-0001", app).await;
     let drone = Drone {
         slot: slot(1, "drone-0001"),

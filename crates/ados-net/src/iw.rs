@@ -70,7 +70,7 @@ pub fn retry_pct(first: (u64, u64), last: (u64, u64)) -> Option<f64> {
     let packets = last.0.checked_sub(first.0)?;
     let retries = last.1.checked_sub(first.1)?;
     let sent = packets + retries;
-    (sent >= MIN_TRANSMISSIONS).then(|| retries as f64 * 100.0 / sent as f64)
+    (sent >= MIN_TRANSMISSIONS).then_some(retries as f64 * 100.0 / sent as f64)
 }
 
 #[cfg(test)]

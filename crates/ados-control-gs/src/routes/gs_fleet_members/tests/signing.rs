@@ -62,9 +62,13 @@ pub(crate) async fn signing_drone(
     (serve_at(device_id, counted).await, writes, dir)
 }
 
+/// The handler of a write that has to be refused before it gets here.
+pub(crate) async fn unreached() -> axum::http::StatusCode {
+    panic!("an unsigned write got through")
+}
+
 /// The routes the station uses. The write handlers must never run.
 fn api() -> Router {
-    let never = || async { panic!("an unsigned write got through") };
     Router::new()
         .route(
             "/api/telemetry",
@@ -72,10 +76,10 @@ fn api() -> Router {
         )
         .route(
             "/api/video/tier",
-            get(|| async { Json(json!({"tier": "grid", "dual": false})) }).post(never),
+            get(|| async { Json(json!({"tier": "grid", "dual": false})) }).post(unreached),
         )
-        .route("/api/v1/network/fleet-ap", post(never))
-        .route("/api/services/ados-video/restart", post(never))
+        .route("/api/v1/network/fleet-ap", post(unreached))
+        .route("/api/services/ados-video/restart", post(unreached))
 }
 
 fn control_for(on_radio: bool) -> Arc<FleetControl> {

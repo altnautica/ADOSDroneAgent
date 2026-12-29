@@ -96,7 +96,7 @@ pub fn predict(points: &VecDeque<Point>, window_s: u32, reserve_percent: u32) ->
         return Prediction::NONE;
     }
 
-    let mean_current_a = (current_n > 0).then(|| current_sum / current_n as f64);
+    let mean_current_a = (current_n > 0).then_some(current_sum / current_n as f64);
     let drop = (first_pct - newest_pct) / elapsed_s;
     let prediction = |state, eta_s| Prediction {
         state,

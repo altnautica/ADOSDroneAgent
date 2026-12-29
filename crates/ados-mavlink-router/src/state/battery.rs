@@ -33,11 +33,11 @@ impl BatteryPack {
         Self {
             id: m.id,
             cell_voltages: cell_voltages(&m.voltages),
-            current_a: (m.current_battery != -1).then(|| m.current_battery as f64 / 100.0),
+            current_a: (m.current_battery != -1).then_some(m.current_battery as f64 / 100.0),
             remaining_pct: (m.battery_remaining != -1).then_some(m.battery_remaining as i64),
-            temperature_c: (m.temperature != i16::MAX).then(|| m.temperature as f64 / 100.0),
+            temperature_c: (m.temperature != i16::MAX).then_some(m.temperature as f64 / 100.0),
             consumed_mah: (m.current_consumed != -1).then_some(m.current_consumed as i64),
-            consumed_wh: (m.energy_consumed != -1).then(|| m.energy_consumed as f64 / 36.0),
+            consumed_wh: (m.energy_consumed != -1).then_some(m.energy_consumed as f64 / 36.0),
             function: m.battery_function as u8,
             received_at: Some(now),
         }

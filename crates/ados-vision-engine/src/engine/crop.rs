@@ -212,7 +212,7 @@ impl VisionEngine {
                 .is_none_or(|t| desc.ts_ns.saturating_sub(t) + FULL_FRAME_SLACK_NS >= interval_ns);
         let crop_lost = coast_steps > 0.0 && crop_misses >= CROP_MISSES_TO_WHOLE;
         let whole_due = interval_due || crop_lost;
-        let magnify_over = whole_due.then(|| whole_input_h as f32 / desc.height as f32);
+        let magnify_over = whole_due.then_some(whole_input_h as f32 / desc.height as f32);
         let window = crop_window(
             &predicted,
             coast_steps,

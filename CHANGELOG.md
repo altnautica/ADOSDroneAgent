@@ -200,6 +200,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 - The `ground-station` extra of the Python package and the `ados.peripherals` entry-point group. Peripheral manifests are read from `/etc/ados/peripherals`.
 
 ### Security
+- The D-Bus library is updated for RUSTSEC-2026-0724.
 - **The hotspot is not trusted.** Once a ground station has made a join file, a device on its hotspot can no longer claim an unpaired station or change it without the PIN.
 - **The ground station never sends a drone's pairing key.** Station and drone prove to each other that they hold it, on every call and every message between them, and anything from anyone else is ignored.
 - A drone obeys only commands on the radio that name it.

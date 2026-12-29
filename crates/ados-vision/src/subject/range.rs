@@ -94,7 +94,7 @@ pub(super) struct Fix {
 fn slope(ray: [f32; 3]) -> Option<(f64, [f64; 2])> {
     let [n, e, d] = ray.map(f64::from);
     let h = n.hypot(e);
-    (h > 1e-6 && d.is_finite()).then(|| (d / h, [n / h, e / h]))
+    (h > 1e-6 && d.is_finite()).then_some((d / h, [n / h, e / h]))
 }
 
 /// Inverse-variance accumulator.
@@ -113,7 +113,7 @@ impl Fusion {
     }
 
     fn mean(&self) -> Option<(f64, f64)> {
-        (self.w > 0.0).then(|| (self.wd / self.w, 1.0 / self.w))
+        (self.w > 0.0).then_some((self.wd / self.w, 1.0 / self.w))
     }
 }
 

@@ -355,9 +355,9 @@ impl VehicleState {
             }
             MavMessage::SYS_STATUS(m) => {
                 self.voltage_battery =
-                    (m.voltage_battery != u16::MAX).then(|| m.voltage_battery as f64 / 1000.0);
+                    (m.voltage_battery != u16::MAX).then_some(m.voltage_battery as f64 / 1000.0);
                 self.current_battery =
-                    (m.current_battery != -1).then(|| m.current_battery as f64 / 100.0);
+                    (m.current_battery != -1).then_some(m.current_battery as f64 / 100.0);
                 self.battery_remaining =
                     (m.battery_remaining != -1).then_some(m.battery_remaining as i64);
                 self.sensors_health = m.onboard_control_sensors_health.bits() as i64;
@@ -370,8 +370,8 @@ impl VehicleState {
             MavMessage::GPS_RAW_INT(m) => {
                 self.gps_fix_type = m.fix_type as i64;
                 self.gps_satellites = m.satellites_visible as i64;
-                self.gps_eph = (m.eph != u16::MAX).then(|| m.eph as f64 / 100.0);
-                self.gps_epv = (m.epv != u16::MAX).then(|| m.epv as f64 / 100.0);
+                self.gps_eph = (m.eph != u16::MAX).then_some(m.eph as f64 / 100.0);
+                self.gps_epv = (m.epv != u16::MAX).then_some(m.epv as f64 / 100.0);
                 None
             }
             MavMessage::EXTENDED_SYS_STATE(m) => {
@@ -404,7 +404,7 @@ impl VehicleState {
             }
             MavMessage::BATTERY_STATUS(m) => {
                 self.battery_temperature =
-                    (m.temperature != i16::MAX).then(|| m.temperature as f64 / 100.0);
+                    (m.temperature != i16::MAX).then_some(m.temperature as f64 / 100.0);
                 self.battery_voltages = cell_voltages(&m.voltages);
                 self.battery_current_consumed = m.current_consumed as i64;
                 self.battery_energy_consumed = m.energy_consumed as i64;
