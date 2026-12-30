@@ -6,6 +6,22 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.129.4] - 2026-12-30
+
+This release repairs Pause on vehicles that ADOS Pilot does not fly. Update
+before you fly an ArduPilot plane, a VTOL or a PX4 vehicle from the cockpit on
+the drone or the ground station.
+
+### Fixed
+- **Pause stops every ArduPilot and PX4 vehicle**, in the cockpit, in the swarm stop of the cockpit and the terminal UI, and through `POST /api/command`. Without ADOS Pilot, only a copter in a mission obeyed; an ArduPilot plane, a VTOL or a PX4 vehicle refused and flew on. A vehicle that cannot pause inside its mission now changes to its holding mode: a plane circles in LOITER, PX4 uses its Hold mode, a rover HOLD, a submarine POSHOLD, and a copter that refuses the pause BRAKE.
+- **A hovering VTOL stays over its spot.** Pause uses QLOITER while an ArduPilot VTOL hovers. QLOITER follows the throttle stick: with the stick down the VTOL descends and lands where it is.
+- **Resume goes back into the mission** a vehicle left to hold, from the item it was on. With no paused mission it answers "there is no paused mission" and starts nothing.
+- Pause and Resume without ADOS Pilot are refused while the flight controller flies a failsafe, because they would cancel it.
+- The mission of a rover or a submarine is followed: it reads active, paused or returning, where it always read loaded. A submarine's flight modes have their names, and it takes mode changes.
+
+### Changed
+- `GET /api/telemetry` reports `vtol_state` (`undefined`, `transition_to_fw`, `transition_to_mc`, `mc`, `fw`), or `null` while the flight controller has not reported it for 5 seconds.
+
 ## [0.129.3] - 2026-12-29
 
 ### Changed
