@@ -6,7 +6,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.129.4] - 2026-12-30
+## [0.129.5] - 2026-12-30
 
 This release repairs Pause on vehicles that ADOS Pilot does not fly. Update
 before you fly an ArduPilot plane, a VTOL or a PX4 vehicle from the cockpit on
@@ -21,6 +21,9 @@ the drone or the ground station.
 
 ### Changed
 - `GET /api/telemetry` reports `vtol_state` (`undefined`, `transition_to_fw`, `transition_to_mc`, `mc`, `fw`), or `null` while the flight controller has not reported it for 5 seconds.
+
+### Security
+- The D-Bus library that talks to the network and modem services is updated to versions without two published faults: one message could cut a program off from D-Bus or use up its memory (RUSTSEC-2026-0740, RUSTSEC-2026-0741).
 
 ## [0.129.3] - 2026-12-29
 
