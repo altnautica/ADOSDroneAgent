@@ -59,7 +59,7 @@ nix = { workspace = true, features = ["time", "dir"] }
 tempfile = "3"
 parking_lot = { workspace = true }
 # Real keypairs for the simulated bind.
-x25519-dalek = { version = "2", default-features = false }
+x25519-dalek = { version = "3", default-features = false }
 # Paused-clock harness for the watchdog-coupling tests, which must not spend a
 # real 75 s stall budget. Dev-only: resolver 2 keeps test-util out of the
 # shipped binary's features.
