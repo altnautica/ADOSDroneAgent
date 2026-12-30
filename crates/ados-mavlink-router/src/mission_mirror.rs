@@ -131,7 +131,9 @@ impl MirrorCore {
         {
             Some(ArduPilotFirmware::Copter) => ModeTable::Copter,
             Some(ArduPilotFirmware::Plane) => ModeTable::Plane,
-            _ => ModeTable::Other,
+            Some(ArduPilotFirmware::Rover) => ModeTable::Rover,
+            Some(ArduPilotFirmware::Sub) => ModeTable::Sub,
+            None => ModeTable::Other,
         }
     }
 

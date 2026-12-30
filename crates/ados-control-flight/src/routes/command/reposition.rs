@@ -189,6 +189,12 @@ fn in_guided(snapshot: Option<&Value>, mode: Option<&str>) -> bool {
     !px4 && mode.is_some_and(|m| m.eq_ignore_ascii_case("GUIDED"))
 }
 
+/// Whether the FC is in a failsafe: a fresh pilot frame, or a critical or
+/// emergency heartbeat.
+pub(super) fn in_failsafe(state: &AppState) -> bool {
+    pilot_reports_failsafe(state) || heartbeat_reports_failsafe(state.state.snapshot().as_ref())
+}
+
 /// The 409 a reposition gets, else `None`: `code: "failsafe"` while the FC is
 /// in a failsafe (a fresh pilot frame, or a critical or emergency heartbeat)
 /// or flies a return or landing mode; `code: "bad_state"` when it does not fly
@@ -198,7 +204,7 @@ pub(super) fn reposition_refusal(state: &AppState) -> Option<Response> {
     let snapshot = snapshot.as_ref();
     let mode = fc_mode(snapshot);
     let mode = mode.as_deref();
-    let (why, code) = if pilot_reports_failsafe(state) || heartbeat_reports_failsafe(snapshot) {
+    let (why, code) = if in_failsafe(state) {
         ("the flight controller is in a failsafe", "failsafe")
     } else if in_recovery_mode(mode) {
         ("the flight controller is returning or landing", "failsafe")
@@ -210,13 +216,7 @@ pub(super) fn reposition_refusal(state: &AppState) -> Option<Response> {
     } else {
         return None;
     };
-    Some(
-        (
-            StatusCode::CONFLICT,
-            Json(json!({"detail": why, "code": code})),
-        )
-            .into_response(),
-    )
+    Some(conflict(why, code))
 }
 
 /// Address a built `COMMAND_INT` to the FC `(system, component)`.

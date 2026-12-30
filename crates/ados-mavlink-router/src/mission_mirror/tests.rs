@@ -364,6 +364,29 @@ fn plane_modes() {
 }
 
 #[test]
+fn rover_and_submarine_modes() {
+    use MissionState::{Active, Loaded, Paused, Returning};
+    // Rover: AUTO, HOLD, LOITER, RTL, MANUAL. Submarine: AUTO, POSHOLD,
+    // SURFACE, MANUAL.
+    let rover = [
+        (10, Active),
+        (4, Paused),
+        (5, Paused),
+        (11, Returning),
+        (0, Loaded),
+    ];
+    let sub = [(3, Active), (16, Paused), (9, Returning), (19, Loaded)];
+    for (mav_type, modes) in [(10, &rover[..]), (12, &sub[..])] {
+        let mut l = copter_with_mission();
+        for (mode, want) in modes {
+            l.heartbeat(mav_type, *mode, true);
+            l.current(2, 4, if *want == Active { 3 } else { 2 });
+            assert_eq!(l.state(), *want, "type {mav_type} mode {mode}");
+        }
+    }
+}
+
+#[test]
 fn total_mismatch_triggers_a_download() {
     let mut l = copter_with_mission();
     l.adv(3100);

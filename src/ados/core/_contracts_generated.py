@@ -15,7 +15,7 @@ CONTRACT_VERSIONS: dict[str, int] = {
     "framebus.descriptor": 2,
     "tap.frame": 2,
     "vision.detection": 4,
-    "state.v2": 7,
+    "state.v2": 8,
     "frame": 0,
     "mavlink.socket": 2,
     "mavlink.ingest": 0,
@@ -158,11 +158,11 @@ CONTRACT_CATALOG: dict[str, dict[str, object]] = {
         "description": "Self-describing detection/percept batches published on the vision.detection topic (v2 adds optional mask, keypoints, depth, world position, and an optional 2D box; v3 stamps ts_ms from the frame's host monotonic clock, not wall-clock; v4 adds the multi-object tracker's per-detection track_state and appearance_id, with track_id on every tracked detection). An optional camera_pose holds the camera's camera.pose.v1 entry at the frame's exposure.",
     },
     "state.v2": {
-        "version": 7,
+        "version": 8,
         "wire": "msgpack",
         "transport": "unix-stream",
         "status": "active",
-        "description": "Length-prefixed msgpack vehicle-state frame (the current state-socket format). v3 added position_age_ms (how long since the flight controller's last decoded POSITION, read by the swarm beacon's suppression gate). v4 publishes a not-reported reading (battery voltage/current/remaining/temperature, GPS eph/epv, RC rssi) as null instead of the MAVLink sentinel. v5 adds `home` (HOME_POSITION in both frames), `gimbal` (camera gimbal pitch/yaw, earth-frame flag, age), `mission` (the mission state computed on the agent: state none|loaded|active|paused|complete|returning, seq, total, item_reached, id, source, age_ms, landing_seq, plus the mirror rev, route_stale and uploads_seen), `prearm` (PreArm/Arm STATUSTEXT of the last 10 s) and `attitude.time_boot_ms`. v6 adds `landed_state` (EXTENDED_SYS_STATE landed state: undefined|on_ground|in_air|takeoff|landing, null when not reported within 5 s). The runtime extras carry `fc_system_id`/`fc_component_id` once the FC heartbeat is latched. v7 drops the navigation items and speeds from `mission` (they are in mission-mirror.json, written before the rev that names them) and adds `servo_outputs` (per output port: pulse widths in microseconds, null for an output that is not driven, and an age).",
+        "description": "Length-prefixed msgpack vehicle-state frame (the current state-socket format). v3 added position_age_ms (how long since the flight controller's last decoded POSITION, read by the swarm beacon's suppression gate). v4 publishes a not-reported reading (battery voltage/current/remaining/temperature, GPS eph/epv, RC rssi) as null instead of the MAVLink sentinel. v5 adds `home` (HOME_POSITION in both frames), `gimbal` (camera gimbal pitch/yaw, earth-frame flag, age), `mission` (the mission state computed on the agent: state none|loaded|active|paused|complete|returning, seq, total, item_reached, id, source, age_ms, landing_seq, plus the mirror rev, route_stale and uploads_seen), `prearm` (PreArm/Arm STATUSTEXT of the last 10 s) and `attitude.time_boot_ms`. v6 adds `landed_state` (EXTENDED_SYS_STATE landed state: undefined|on_ground|in_air|takeoff|landing, null when not reported within 5 s). The runtime extras carry `fc_system_id`/`fc_component_id` once the FC heartbeat is latched. v7 drops the navigation items and speeds from `mission` (they are in mission-mirror.json, written before the rev that names them) and adds `servo_outputs` (per output port: pulse widths in microseconds, null for an output that is not driven, and an age). v8 adds `vtol_state` (EXTENDED_SYS_STATE VTOL state: undefined|transition_to_fw|transition_to_mc|mc|fw, null under the same rule as `landed_state`) and names ArduSub's modes.",
     },
     "frame": {
         "version": 0,

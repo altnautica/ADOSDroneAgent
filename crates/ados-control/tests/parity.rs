@@ -1790,7 +1790,7 @@ async fn command_modes_use_the_plane_table_on_a_quadplane() {
 #[tokio::test]
 async fn command_mode_change_is_refused_without_a_mode_table() {
     // An ArduPilot FC whose vehicle type is absent from the snapshot, or has no
-    // mode table (MAV_TYPE_SUBMARINE), gets no guessed custom_mode: 409, and
+    // mode table (MAV_TYPE_AIRSHIP), gets no guessed custom_mode: 409, and
     // nothing reaches the MAVLink socket.
     let untyped = {
         let mut s = fc_up_snapshot();
@@ -1800,11 +1800,8 @@ async fn command_mode_change_is_refused_without_a_mode_table() {
     for (snapshot, req) in [
         (untyped.clone(), r#"{"cmd":"rtl"}"#),
         (untyped, r#"{"cmd":"mode","args":["RTL"]}"#),
-        (ardupilot_snapshot(12), r#"{"cmd":"rtl"}"#),
-        (
-            ardupilot_snapshot(12),
-            r#"{"cmd":"mode","args":["LOITER"]}"#,
-        ),
+        (ardupilot_snapshot(7), r#"{"cmd":"rtl"}"#),
+        (ardupilot_snapshot(7), r#"{"cmd":"mode","args":["LOITER"]}"#),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let (h, state_mock, mav_mock) = start_with_snapshot(dir.path(), snapshot).await;
@@ -1962,8 +1959,8 @@ async fn commands_catalog_matches_the_simple_commands() {
         "killSwitch": "Emergency motor cut: force-disarm now, bypassing in-flight \
                        safety checks. Stops the motors immediately, so an airborne \
                        vehicle drops.",
-        "pauseMission": "Pause the current mission / auto flight (hold position)",
-        "resumeMission": "Resume a paused mission / auto flight",
+        "pauseMission": "Stop where the vehicle is: pause its mission, or change to its holding mode",
+        "resumeMission": "Go on with a paused mission, from the item the vehicle was on",
         "ekfSourceSet": "Switch the EKF3 source set (args: [set], 1, 2 or 3)",
         "reposition": "Fly a flight controller in GUIDED to a point \
                        (args: [lat, lon, alt_m], altitude above home)",

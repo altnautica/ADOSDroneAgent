@@ -65,6 +65,39 @@ fn extended_sys_state_publishes_landed_state_while_fresh() {
 }
 
 #[test]
+fn extended_sys_state_publishes_whether_a_vtol_hovers_while_fresh() {
+    use ados_protocol::mavlink::ardupilotmega::{
+        MavLandedState, MavVtolState, EXTENDED_SYS_STATE_DATA,
+    };
+    let mut s = VehicleState::default();
+    assert_eq!(s.to_wire()["vtol_state"], Value::Null, "never reported");
+    for (state, name) in [
+        (MavVtolState::MAV_VTOL_STATE_UNDEFINED, "undefined"),
+        (
+            MavVtolState::MAV_VTOL_STATE_TRANSITION_TO_FW,
+            "transition_to_fw",
+        ),
+        (
+            MavVtolState::MAV_VTOL_STATE_TRANSITION_TO_MC,
+            "transition_to_mc",
+        ),
+        (MavVtolState::MAV_VTOL_STATE_MC, "mc"),
+        (MavVtolState::MAV_VTOL_STATE_FW, "fw"),
+    ] {
+        let msg = MavMessage::EXTENDED_SYS_STATE(EXTENDED_SYS_STATE_DATA {
+            vtol_state: state,
+            landed_state: MavLandedState::MAV_LANDED_STATE_IN_AIR,
+        });
+        assert!(s.update_from_message(&msg, TS).is_none());
+        assert_eq!(s.to_wire()["vtol_state"], json!(name));
+    }
+    let old =
+        std::time::Instant::now() - LANDED_STATE_MAX_AGE - std::time::Duration::from_millis(1);
+    s.vtol_state = Some((MavVtolState::MAV_VTOL_STATE_MC, old));
+    assert_eq!(s.to_wire()["vtol_state"], Value::Null, "stale");
+}
+
+#[test]
 fn heartbeat_sets_mode_armed_and_type() {
     let mut s = VehicleState::default();
     let r = s.update_from_message(&heartbeat(MavType::MAV_TYPE_QUADROTOR, 4, true), TS);

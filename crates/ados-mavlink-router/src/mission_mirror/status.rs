@@ -11,7 +11,7 @@
 //! 1. `none`: `S` = NO_MISSION, `total` 0 or UINT16_MAX, or the mirror is empty.
 //! 2. `complete`: `S` = COMPLETE, or (fallback) latched and the last item was
 //!    reached; held until disarm or a new plan.
-//! 3. `returning`: latched and the mode is an RTL/SMART_RTL/LAND mode.
+//! 3. `returning`: latched and the mode is an RTL/SMART_RTL/LAND/SURFACE mode.
 //! 4. `active`: armed, in AUTO, not paused by 193, and (`S` = ACTIVE, or `S`
 //!    absent and `seq` ≥ 1).
 //! 5. `paused`: armed and (`S` = PAUSED, or in AUTO and paused by 193, or
@@ -46,7 +46,9 @@ pub enum ModeTable {
     Copter,
     Plane,
     Px4,
-    /// No mission mode table (rover, unknown): never in AUTO.
+    Rover,
+    Sub,
+    /// No mission mode table (unknown firmware): never in AUTO.
     Other,
 }
 
@@ -54,7 +56,8 @@ impl ModeTable {
     pub(crate) fn in_auto(self, cm: u32) -> bool {
         match self {
             ModeTable::Copter => cm == 3 || cm == 27,
-            ModeTable::Plane => cm == 10,
+            ModeTable::Plane | ModeTable::Rover => cm == 10,
+            ModeTable::Sub => cm == 3,
             ModeTable::Px4 => px4(cm) == (4, 4),
             ModeTable::Other => false,
         }
@@ -64,6 +67,10 @@ impl ModeTable {
         match self {
             ModeTable::Copter => matches!(cm, 5 | 16 | 17),
             ModeTable::Plane => matches!(cm, 12 | 19),
+            // HOLD and LOITER.
+            ModeTable::Rover => matches!(cm, 4 | 5),
+            // POSHOLD.
+            ModeTable::Sub => cm == 16,
             ModeTable::Px4 => px4(cm) == (4, 3),
             ModeTable::Other => false,
         }
@@ -73,6 +80,9 @@ impl ModeTable {
         match self {
             ModeTable::Copter => matches!(cm, 6 | 21 | 9),
             ModeTable::Plane => matches!(cm, 11 | 21 | 20),
+            ModeTable::Rover => matches!(cm, 11 | 12),
+            // SURFACE.
+            ModeTable::Sub => cm == 9,
             // AUTO.RTL and AUTO.LAND.
             ModeTable::Px4 => matches!(px4(cm), (4, 5) | (4, 6)),
             ModeTable::Other => false,

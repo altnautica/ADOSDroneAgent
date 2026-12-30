@@ -40,7 +40,8 @@ pub const STATE_V2_MAX_FRAME: usize = 1024 * 1024;
 /// silent version is a permanent ambiguity.
 ///
 /// The version tracks the BODY shape, not the framing generation the contract
-/// id is named for: 6 is the body that adds `landed_state` (5 added `home`,
+/// id is named for: 8 is the body that adds `vtol_state` (6 added
+/// `landed_state`; 5 added `home`,
 /// `gimbal`, `mission`, `prearm` and `attitude.time_boot_ms`; 4 published
 /// not-reported readings as `null` rather than the MAVLink sentinel), still
 /// inside the length-prefixed-msgpack framing that `state.v2` names.

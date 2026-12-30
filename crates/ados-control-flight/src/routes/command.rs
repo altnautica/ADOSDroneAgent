@@ -43,8 +43,8 @@
 //! | rtl           | MAV_CMD_DO_SET_MODE 176         | ArduPilot: p1=1, p2=RTL of the vehicle's table (Copter 6, Plane/Rover 11) · PX4: p1=1, p2=4, p3=5 |
 //! | mode N        | MAV_CMD_DO_SET_MODE 176         | ArduPilot: p1=1, p2=custom_mode · PX4: p1=1, p2=main, p3=sub |
 //! | killSwitch    | MAV_CMD_COMPONENT_ARM_DISARM 400| p1=0.0, p2=21196 (force), rest 0 |
-//! | pauseMission  | MAV_CMD_DO_PAUSE_CONTINUE 193   | p1=0.0 (pause), rest 0           |
-//! | resumeMission | MAV_CMD_DO_PAUSE_CONTINUE 193   | p1=1.0 (continue), rest 0        |
+//! | pauseMission  | Copter: MAV_CMD_DO_PAUSE_CONTINUE 193, else DO_SET_MODE to the holding mode | p1=0.0 (pause), rest 0 |
+//! | resumeMission | Copter paused inside its mission: MAV_CMD_DO_PAUSE_CONTINUE 193, else DO_SET_MODE AUTO | p1=1.0 (continue), rest 0 |
 //! | ekfSourceSet N| MAV_CMD_SET_EKF_SOURCE_SET 42007| p1=N (1, 2 or 3), rest 0         |
 //! | reposition lat lon alt | COMMAND_INT MAV_CMD_DO_REPOSITION 192, frame GLOBAL_RELATIVE_ALT | p1=-1 (default speed), p2=0 (keep mode; 409 outside ArduPilot GUIDED, in a failsafe, RTL or LAND), p4=NaN (keep yaw), x/y=lat/lon·1e7, z=alt above home |
 //!
@@ -61,12 +61,11 @@
 //!
 //! ## pauseMission / resumeMission
 //!
-//! `pauseMission` and `resumeMission` both send `MAV_CMD_DO_PAUSE_CONTINUE` (193)
-//! — the one autopilot-agnostic pause/continue command ArduPilot and PX4 share —
-//! with `param1=0` to pause (hold position / brake) and `param1=1` to continue.
-//! They are a pair over one opcode exactly as `arm`/`disarm` are over
-//! `COMPONENT_ARM_DISARM`. A vehicle that is not running an auto mission will
-//! report the FC's own rejection in the `ack` block (honest, never masked).
+//! `pauseMission` stops the vehicle where it is and `resumeMission` sends it on.
+//! Only ArduCopter has a pause inside a mission (`MAV_CMD_DO_PAUSE_CONTINUE`
+//! 193); every other firmware, and a copter that refuses it, goes to its holding
+//! mode, and back into AUTO on resume. Both answer 409 during a failsafe. See
+//! `pause.rs`.
 //!
 //! ## ekfSourceSet
 //!
@@ -84,7 +83,7 @@
 //! Rover), so the name resolves through the table for the vehicle type the FC
 //! reports in `HEARTBEAT.type` — the same shared table the router decodes the
 //! snapshot's mode name with. A vehicle type with no table (unknown, generic,
-//! submarine, ...) is refused with a 409 instead of guessing a number.
+//! airship, ...) is refused with a 409 instead of guessing a number.
 //!
 //! PX4 uses a two-level `(main_mode, sub_mode)` scheme. For the `DO_SET_MODE`
 //! **command**, PX4 reads the two levels as SEPARATE small integers:
@@ -148,6 +147,7 @@ use ados_control_core::state::{AppState, FcIdentity};
 pub(crate) mod ack;
 mod answer;
 mod build;
+mod pause;
 mod reposition;
 mod restart;
 use ack::*;
@@ -177,9 +177,12 @@ const SIMPLE_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "pauseMission",
-        "Pause the current mission / auto flight (hold position)",
+        "Stop where the vehicle is: pause its mission, or change to its holding mode",
     ),
-    ("resumeMission", "Resume a paused mission / auto flight"),
+    (
+        "resumeMission",
+        "Go on with a paused mission, from the item the vehicle was on",
+    ),
     (
         "ekfSourceSet",
         "Switch the EKF3 source set (args: [set], 1, 2 or 3)",
@@ -346,7 +349,8 @@ pub struct CommandRequest {
 /// on an unknown command, a `mode` with no name, or an unknown mode name. 409
 /// on `rtl`/`mode` for an ArduPilot vehicle type with no mode table, and on
 /// `reposition` outside ArduPilot GUIDED, during a failsafe, or in a return or
-/// landing mode.
+/// landing mode, and on `pauseMission`/`resumeMission` during a failsafe or with
+/// no paused mission to resume.
 /// Otherwise the frame is built, written to the socket, and the FC's
 /// `COMMAND_ACK` is correlated into the `ack` block of the response.
 // The error is the ready-to-send HTTP response: a `{"detail"}` refusal, the
@@ -411,6 +415,10 @@ pub async fn execute_command(
         return send_and_report(&state, &cmd, &addressed_int(frame, target), body).await;
     }
 
+    if matches!(cmd.as_str(), "pausemission" | "resumemission") {
+        return pause::pause_or_resume(&state, &cmd, target).await;
+    }
+
     // Build the COMMAND_LONG + the success body for the named command. An unknown
     // command (or a bad mode arg) returns a 4xx here before any send.
     let (base_long, body) =
@@ -418,6 +426,15 @@ pub async fn execute_command(
     // Address it to the flight controller this request resolved: the system id
     // latched from its HEARTBEAT. The ACK is correlated against the same id.
     send_and_report(&state, &cmd, &addressed(base_long, target), body).await
+}
+
+/// A refusal the client can name: a 409 `{"detail", "code"}`.
+fn conflict(why: &str, code: &str) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({"detail": why, "code": code})),
+    )
+        .into_response()
 }
 
 /// Send an addressed command and correlate the FC's COMMAND_ACK on a dedicated

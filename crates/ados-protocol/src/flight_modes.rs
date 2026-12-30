@@ -98,18 +98,34 @@ const ROVER_MODES: &[(u32, &str)] = &[
     (15, "GUIDED"),
 ];
 
+/// ArduSub `custom_mode` -> mode name.
+const SUB_MODES: &[(u32, &str)] = &[
+    (0, "STABILIZE"),
+    (1, "ACRO"),
+    (2, "ALT_HOLD"),
+    (3, "AUTO"),
+    (4, "GUIDED"),
+    (7, "CIRCLE"),
+    (9, "SURFACE"),
+    (16, "POSHOLD"),
+    (19, "MANUAL"),
+    (20, "MOTOR_DETECT"),
+    (21, "SURFTRAK"),
+];
+
 /// The ArduPilot firmware a MAV_TYPE identifies, which selects the mode table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArduPilotFirmware {
     Copter,
     Plane,
     Rover,
+    Sub,
 }
 
 impl ArduPilotFirmware {
     /// The firmware a `HEARTBEAT.type` (MAV_TYPE wire value) suggests, or
-    /// `None` for a type with no mode table here (generic, submarine, airship,
-    /// antenna tracker, ...). A multirotor type is only a suggestion: a
+    /// `None` for a type with no mode table here (generic, airship, antenna
+    /// tracker, ...). A multirotor type is only a suggestion: a
     /// QuadPlane reports one too. Encoders use [`Self::resolve`].
     pub fn from_mav_type(mav_type: i64) -> Option<Self> {
         match mav_type {
@@ -122,6 +138,8 @@ impl ArduPilotFirmware {
             1 | 19..=24 => Some(Self::Plane),
             // GROUND_ROVER, SURFACE_BOAT.
             10 | 11 => Some(Self::Rover),
+            // SUBMARINE.
+            12 => Some(Self::Sub),
             _ => None,
         }
     }
@@ -133,6 +151,7 @@ impl ArduPilotFirmware {
             "ArduCopter" | "APM:Copter" => Some(Self::Copter),
             "ArduPlane" | "APM:Plane" => Some(Self::Plane),
             "ArduRover" | "APM:Rover" => Some(Self::Rover),
+            "ArduSub" | "APM:Sub" => Some(Self::Sub),
             _ => None,
         }
     }
@@ -154,6 +173,7 @@ impl ArduPilotFirmware {
             Self::Copter => "copter",
             Self::Plane => "plane",
             Self::Rover => "rover",
+            Self::Sub => "sub",
         }
     }
 
@@ -163,6 +183,7 @@ impl ArduPilotFirmware {
             "copter" => Some(Self::Copter),
             "plane" => Some(Self::Plane),
             "rover" => Some(Self::Rover),
+            "sub" => Some(Self::Sub),
             _ => None,
         }
     }
@@ -173,6 +194,7 @@ impl ArduPilotFirmware {
             Self::Copter => COPTER_MODES,
             Self::Plane => PLANE_MODES,
             Self::Rover => ROVER_MODES,
+            Self::Sub => SUB_MODES,
         }
     }
 
@@ -264,10 +286,11 @@ pub const fn guided_mode(class: VehicleClass) -> u32 {
 mod tests {
     use super::*;
 
-    const ALL: [ArduPilotFirmware; 3] = [
+    const ALL: [ArduPilotFirmware; 4] = [
         ArduPilotFirmware::Copter,
         ArduPilotFirmware::Plane,
         ArduPilotFirmware::Rover,
+        ArduPilotFirmware::Sub,
     ];
 
     #[test]
@@ -293,8 +316,12 @@ mod tests {
                 "{t}"
             );
         }
-        // GENERIC, ANTENNA_TRACKER, AIRSHIP, SUBMARINE, VTOL_RESERVED5.
-        for t in [0, 5, 7, 12, 25, -1] {
+        assert_eq!(
+            ArduPilotFirmware::from_mav_type(12),
+            Some(ArduPilotFirmware::Sub)
+        );
+        // GENERIC, ANTENNA_TRACKER, AIRSHIP, VTOL_RESERVED5.
+        for t in [0, 5, 7, 25, -1] {
             assert_eq!(ArduPilotFirmware::from_mav_type(t), None, "{t}");
         }
     }

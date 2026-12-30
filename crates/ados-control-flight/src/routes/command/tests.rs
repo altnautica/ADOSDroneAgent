@@ -1063,3 +1063,7 @@ mod reposition;
 #[cfg(unix)]
 #[path = "pilot_tests.rs"]
 mod pilot;
+
+#[cfg(unix)]
+#[path = "pause_tests.rs"]
+mod pause_route;

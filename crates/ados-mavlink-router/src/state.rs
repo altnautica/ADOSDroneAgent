@@ -13,7 +13,9 @@
 use std::collections::BTreeMap;
 
 use ados_protocol::flight_modes::{ArduPilotFirmware, MAV_AUTOPILOT_PX4};
-use ados_protocol::mavlink::ardupilotmega::{MavLandedState, MavMessage, BATTERY_STATUS_DATA};
+use ados_protocol::mavlink::ardupilotmega::{
+    MavLandedState, MavMessage, MavVtolState, BATTERY_STATUS_DATA,
+};
 use serde_json::{json, Value};
 
 /// How many distinct BATTERY_STATUS ids the snapshot tracks. MAVLink allows 256;
@@ -146,6 +148,8 @@ pub struct VehicleState {
     /// monotonic. `None` until the FC sends one; published as `landed_state`
     /// only while fresh (see [`Self::landed_state_at`]).
     pub landed_state: Option<(MavLandedState, std::time::Instant)>,
+    /// The `vtol_state` of the same message, published under the same rule.
+    pub vtol_state: Option<(MavVtolState, std::time::Instant)>,
     /// The outputs the FC drives, from SERVO_OUTPUT_RAW.
     pub servo_outputs: ServoOutputs,
     /// The clock every stamp above is taken and aged on: ADOS time, so on a
@@ -225,6 +229,7 @@ impl Default for VehicleState {
             prearm_chunks: PrearmChunks::default(),
             mission: None,
             landed_state: None,
+            vtol_state: None,
             servo_outputs: ServoOutputs::default(),
             clock: crate::clock::RouterClock::wall(),
         }
@@ -375,7 +380,9 @@ impl VehicleState {
                 None
             }
             MavMessage::EXTENDED_SYS_STATE(m) => {
-                self.landed_state = Some((m.landed_state, self.clock.now()));
+                let at = self.clock.now();
+                self.landed_state = Some((m.landed_state, at));
+                self.vtol_state = Some((m.vtol_state, at));
                 None
             }
             MavMessage::EKF_STATUS_REPORT(m) => {

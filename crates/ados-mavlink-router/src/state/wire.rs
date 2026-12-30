@@ -55,8 +55,8 @@ impl VehicleState {
         json!({
             "mav_type": self.mav_type,
             "autopilot": self.autopilot,
-            // The firmware the banner named ("copter" / "plane" / "rover"), or
-            // null until one has been seen. The command route encodes flight
+            // The firmware the banner named ("copter" / "plane" / "rover" /
+            // "sub"), or null until one has been seen. The command route encodes flight
             // modes from this, never from `mav_type` alone.
             "vehicle_firmware": self.firmware.map(ArduPilotFirmware::as_str),
             "armed": self.armed,
@@ -134,6 +134,9 @@ impl VehicleState {
             // in_air | takeoff | landing, or `null` while the FC has not
             // reported it within LANDED_STATE_MAX_AGE.
             "landed_state": self.landed_state_at(now).map(landed_state_name),
+            // EXTENDED_SYS_STATE `vtol_state`: undefined | transition_to_fw |
+            // transition_to_mc | mc | fw, or `null` under the same rule.
+            "vtol_state": self.vtol_state_at(now).map(vtol_state_name),
         })
     }
 
