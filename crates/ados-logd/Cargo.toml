@@ -30,7 +30,7 @@ ados-time = { workspace = true }
 # ingest + hardware-sample churn; the system allocator answers that pattern by
 # growing per-thread heap arenas it then keeps resident. mimalloc bounds the
 # fragmentation and returns freed pages to the OS, holding the resident set down.
-mimalloc = "0.1"
+mimalloc = "3.7"
 # Shared wire contracts: the versioned ingest frames, the read-API envelope,
 # and the secret-field redaction applied at ingest.
 ados-protocol = { workspace = true }

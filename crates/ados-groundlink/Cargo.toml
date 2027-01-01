@@ -47,7 +47,7 @@ tokio = { workspace = true }
 serde = { workspace = true }
 # Sets SO_RCVBUF on the aux consumer, mirroring the drone side, which sets it
 # on the same lane's other end. socket2 is pure Rust (libc only, no C build).
-socket2 = { version = "0.5", features = ["all"] }
+socket2 = { version = "0.6", features = ["all"] }
 serde_json = { workspace = true }
 serde_norway = { workspace = true }
 tracing = { workspace = true }
@@ -62,16 +62,16 @@ getrandom = { workspace = true }
 # X25519 ECDH for the mesh invite (raw 32-byte public keys); its key derivation
 # is ados-link-model's. Pure-Rust;
 # `static_secrets` enables the owned-key API the pairing flow needs. No `ring`.
-x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets"] }
 # ChaCha20Poly1305 AEAD for the invite bundle. Pure-Rust (RustCrypto), no `ring`.
 chacha20poly1305 = "0.11"
 # mDNS service discovery on the batman-adv fabric: the receiver advertises
 # `_ados-receiver._tcp` on bat0 and the relay browses for it. Pure-Rust daemon
 # (no Avahi/Bonjour dependency); the `async` default feature gives the flume
 # `recv_async()` the browse loop awaits.
-mdns-sd = "0.13"
+mdns-sd = "0.23"
 # The messages of the hotspot leg to a drone's pilot stream.
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 
 [target.'cfg(unix)'.dependencies]
