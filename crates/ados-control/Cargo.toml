@@ -122,7 +122,7 @@ png = { workspace = true }
 # provider and the bundled webpki roots, the one TLS posture the agent's other
 # HTTPS clients use.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-webpki-roots = "0.26"
+webpki-roots = "1.0"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots-no-provider"] }
 # HTTP framework + per-connection serving. The same axum Router is served on the
 # trusted unix socket and the LAN TCP port; hyper + the tokio glue carry the
@@ -150,7 +150,7 @@ sysinfo = { workspace = true }
 # publish it â€” a record pointing at a front that is not running is worse than
 # no record. Same version the groundlink advert uses, so one mDNS
 # implementation ships on the box.
-mdns-sd = "0.13"
+mdns-sd = "0.23"
 
 [dev-dependencies]
 # The fakes behind the join and Wi-Fi move tests implement async traits.
