@@ -33,7 +33,7 @@ jobs:
       # overflow checks, so this changes speed, not what is checked.
       CARGO_PROFILE_DEV_OPT_LEVEL: "3"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
